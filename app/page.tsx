@@ -15,7 +15,7 @@ import { CASES } from "@/lib/cases";
 type Mode = "demo" | "live";
 type ResultTab = "findings" | "collaboration" | "draft" | "chat";
 type ModelStatus = { role: "vision" | "review"; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
-type Status = { configured: boolean; model: string; provider: string; requiresAccessCode: boolean; reason?: string; pipeline?: "single" | "dual"; models?: ModelStatus[]; dataRecipients?: string[] };
+type Status = { configured: boolean; model: string; provider: string; reason?: string; pipeline?: "single" | "dual"; models?: ModelStatus[]; dataRecipients?: string[] };
 type Message = { role: "user" | "assistant"; content: string; model?: string; usesImage?: boolean };
 type Analysis = {
   mode: Mode; model: string; generatedAt: string;
@@ -34,7 +34,7 @@ type Analysis = {
   };
 };
 type UploadedImage = { data: string; name: string; width: number; height: number; originalSize: number; processedSize: number };
-const EMPTY_STATUS: Status = { configured: false, model: "", provider: "DeepSeek", requiresAccessCode: false };
+const EMPTY_STATUS: Status = { configured: false, model: "", provider: "DeepSeek" };
 const CHAT_SUGGESTIONS = ["请解释主要影像观察与鉴别思路之间的联系。", "哪些结论仍缺乏依据，为什么不能确定？", "请说明优先人工复核事项的原因。"];
 
 function bytes(value: number) { return value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB` : `${Math.round(value / 1024)} KB`; }
@@ -79,7 +79,6 @@ export default function Home() {
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState("");
   const [consent, setConsent] = useState(false);
-  const [accessCode, setAccessCode] = useState("");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [draft, setDraft] = useState("");
   const [reviewed, setReviewed] = useState(false);
@@ -188,7 +187,7 @@ export default function Home() {
     clinicalInput.current?.focus({ preventScroll: true });
   }
   function payload() {
-    return { mode, caseId: mode === "demo" ? caseId : undefined, imageData: mode === "live" ? uploaded?.data : undefined, clinicalContext, observations, bodyPart, projection, question, consent: mode === "demo" || consent, accessCode: mode === "live" ? accessCode : undefined };
+    return { mode, caseId: mode === "demo" ? caseId : undefined, imageData: mode === "live" ? uploaded?.data : undefined, clinicalContext, observations, bodyPart, projection, question, consent: mode === "demo" || consent };
   }
   async function analyze() {
     clearResult(); setLoading(true);
@@ -236,7 +235,7 @@ export default function Home() {
     link.href = objectUrl; link.download = `阅片搭子_${analysis.mode === "demo" ? "教学示例" : "辅助报告"}_${new Date().toISOString().slice(0, 10)}.txt`; link.click();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
-  const canAnalyze = !busy && (mode === "demo" || (!statusLoading && !statusError && status.configured && Boolean(uploaded) && consent && (!status.requiresAccessCode || Boolean(accessCode.trim()))));
+  const canAnalyze = !busy && (mode === "demo" || (!statusLoading && !statusError && status.configured && Boolean(uploaded) && consent));
 
   return (
     <div className="app-shell">
@@ -280,7 +279,6 @@ export default function Home() {
                   <label className="field-label">临床背景<span className="field-hint">症状、病程与相关病史</span><textarea ref={clinicalInput} value={clinicalContext} readOnly={mode === "demo"} disabled={busy} rows={3} maxLength={3000} onChange={(event) => editInput(setClinicalContext, event.target.value)} placeholder="例如：成人，咳嗽 3 天，伴发热。请勿填写姓名、住院号等个人信息。"/></label>
                   <label className="field-label">影像观察<span className="field-hint">医师已观察到的征象</span><textarea value={observations} readOnly={mode === "demo"} disabled={busy} rows={4} maxLength={4000} onChange={(event) => editInput(setObservations, event.target.value)} placeholder="记录您已注意到的影像特征，例如位置、范围、密度变化与对称性。可留空，由模型尝试描述。"/></label>
                   <label className="field-label">重点复核问题<span className="optional">选填</span><input value={question} disabled={busy || mode === "demo"} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder={mode === "demo" ? "示例生成后可在追问中探索" : "例如：哪些影像细节需要进一步确认？"}/></label>
-                  {mode === "live" && status.requiresAccessCode && <label className="field-label">体验访问口令<LockKeyhole size={13}/><input type="password" autoComplete="off" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} placeholder="输入团队提供的体验口令"/></label>}
                 </div>
               </div>
               <div className="input-completeness"><div><ClipboardCheck size={14}/><strong>输入检查</strong><span>仅检查是否填写，不评价医学质量</span></div><ul>{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12}/> : <span className="presence-dot"/>}{item.label}<small>{item.present ? "已提供" : "未提供"}</small></li>)}</ul></div>

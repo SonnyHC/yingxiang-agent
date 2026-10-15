@@ -29,7 +29,7 @@ test('teaching reports are explicitly text-only and do not change across user st
 });
 
 const pixelInput = { ...input, imageData: 'data:image/png;base64,iVBORw0KGgo=' };
-const dualConfig = (extra: Environment = {}) => resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'fixture-vision-key', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'fixture-review-key', REVIEW_ACCESS_CODE: 'fixture-long-access-code', ...extra });
+const dualConfig = (extra: Environment = {}) => resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'fixture-vision-key', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'fixture-review-key', ...extra });
 const observed = () => {
   const r = demoAnalysis('quality').report;
   return { applicable: true, summary: r.summary, quality: r.quality, findings: r.findings, limitations: r.limitations };
@@ -38,27 +38,29 @@ const reviewed = () => ({ ...demoAnalysis('quality').report, review: { agreement
 const sequenceReply = (index: number) => index === 1 ? completion({ content: JSON.stringify(observed()) }) : index === 2 ? completion(tool('get_review_checklist')) : index === 3 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reviewed()) });
 
 test('legacy configuration still resolves a single DeepSeek model without exposing secrets', () => {
-  const c = resolveConfig({ DEEPSEEK_API_KEY: 'legacy-secret', REVIEW_ACCESS_CODE: 'fixture-long-access-code' });
+  const c = resolveConfig({ DEEPSEEK_API_KEY: 'legacy-secret' });
   assert.equal(c.configured, true); assert.equal(c.pipeline, 'single'); assert.equal(c.vision.model, 'deepseek-flash');
   const status = publicStatus(c);
   assert.equal(status.models.length, 1); assert.equal(status.models[0].role, 'vision');
   assert.deepEqual(status.dataRecipients, ['DeepSeek']);
   assert.ok(!JSON.stringify(status).includes('legacy-secret'));
-  assert.ok(!JSON.stringify(status).includes('fixture-long-access-code'));
 });
 
-test('access codes accept 5–256 trimmed characters and stay out of public status', () => {
-  for (const code of ['abcde', 'x'.repeat(256), '  abcde  ']) {
-    const c = dualConfig({ REVIEW_ACCESS_CODE: code });
-    assert.equal(c.configured, true);
-    assert.equal(c.code, code.trim());
-    assert.ok(!JSON.stringify(publicStatus(c)).includes(code.trim()));
-  }
-  for (const code of ['', 'abcd', 'x'.repeat(257)]) assert.equal(dualConfig({ REVIEW_ACCESS_CODE: code }).configured, false);
+test('public access needs only model configuration and never exposes API keys', () => {
+  const c = dualConfig();
+  assert.equal(c.configured, true);
+  const status = publicStatus(c);
+  assert.equal(status.requiresAccessCode, false);
+  assert.ok(!JSON.stringify(status).includes('fixture-vision-key'));
+  assert.ok(!JSON.stringify(status).includes('fixture-review-key'));
+  assert.equal(dualConfig({ VISION_API_KEY: '' }).configured, false);
+  assert.ok(analyzeSchema.safeParse(input).success);
+  const legacy = analyzeSchema.parse({ ...input, accessCode: 'obsolete-value' });
+  assert.equal(legacy.accessCode, undefined);
 });
 
 test('provider fallback keys never cross vendors or reuse another role secret', () => {
-  const c = resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', DEEPSEEK_API_KEY: 'deepseek-only', REVIEW_ACCESS_CODE: 'fixture-long-access-code' });
+  const c = resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', DEEPSEEK_API_KEY: 'deepseek-only' });
   assert.equal(c.vision.apiKey, ''); assert.equal(c.vision.configured, false); assert.equal(c.review?.apiKey, 'deepseek-only');
   assert.equal(c.configured, false);
   const d = dualConfig({ VISION_API_KEY: '', REVIEW_API_KEY: '', DEEPSEEK_API_KEY: 'vendor-d', DASHSCOPE_API_KEY: 'vendor-q' });

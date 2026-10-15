@@ -2,8 +2,8 @@ import type { ServiceStatus } from './contracts';
 
 export type Provider = 'deepseek' | 'qwen';
 export type ProviderConfig = { provider: Provider; model: string; apiKey: string; baseUrl: string; imageInput: boolean; thinking: boolean; configured: boolean; reason?: string };
-export type PipelineConfig = { pipeline: 'single' | 'dual'; vision: ProviderConfig; review?: ProviderConfig; code: string; configured: boolean; reason?: string; model: string };
-export type Environment = Partial<Record<'MODEL_PIPELINE' | 'VISION_PROVIDER' | 'VISION_MODEL' | 'VISION_API_KEY' | 'VISION_BASE_URL' | 'REVIEW_PROVIDER' | 'REVIEW_MODEL' | 'REVIEW_API_KEY' | 'REVIEW_BASE_URL' | 'REVIEW_IMAGE_INPUT' | 'REVIEW_THINKING' | 'DEEPSEEK_API_KEY' | 'DEEPSEEK_MODEL' | 'DASHSCOPE_API_KEY' | 'REVIEW_ACCESS_CODE', string>>;
+export type PipelineConfig = { pipeline: 'single' | 'dual'; vision: ProviderConfig; review?: ProviderConfig; configured: boolean; reason?: string; model: string };
+export type Environment = Partial<Record<'MODEL_PIPELINE' | 'VISION_PROVIDER' | 'VISION_MODEL' | 'VISION_API_KEY' | 'VISION_BASE_URL' | 'REVIEW_PROVIDER' | 'REVIEW_MODEL' | 'REVIEW_API_KEY' | 'REVIEW_BASE_URL' | 'REVIEW_IMAGE_INPUT' | 'REVIEW_THINKING' | 'DEEPSEEK_API_KEY' | 'DEEPSEEK_MODEL' | 'DASHSCOPE_API_KEY', string>>;
 export const providerLabel = (provider: Provider) => provider === 'deepseek' ? 'DeepSeek' : '阿里云百炼（通义千问）';
 
 export function officialBaseUrl(provider: Provider, value?: string): string {
@@ -47,14 +47,13 @@ export function resolveConfig(e: Environment): PipelineConfig {
   const pipeline = rawPipeline === 'dual' ? 'dual' : 'single';
   const vision = roleConfig(e, 'VISION');
   const review = pipeline === 'dual' ? roleConfig(e, 'REVIEW') : undefined;
-  const code = e.REVIEW_ACCESS_CODE?.trim() || '';
-  const reason = !['single', 'dual'].includes(rawPipeline) ? 'MODEL_PIPELINE 需配置为 single 或 dual。' : vision.reason || review?.reason || (code.length < 5 || code.length > 256 ? '请由团队配置 5–256 位的体验口令。' : undefined);
-  return { pipeline, vision, review, code, configured: !reason, reason, model: review ? `${vision.model} → ${review.model}` : vision.model };
+  const reason = !['single', 'dual'].includes(rawPipeline) ? 'MODEL_PIPELINE 需配置为 single 或 dual。' : vision.reason || review?.reason;
+  return { pipeline, vision, review, configured: !reason, reason, model: review ? `${vision.model} → ${review.model}` : vision.model };
 }
 
 export function publicStatus(config: PipelineConfig): ServiceStatus {
   const roles = [{ role: 'vision' as const, label: config.pipeline === 'dual' ? '首轮观察' : '观察与报告', config: config.vision }, ...(config.review ? [{ role: 'review' as const, label: '第二轮复核', config: config.review }] : [])];
   const dataRecipients = [...new Set(roles.map(item => providerLabel(item.config.provider)))];
-  return { configured: config.configured, model: config.model, provider: dataRecipients.join(' + '), requiresAccessCode: true, reason: config.reason, pipeline: config.pipeline,
+  return { configured: config.configured, model: config.model, provider: dataRecipients.join(' + '), requiresAccessCode: false, reason: config.reason, pipeline: config.pipeline,
     models: roles.map(item => ({ role: item.role, label: item.label, provider: providerLabel(item.config.provider), model: item.config.model, configured: item.config.configured, imageInput: item.config.imageInput })), dataRecipients };
 }

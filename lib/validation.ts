@@ -5,7 +5,9 @@ export const analyzeSchema = z.object({
   imageData: z.string().max(11_500_000).optional(), clinicalContext: z.string().max(4000).default(''),
   observations: z.string().max(4000).default(''), bodyPart: z.string().max(40).default('胸部'),
   projection: z.string().max(40).default('未知'), question: z.string().max(2000).default(''),
-  consent: z.boolean().default(false), accessCode: z.string().max(256).optional(),
+  consent: z.boolean().default(false),
+  // Accept and discard the obsolete field from tabs opened before the public-access update.
+  accessCode: z.string().max(256).optional().transform(() => undefined),
 }).strict();
 
 export const chatSchema = analyzeSchema.extend({ reportContext: z.string().max(20000).optional(), messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(6000) }).strict()).min(1).max(16) });

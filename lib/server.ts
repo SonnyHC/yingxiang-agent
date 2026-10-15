@@ -22,17 +22,8 @@ export async function readBody(request: Request) {
   try { return JSON.parse(new TextDecoder().decode(merged)); } catch { throw new Error('请求内容不是有效 JSON。'); }
 }
 
-export async function authorized(given: string | undefined, expected: string) {
-  if (!given || !expected) return false;
-  const encode = (v: string) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(v));
-  const [a, b] = await Promise.all([encode(given), encode(expected)]);
-  const aa = new Uint8Array(a), bb = new Uint8Array(b); let diff = 0;
-  for (let i = 0; i < aa.length; i++) diff |= aa[i] ^ bb[i];
-  return diff === 0;
-}
-
-// Best-effort abuse protection in this Worker isolate. The reviewer secret is the
-// primary access boundary; this is deliberately not described as a global quota.
+// Best-effort abuse protection for public requests in this Worker isolate.
+// This is deliberately not described as a global quota.
 const inflight = new Map<string, { busy: number; count: number; reset: number }>();
 export function acquire(request: Request) {
   const key = request.headers.get('cf-connecting-ip') || 'local';

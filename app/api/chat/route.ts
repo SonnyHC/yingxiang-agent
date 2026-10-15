@@ -1,7 +1,7 @@
 import { chatSchema, validateLiveInput } from '@/lib/validation';
 import { demoReply } from '@/lib/demo';
 import { runChat } from '@/lib/agent';
-import { acquire, authorized, config, json, readBody, safeError } from '@/lib/server';
+import { acquire, config, json, readBody, safeError } from '@/lib/server';
 export async function POST(request: Request) {
   let release: (() => void) | undefined;
   try {
@@ -15,7 +15,6 @@ export async function POST(request: Request) {
     }
     const c = config();
     if (!c.configured) return json({ error: c.reason }, 503);
-    if (!await authorized(input.accessCode, c.code)) return json({ error: '评审体验口令不正确，请向项目团队获取。' }, 401);
     validateLiveInput(input);
     release = acquire(request);
     return json(await runChat(input, c));

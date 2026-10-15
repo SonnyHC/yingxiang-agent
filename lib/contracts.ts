@@ -18,10 +18,10 @@ export type Collaboration = {
   isDemo: boolean;
 };
 export type ModelStatus = { role: 'vision' | 'review'; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
-export type ServiceStatus = { configured: boolean; model: string; provider: string; requiresAccessCode: boolean; reason?: string; pipeline: 'single' | 'dual'; models: ModelStatus[]; dataRecipients: string[] };
+export type ServiceStatus = { configured: boolean; model: string; provider: string; requiresAccessCode: false; reason?: string; pipeline: 'single' | 'dual'; models: ModelStatus[]; dataRecipients: string[] };
 export type Analysis = { mode: Mode; model: string; generatedAt: string; steps: Step[]; report: Report; collaboration?: Collaboration };
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
-  bodyPart: string; projection: string; question: string; consent: boolean; accessCode?: string;
+  bodyPart: string; projection: string; question: string; consent: boolean;
 };
 export type ChatInput = AnalyzeInput & { reportContext?: string; messages: { role: 'user' | 'assistant'; content: string }[] };
