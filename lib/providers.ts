@@ -48,7 +48,7 @@ export function resolveConfig(e: Environment): PipelineConfig {
   const vision = roleConfig(e, 'VISION');
   const review = pipeline === 'dual' ? roleConfig(e, 'REVIEW') : undefined;
   const code = e.REVIEW_ACCESS_CODE?.trim() || '';
-  const reason = !['single', 'dual'].includes(rawPipeline) ? 'MODEL_PIPELINE 需配置为 single 或 dual。' : vision.reason || review?.reason || (code.length < 16 ? '等待团队配置评审体验口令。' : undefined);
+  const reason = !['single', 'dual'].includes(rawPipeline) ? 'MODEL_PIPELINE 需配置为 single 或 dual。' : vision.reason || review?.reason || (code.length < 5 || code.length > 256 ? '请由团队配置 5–256 位的体验口令。' : undefined);
   return { pipeline, vision, review, code, configured: !reason, reason, model: review ? `${vision.model} → ${review.model}` : vision.model };
 }
 

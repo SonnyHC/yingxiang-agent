@@ -25,7 +25,7 @@
 |---|---|
 | `MODEL_PIPELINE` | `single`，默认值 |
 | `DEEPSEEK_API_KEY` | DeepSeek API 密钥，Secret |
-| `REVIEW_ACCESS_CODE` | 至少 16 位的评审口令，Secret；已存在时保留 |
+| `REVIEW_ACCESS_CODE` | 5–256 位的评审口令，Secret；已存在时保留 |
 
 旧版配置可继续使用。默认图像模型 `deepseek-flash`。口令由团队提供给评审，API 密钥不要给评审。
 
@@ -46,7 +46,7 @@
 | `REVIEW_BASE_URL` | `https://api.deepseek.com` |
 | `REVIEW_IMAGE_INPUT` | `true`：第二模型也读取原图；`false`：只复核文字 |
 | `REVIEW_THINKING` | `true`：启用复核模型的思考模式；对外仅呈现结论和简洁依据 |
-| `REVIEW_ACCESS_CODE` | 至少 16 位的评审口令，Secret；已存在时保留 |
+| `REVIEW_ACCESS_CODE` | 5–256 位的评审口令，Secret；已存在时保留 |
 
 千问使用阿里云百炼 API，密钥与接口地域必须一致。当前配置为北京地域兼容地址；官方文档确认该地址仍可使用，也可改为控制台提供的业务空间专属地址。不要直接换成 QwenCloud 或其他平台的密钥。Qwen3.8-Max 初读采用非思考模式输出结构化观察，DeepSeek 复核开启思考模式。已有明确配置的 Qwen-VL 模型仍受支持。
 

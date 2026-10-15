@@ -47,6 +47,16 @@ test('legacy configuration still resolves a single DeepSeek model without exposi
   assert.ok(!JSON.stringify(status).includes('fixture-long-access-code'));
 });
 
+test('access codes accept 5–256 trimmed characters and stay out of public status', () => {
+  for (const code of ['abcde', 'x'.repeat(256), '  abcde  ']) {
+    const c = dualConfig({ REVIEW_ACCESS_CODE: code });
+    assert.equal(c.configured, true);
+    assert.equal(c.code, code.trim());
+    assert.ok(!JSON.stringify(publicStatus(c)).includes(code.trim()));
+  }
+  for (const code of ['', 'abcd', 'x'.repeat(257)]) assert.equal(dualConfig({ REVIEW_ACCESS_CODE: code }).configured, false);
+});
+
 test('provider fallback keys never cross vendors or reuse another role secret', () => {
   const c = resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', DEEPSEEK_API_KEY: 'deepseek-only', REVIEW_ACCESS_CODE: 'fixture-long-access-code' });
   assert.equal(c.vision.apiKey, ''); assert.equal(c.vision.configured, false); assert.equal(c.review?.apiKey, 'deepseek-only');
