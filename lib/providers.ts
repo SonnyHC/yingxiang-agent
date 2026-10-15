@@ -25,7 +25,7 @@ function roleConfig(e: Environment, role: 'VISION' | 'REVIEW'): ProviderConfig {
   const thinkingRaw = e.REVIEW_THINKING?.trim();
   const imageInput = role === 'VISION' || imageRaw !== 'false';
   const thinking = role === 'REVIEW' && thinkingRaw === 'true';
-  const model = e[`${role}_MODEL`]?.trim() || (provider === 'deepseek' ? e.DEEPSEEK_MODEL?.trim() || 'deepseek-flash' : 'qwen3-vl-plus');
+  const model = e[`${role}_MODEL`]?.trim() || (provider === 'deepseek' ? e.DEEPSEEK_MODEL?.trim() || 'deepseek-flash' : 'qwen3.8-max');
   // Provider-level keys are never reused across vendors or copied from the other role.
   const apiKey = e[`${role}_API_KEY`]?.trim() || (provider === 'deepseek' ? e.DEEPSEEK_API_KEY?.trim() : e.DASHSCOPE_API_KEY?.trim()) || '';
   const result: ProviderConfig = { provider, model, apiKey, baseUrl: '', imageInput, thinking, configured: false };
@@ -35,7 +35,7 @@ function roleConfig(e: Environment, role: 'VISION' | 'REVIEW'): ProviderConfig {
   else if (provider === 'qwen' && thinking) result.reason = '当前千问复核的必要工具流程需将 REVIEW_THINKING 设为 false；开启思考可选择 DeepSeek 复核。';
   else if (imageInput && provider === 'deepseek' && model !== 'deepseek-flash') result.reason = `${role} 图像输入当前要求 DeepSeek deepseek-flash。`;
   else if (provider === 'deepseek' && !['deepseek-flash', 'deepseek-v4-pro'].includes(model)) result.reason = `${role} 当前支持的 DeepSeek 模型为 deepseek-flash 或仅用于文字复核的 deepseek-v4-pro。`;
-  else if (imageInput && provider === 'qwen' && !/^qwen.*-vl(?:-|$)/i.test(model)) result.reason = `${role} 图像输入需要 Qwen-VL 模型；当前默认 qwen3-vl-plus。`;
+  else if (imageInput && provider === 'qwen' && !['qwen3.8-max', 'qwen3.8-max-0902'].includes(model) && !/^qwen.*-vl(?:-|$)/i.test(model)) result.reason = `${role} 图像输入需要 Qwen3.8-Max 或 Qwen-VL 模型；当前默认 qwen3.8-max。`;
   try { result.baseUrl = officialBaseUrl(provider, e[`${role}_BASE_URL`]?.trim()); } catch (error) { result.reason ||= (error as Error).message; }
   if (!apiKey) result.reason ||= `等待团队配置 ${role === 'VISION' ? '观察' : '复核'}模型的 API 密钥；教学流程可直接体验。`;
   result.configured = !result.reason;

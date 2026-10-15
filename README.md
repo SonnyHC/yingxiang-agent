@@ -29,15 +29,15 @@
 
 旧版配置可继续使用。默认图像模型 `deepseek-flash`。口令由团队提供给评审，API 密钥不要给评审。
 
-### 方案二：通义视觉初读 + DeepSeek 图像复核与推理
+### 当前选用：Qwen3.8-Max 初读 + DeepSeek 图像复核与推理
 
-这是可选接入组合，不代表本项目已证明其临床效果优于其他组合。
+这是团队选定的模型组合，非密钥参数已配置。仍需配置两家 API 密钥并完成真实接口测试，不代表本项目已证明其临床效果优于其他组合。
 
 | 名称 | 填写内容 |
 |---|---|
 | `MODEL_PIPELINE` | `dual` |
 | `VISION_PROVIDER` | `qwen` |
-| `VISION_MODEL` | `qwen3-vl-plus`，需要账号和地域实际支持 |
+| `VISION_MODEL` | `qwen3.8-max`，需要账号和地域实际支持 |
 | `VISION_API_KEY` | 阿里云百炼对应地域密钥，Secret |
 | `VISION_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` 或百炼控制台的官方业务空间地址 |
 | `REVIEW_PROVIDER` | `deepseek` |
@@ -47,6 +47,8 @@
 | `REVIEW_IMAGE_INPUT` | `true`：第二模型也读取原图；`false`：只复核文字 |
 | `REVIEW_THINKING` | `true`：启用复核模型的思考模式；对外仅呈现结论和简洁依据 |
 | `REVIEW_ACCESS_CODE` | 至少 16 位的评审口令，Secret；已存在时保留 |
+
+千问使用阿里云百炼 API，密钥与接口地域必须一致。当前配置为北京地域兼容地址；官方文档确认该地址仍可使用，也可改为控制台提供的业务空间专属地址。不要直接换成 QwenCloud 或其他平台的密钥。Qwen3.8-Max 初读采用非思考模式输出结构化观察，DeepSeek 复核开启思考模式。已有明确配置的 Qwen-VL 模型仍受支持。
 
 供应商支持 `deepseek`、`qwen`。角色密钥缺省时，仅会回退到同一供应商的 `DEEPSEEK_API_KEY` 或 `DASHSCOPE_API_KEY`，不会把一家密钥转交给另一家。初读模型必须支持图像；复核关闭图像输入时才可使用纯文字模型。未接入任意第三方中转域名。
 
@@ -79,7 +81,7 @@ npx tsc --noEmit
 - [MedRAX](https://github.com/bowang-lab/MedRAX)：胸片 Agent 的模块化工具设计。框架许可证不自动覆盖各工具及模型权重。
 - [OHIF](https://github.com/OHIF/Viewers)：专业影像工作台设计。当前普通图片预览并非 OHIF，不能替代医学影像阅片器。
 - [DeepSeek 图像输入](https://api-docs.deepseek.com/guides/vision/)、[工具调用](https://api-docs.deepseek.com/guides/tool_calls/)、[思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)。
-- [阿里云百炼视觉接口](https://help.aliyun.com/zh/model-studio/qwen-vl-compatible-with-openai)。
+- [Qwen3.8-Max 模型说明](https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max)、[阿里云百炼兼容接口与地域](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions/)、[视觉接口](https://help.aliyun.com/zh/model-studio/qwen-vl-compatible-with-openai)。
 - [ACR / RSNA 胸片介绍](https://www.radiologyinfo.org/en/info/chestrad)、[多学会 AI 声明](https://pubs.rsna.org/doi/10.1148/ryai.230513)、[WHO 多模态模型指导](https://www.who.int/news/item/18-01-2024-who-releases-ai-ethics-and-governance-guidance-for-large-multi-modal-models)。
 
 参考资料是固定背景索引，不是实时检索，不能证明某张影像的诊断。原型未经临床性能验证，不用于真实患者的诊断、分诊或治疗决策。

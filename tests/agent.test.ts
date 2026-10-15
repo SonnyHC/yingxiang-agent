@@ -70,6 +70,19 @@ test('only official HTTPS endpoints are allowed and unsupported image/thinking c
   assert.ok(!analyzeSchema.safeParse({ ...input, VISION_BASE_URL: 'https://evil.example' }).success);
 });
 
+test('Qwen3.8-Max accepts image roles while legacy VL models remain supported and text models are rejected', () => {
+  for (const model of ['qwen3.8-max', 'qwen3.8-max-0902', 'qwen3-vl-plus']) {
+    const c = dualConfig({ VISION_MODEL: model });
+    assert.equal(c.configured, true);
+    assert.equal(publicStatus(c).models[0].model, model);
+  }
+  for (const model of ['qwen-max', 'qwen3.8-unknown']) assert.equal(dualConfig({ VISION_MODEL: model }).configured, false);
+  const pending = dualConfig({ VISION_API_KEY: '', REVIEW_API_KEY: '' });
+  assert.equal(pending.configured, false);
+  assert.equal(pending.vision.model, 'qwen3.8-max');
+  assert.equal(publicStatus(pending).models.every(model => !model.configured), true);
+});
+
 test('dual pipeline routes distinct secrets and images to the correct official vendors', async () => {
   const sent: any[] = [];
   const result = await runAgent(pixelInput, dualConfig(), async (url, init) => {
@@ -79,12 +92,17 @@ test('dual pipeline routes distinct secrets and images to the correct official v
     assert.equal(String(url), first ? 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' : 'https://api.deepseek.com/chat/completions');
     assert.equal((init?.headers as Record<string, string>).Authorization, first ? 'Bearer fixture-vision-key' : 'Bearer fixture-review-key');
     assert.ok(body.messages.some((m: any) => Array.isArray(m.content) && m.content.some((p: any) => p.type === 'image_url')));
-    if (first) { assert.equal(body.enable_thinking, false); assert.equal(body.thinking, undefined); }
+    if (first) {
+      assert.equal(body.model, 'qwen3.8-max');
+      assert.equal(body.enable_thinking, false); assert.equal(body.thinking, undefined);
+      assert.equal(body.stream, false); assert.deepEqual(body.response_format, { type: 'json_object' });
+      assert.ok(body.messages.some((m: any) => Array.isArray(m.content) && m.content.some((p: any) => p.image_url?.url === pixelInput.imageData)));
+    }
     else { assert.deepEqual(body.thinking, { type: 'disabled' }); assert.ok(body.messages.some((m: any) => typeof m.content === 'string' && m.content.includes('不可信的首轮候选'))); }
     return sequenceReply(sent.length);
   });
   assert.equal(sent.length, 4); assert.equal(result.collaboration?.review.usesImage, true);
-  assert.equal(result.collaboration?.isDemo, false); assert.equal(result.collaboration?.initial.model, 'qwen3-vl-plus');
+  assert.equal(result.collaboration?.isDemo, false); assert.equal(result.collaboration?.initial.model, 'qwen3.8-max');
   assert.equal(result.collaboration?.initial.usesImage, true);
   assert.equal(result.collaboration?.review.disagreements.length, 1);
   assert.match(result.report.limitations.join(' '), /共同错误/);
@@ -119,7 +137,7 @@ test('Qwen can review DeepSeek observations using its own adapter, including tex
     return sequenceReply(count);
   });
   assert.equal(result.collaboration?.initial.model, 'deepseek-flash');
-  assert.equal(result.collaboration?.review.model, 'qwen3-vl-plus');
+  assert.equal(result.collaboration?.review.model, 'qwen3.8-max');
   assert.equal(result.collaboration?.initial.usesImage, false);
   assert.equal(result.collaboration?.review.usesImage, false);
 });
