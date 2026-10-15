@@ -109,10 +109,14 @@ export async function runAgent(input: AnalyzeInput, rawConfig: ModelConfig, fetc
     const forced = !called.has('get_review_checklist') ? 'get_review_checklist' : !called.has('lookup_reference') ? 'lookup_reference' : null;
     // Thinking mode cannot accept named tool_choice. Offer only the still-needed
     // tool and require the actual call before accepting any report.
-    const availableTools = config.thinking && forced ? TOOL_DEFINITIONS.filter(tool => tool.function.name === forced) : TOOL_DEFINITIONS;
-    const options = round === 3 ? { response_format: { type: 'json_object' } } : { tools: availableTools, tool_choice: forced && !config.thinking ? { type: 'function', function: { name: forced } } : 'auto' };
+    const availableTools = TOOL_DEFINITIONS.filter(tool => tool.function.name === forced);
+    if (forced) messages.push({ role: 'user', content: `复核流程尚未完成。本轮必须实际调用 ${forced} 工具并等待返回，不能直接提交报告，也不能仅在文字中描述调用。` });
+    const options = forced ? { tools: availableTools, tool_choice: config.thinking ? 'auto' : { type: 'function', function: { name: forced } } } : { response_format: { type: 'json_object' } };
     const msg = await callModel(config, messages, options, fetcher, deadline);
-    if (!msg.tool_calls?.length) { final = msg; break; }
+    if (!msg.tool_calls?.length) {
+      if (forced) { messages.push(safeAssistant(msg, config)); continue; }
+      final = msg; break;
+    }
     if (!Array.isArray(msg.tool_calls) || msg.tool_calls.length > 4) throw new Error('模型请求过多或无效的工具调用，本次已停止，请重试。');
     messages.push(safeAssistant(msg, config));
     for (const call of msg.tool_calls) {

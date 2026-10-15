@@ -146,7 +146,9 @@ test('DeepSeek thinking stays inside its tool conversation and never reaches the
   const c = dualConfig({ REVIEW_THINKING: 'true' }); let count = 0;
   const result = await runAgent(pixelInput, c, async (_url, init) => {
     count++; const body = JSON.parse(String(init?.body));
-    if (count > 1) { assert.deepEqual(body.thinking, { type: 'enabled' }); assert.equal(body.temperature, undefined); assert.equal(body.max_tokens, 12000); assert.equal(body.tool_choice, 'auto'); }
+    if (count > 1) { assert.deepEqual(body.thinking, { type: 'enabled' }); assert.equal(body.temperature, undefined); assert.equal(body.max_tokens, 12000); }
+    if (count === 2 || count === 3) assert.equal(body.tool_choice, 'auto');
+    if (count === 4) { assert.equal(body.tools, undefined); assert.equal(body.tool_choice, undefined); assert.deepEqual(body.response_format, { type: 'json_object' }); }
     if (count === 2) assert.deepEqual(body.tools.map((t: any) => t.function.name), ['get_review_checklist']);
     if (count === 3) assert.deepEqual(body.tools.map((t: any) => t.function.name), ['lookup_reference']);
     if (count > 2) assert.ok(body.messages.some((m: any) => m.role === 'assistant' && m.reasoning_content === 'PRIVATE-THINKING-TEST'));
@@ -210,8 +212,42 @@ test('real agent actually executes tools and sends their results before parsing 
   assert.equal(result.report.references.length, 3);
 });
 
-test('a model cannot skip the required tool workflow', async () => {
-  await assert.rejects(() => runAgent(input, config, async () => completion({ role: 'assistant', content: JSON.stringify(demoAnalysis('quality').report) })), /未完成必要/);
+test('a model that always skips required tools fails after four bounded requests', async () => {
+  let count = 0;
+  await assert.rejects(() => runAgent(input, config, async (_url, init) => {
+    count++;
+    const body = JSON.parse(String(init?.body));
+    assert.deepEqual(body.tools.map((item: any) => item.function.name), ['get_review_checklist']);
+    assert.equal(body.response_format, undefined);
+    return completion({ role: 'assistant', content: JSON.stringify(demoAnalysis('quality').report) });
+  }), /未完成必要/);
+  assert.equal(count, 4);
+});
+
+test('thinking reviewer recovers from an early report and executes the missing reference tool', async () => {
+  let count = 0;
+  const c = dualConfig({ REVIEW_THINKING: 'true' });
+  const result = await runAgent(input, c, async (_url, init) => {
+    count++;
+    const body = JSON.parse(String(init?.body));
+    if (count === 1) return sequenceReply(1);
+    if (count === 2) return completion({ ...tool('get_review_checklist'), reasoning_content: 'PRIVATE-CHECKLIST' });
+    if (count === 3) return completion({ role: 'assistant', content: 'EARLY-REPORT-DO-NOT-ACCEPT', reasoning_content: 'PRIVATE-EARLY' });
+    if (count === 4) {
+      assert.equal(body.tool_choice, 'auto');
+      assert.deepEqual(body.tools.map((item: any) => item.function.name), ['lookup_reference']);
+      assert.match(body.messages.at(-1).content, /必须实际调用 lookup_reference/);
+      assert.ok(body.messages.some((item: any) => item.reasoning_content === 'PRIVATE-EARLY'));
+      return completion({ ...tool('lookup_reference'), reasoning_content: 'PRIVATE-REFERENCE' });
+    }
+    assert.equal(body.tools, undefined); assert.deepEqual(body.response_format, { type: 'json_object' });
+    assert.ok(body.messages.some((item: any) => item.role === 'tool' && item.content.includes('静态资料索引')));
+    return completion({ content: JSON.stringify(reviewed()) });
+  });
+  assert.equal(count, 5);
+  assert.ok(result.steps.some(step => step.id === 'reference' && step.status === 'done'));
+  assert.ok(!JSON.stringify(result).includes('EARLY-REPORT'));
+  assert.ok(!JSON.stringify(result).includes('PRIVATE-'));
 });
 
 test('upstream failures never silently replace live analysis with teaching content', async () => {
