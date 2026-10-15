@@ -1,13 +1,8 @@
 import { env } from 'cloudflare:workers';
+import { resolveConfig, type Environment } from './providers';
 
-type Secrets = { DEEPSEEK_API_KEY?: string; DEEPSEEK_MODEL?: string; REVIEW_ACCESS_CODE?: string };
 export function config() {
-  const e = env as Secrets;
-  const apiKey = e.DEEPSEEK_API_KEY?.trim() || '';
-  const code = e.REVIEW_ACCESS_CODE?.trim() || '';
-  const model = e.DEEPSEEK_MODEL?.trim() || 'deepseek-flash';
-  const validModel = model === 'deepseek-flash';
-  return { apiKey, code, model, configured: !!apiKey && code.length >= 16 && validModel, reason: !apiKey ? '等待团队配置 DeepSeek API；教学流程可直接体验。' : code.length < 16 ? '等待团队配置评审体验口令。' : !validModel ? '本原型需要支持图像的 deepseek-flash 模型。' : undefined };
+  return resolveConfig(env as Environment);
 }
 
 export function json(data: unknown, status = 200) {

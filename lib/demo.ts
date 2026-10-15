@@ -1,6 +1,6 @@
 import { CASES } from './cases';
 import { REFERENCES, reviewChecklist } from './knowledge';
-import type { Analysis, Report } from './contracts';
+import type { Analysis, Collaboration, Report } from './contracts';
 
 const shared = ['此结果来自固定教学文本，未进行图像推理。', '病例为虚构案例，不对应真实患者或影像。', '未描述的部位不代表正常；胸片不能排除所有疾病。'];
 const reports: Record<string, Report> = {
@@ -39,6 +39,12 @@ const reports: Record<string, Report> = {
   },
 };
 
+const teachingDifferences: Record<string, Collaboration['review']['disagreements'][number]> = {
+  quality: { topic: '心影显宽的解释', initial: '固定示例候选：将心脏增大列为心影显宽的解释之一。', review: '固定复核示例：AP 位和吸气不足会影响外观；仅凭文字不能确认心脏增大。', action: '请医师核对原始影像、投照条件及既往片。' },
+  opacity: { topic: '局灶影与病因', initial: '固定示例候选：将炎症列为片状影的可能解释。', review: '固定复核示例：尚缺图像、症状和既往片；不能把片状影直接命名为肺炎。', action: '先核对定位、重叠可能及临床问题，再形成鉴别意见。' },
+  priority: { topic: '方向与胸膜线', initial: '固定示例候选：沿用文字中的右侧，把细线作为胸膜异常候选。', review: '固定复核示例：方向未核实，皮肤皱褶等伪影未排除；不能确认侧别或气胸。', action: '请医师及时复核完整影像、方向标记和当前临床状态。' },
+};
+
 export function demoAnalysis(caseId: string): Analysis {
   const item = CASES.find(c => c.id === caseId);
   if (!item) throw new Error('请选择已有的教学案例。');
@@ -50,7 +56,13 @@ export function demoAnalysis(caseId: string): Analysis {
       { id: 'checklist', title: '载入复核清单', status: 'done', detail: '核对成像条件及胸片六个复核区域。' },
       { id: 'reference', title: '读取资料索引', status: 'done', detail: '固定收录的权威背景资料；非实时搜索。' },
       { id: 'draft', title: '展示预设教学草稿', status: 'done', detail: '供练习编辑和人工复核；不是自动判读结果。' },
+      { id: 'review', title: '展示两轮协作示例', status: 'done', detail: '首轮、复核和分歧均为固定教学文字；没有模型调用或像素分析。' },
     ], report: structuredClone(reports[caseId]),
+    collaboration: {
+      initial: { model: '首轮角色（预设文本，未调用模型）', usesImage: false, summary: teachingDifferences[caseId].initial, quality: [...reports[caseId].quality], findings: structuredClone(reports[caseId].findings), limitations: [...shared] },
+      review: { model: '复核角色（预设文本，未调用模型）', usesImage: false, agreements: ['固定示例：保留教学材料明确提供的文字所见，同时标明其来源。'], disagreements: [structuredClone(teachingDifferences[caseId])], unresolved: [...reports[caseId].questions, '两轮均未读取图像；没有得到任何真实模型的独立验证。'] },
+      isDemo: true,
+    },
   };
 }
 

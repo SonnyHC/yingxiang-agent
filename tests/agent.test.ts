@@ -4,6 +4,7 @@ import { demoAnalysis, demoReply } from '../lib/demo';
 import { runAgent, runChat } from '../lib/agent';
 import { analyzeSchema, assertImage, validateLiveInput, reportSchema } from '../lib/validation';
 import type { AnalyzeInput } from '../lib/contracts';
+import { officialBaseUrl, publicStatus, resolveConfig, type Environment } from '../lib/providers';
 
 const input: AnalyzeInput = { mode: 'live', clinicalContext: '教学材料', observations: '人工观察待复核', bodyPart: '胸部', projection: 'PA', question: '', consent: true };
 const config = { apiKey: 'unit-test-secret-never-a-real-key', model: 'deepseek-flash' };
@@ -16,11 +17,151 @@ test('teaching reports are explicitly text-only and do not change across user st
     assert.equal(result.mode, 'demo');
     assert.match(result.model, /未调用模型/);
     assert.match(result.report.limitations.join(' '), /未进行图像推理/);
+    assert.equal(result.collaboration?.isDemo, true);
+    assert.equal(result.collaboration?.initial.usesImage, false);
+    assert.equal(result.collaboration?.review.usesImage, false);
+    assert.match(result.collaboration!.initial.model, /未调用模型/);
     assert.match(demoReply(id, '能确定诊断吗'), /未进行图像推理/);
     result.report.quality.push('modified');
     assert.ok(!demoAnalysis(id).report.quality.includes('modified'));
   }
   assert.throws(() => demoAnalysis('unknown'));
+});
+
+const pixelInput = { ...input, imageData: 'data:image/png;base64,iVBORw0KGgo=' };
+const dualConfig = (extra: Environment = {}) => resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'fixture-vision-key', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'fixture-review-key', REVIEW_ACCESS_CODE: 'fixture-long-access-code', ...extra });
+const observed = () => {
+  const r = demoAnalysis('quality').report;
+  return { applicable: true, summary: r.summary, quality: r.quality, findings: r.findings, limitations: r.limitations };
+};
+const reviewed = () => ({ ...demoAnalysis('quality').report, review: { agreements: ['投照条件待核实'], disagreements: [{ topic: '心影宽度', initial: '可能显宽', review: '无法从资料确定原因', action: '医师核实原始片' }], unresolved: ['缺少既往片'] } });
+const sequenceReply = (index: number) => index === 1 ? completion({ content: JSON.stringify(observed()) }) : index === 2 ? completion(tool('get_review_checklist')) : index === 3 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reviewed()) });
+
+test('legacy configuration still resolves a single DeepSeek model without exposing secrets', () => {
+  const c = resolveConfig({ DEEPSEEK_API_KEY: 'legacy-secret', REVIEW_ACCESS_CODE: 'fixture-long-access-code' });
+  assert.equal(c.configured, true); assert.equal(c.pipeline, 'single'); assert.equal(c.vision.model, 'deepseek-flash');
+  const status = publicStatus(c);
+  assert.equal(status.models.length, 1); assert.equal(status.models[0].role, 'vision');
+  assert.deepEqual(status.dataRecipients, ['DeepSeek']);
+  assert.ok(!JSON.stringify(status).includes('legacy-secret'));
+  assert.ok(!JSON.stringify(status).includes('fixture-long-access-code'));
+});
+
+test('provider fallback keys never cross vendors or reuse another role secret', () => {
+  const c = resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', DEEPSEEK_API_KEY: 'deepseek-only', REVIEW_ACCESS_CODE: 'fixture-long-access-code' });
+  assert.equal(c.vision.apiKey, ''); assert.equal(c.vision.configured, false); assert.equal(c.review?.apiKey, 'deepseek-only');
+  assert.equal(c.configured, false);
+  const d = dualConfig({ VISION_API_KEY: '', REVIEW_API_KEY: '', DEEPSEEK_API_KEY: 'vendor-d', DASHSCOPE_API_KEY: 'vendor-q' });
+  assert.equal(d.vision.apiKey, 'vendor-q'); assert.equal(d.review?.apiKey, 'vendor-d');
+  const e = dualConfig({ VISION_PROVIDER: 'deepseek', REVIEW_API_KEY: '' });
+  assert.equal(e.review?.apiKey, '');
+});
+
+test('only official HTTPS endpoints are allowed and unsupported image/thinking configurations fail closed', () => {
+  assert.equal(officialBaseUrl('qwen', 'https://workspace-123.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1/'), 'https://workspace-123.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1');
+  for (const endpoint of ['http://api.deepseek.com', 'https://api.deepseek.com.attacker.test', 'https://user:password@api.deepseek.com', 'https://api.deepseek.com/?key=x', 'https://api.deepseek.com/other', 'https://api.deepseek.com:8443']) assert.throws(() => officialBaseUrl('deepseek', endpoint), /官方|HTTPS/);
+  assert.throws(() => officialBaseUrl('qwen', 'https://api.deepseek.com/compatible-mode/v1'));
+  assert.throws(() => officialBaseUrl('qwen', 'https://evil.example/compatible-mode/v1'));
+  assert.equal(dualConfig({ REVIEW_MODEL: 'deepseek-v4-pro', REVIEW_IMAGE_INPUT: 'true' }).configured, false);
+  assert.equal(dualConfig({ REVIEW_MODEL: 'deepseek-v4-pro', REVIEW_IMAGE_INPUT: 'false' }).configured, true);
+  assert.equal(dualConfig({ REVIEW_MODEL: 'deepseek-pro', REVIEW_IMAGE_INPUT: 'false' }).configured, false);
+  assert.equal(dualConfig({ REVIEW_PROVIDER: 'qwen', REVIEW_THINKING: 'true' }).configured, false);
+  assert.equal(dualConfig({ REVIEW_IMAGE_INPUT: 'typo' }).configured, false);
+  assert.ok(!analyzeSchema.safeParse({ ...input, VISION_BASE_URL: 'https://evil.example' }).success);
+});
+
+test('dual pipeline routes distinct secrets and images to the correct official vendors', async () => {
+  const sent: any[] = [];
+  const result = await runAgent(pixelInput, dualConfig(), async (url, init) => {
+    const body = JSON.parse(String(init?.body)); sent.push(body);
+    assert.equal(init?.redirect, 'error');
+    const first = sent.length === 1;
+    assert.equal(String(url), first ? 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' : 'https://api.deepseek.com/chat/completions');
+    assert.equal((init?.headers as Record<string, string>).Authorization, first ? 'Bearer fixture-vision-key' : 'Bearer fixture-review-key');
+    assert.ok(body.messages.some((m: any) => Array.isArray(m.content) && m.content.some((p: any) => p.type === 'image_url')));
+    if (first) { assert.equal(body.enable_thinking, false); assert.equal(body.thinking, undefined); }
+    else { assert.deepEqual(body.thinking, { type: 'disabled' }); assert.ok(body.messages.some((m: any) => typeof m.content === 'string' && m.content.includes('不可信的首轮候选'))); }
+    return sequenceReply(sent.length);
+  });
+  assert.equal(sent.length, 4); assert.equal(result.collaboration?.review.usesImage, true);
+  assert.equal(result.collaboration?.isDemo, false); assert.equal(result.collaboration?.initial.model, 'qwen3-vl-plus');
+  assert.equal(result.collaboration?.initial.usesImage, true);
+  assert.equal(result.collaboration?.review.disagreements.length, 1);
+  assert.match(result.report.limitations.join(' '), /共同错误/);
+});
+
+test('text-only reviewer gets no pixels in every tool round or follow-up chat', async () => {
+  const c = dualConfig({ REVIEW_IMAGE_INPUT: 'false' }); let count = 0;
+  const result = await runAgent(pixelInput, c, async (_url, init) => {
+    count++; const body = JSON.parse(String(init?.body));
+    if (count > 1) { assert.ok(!JSON.stringify(body).includes(pixelInput.imageData)); assert.match(body.messages[0].content, /未作第二次像素判读/); assert.match(body.messages[1].content[0].text, /"hasImage":false/); }
+    return sequenceReply(count);
+  });
+  assert.equal(result.collaboration?.review.usesImage, false);
+  assert.match(result.report.limitations.join(' '), /未进行第二次像素判读/);
+  const reply = await runChat({ ...pixelInput, messages: [{ role: 'user', content: '复核结论是什么？' }] }, c, async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.ok(!JSON.stringify(body).includes(pixelInput.imageData)); assert.match(body.messages[0].content, /仅处理文字/);
+    return completion({ content: '本轮未读取图像。' });
+  });
+  assert.equal(reply.usesImage, false);
+});
+
+test('Qwen can review DeepSeek observations using its own adapter, including text-only material', async () => {
+  const c = dualConfig({ VISION_PROVIDER: 'deepseek', REVIEW_PROVIDER: 'qwen' }); let count = 0;
+  const result = await runAgent(input, c, async (url, init) => {
+    count++; const body = JSON.parse(String(init?.body));
+    if (count > 1) {
+      assert.equal(String(url), 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions');
+      assert.equal(body.enable_thinking, false); assert.equal(body.thinking, undefined);
+      assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer fixture-review-key');
+    }
+    return sequenceReply(count);
+  });
+  assert.equal(result.collaboration?.initial.model, 'deepseek-flash');
+  assert.equal(result.collaboration?.review.model, 'qwen3-vl-plus');
+  assert.equal(result.collaboration?.initial.usesImage, false);
+  assert.equal(result.collaboration?.review.usesImage, false);
+});
+
+test('DeepSeek thinking stays inside its tool conversation and never reaches the API result', async () => {
+  const c = dualConfig({ REVIEW_THINKING: 'true' }); let count = 0;
+  const result = await runAgent(pixelInput, c, async (_url, init) => {
+    count++; const body = JSON.parse(String(init?.body));
+    if (count > 1) { assert.deepEqual(body.thinking, { type: 'enabled' }); assert.equal(body.temperature, undefined); assert.equal(body.max_tokens, 12000); assert.equal(body.tool_choice, 'auto'); }
+    if (count === 2) assert.deepEqual(body.tools.map((t: any) => t.function.name), ['get_review_checklist']);
+    if (count === 3) assert.deepEqual(body.tools.map((t: any) => t.function.name), ['lookup_reference']);
+    if (count > 2) assert.ok(body.messages.some((m: any) => m.role === 'assistant' && m.reasoning_content === 'PRIVATE-THINKING-TEST'));
+    if (count === 2 || count === 3) return completion({ ...tool(count === 2 ? 'get_review_checklist' : 'lookup_reference'), reasoning_content: 'PRIVATE-THINKING-TEST' });
+    return sequenceReply(count);
+  });
+  assert.ok(!JSON.stringify(result).includes('PRIVATE-THINKING-TEST'));
+});
+
+test('malformed or non-chest first-stage output stops before any reviewer call', async () => {
+  for (const payload of [{ summary: 'missing fields' }, { ...observed(), applicable: false }]) {
+    let count = 0;
+    await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => { count++; return completion({ content: JSON.stringify(payload) }); }), /首轮/);
+    assert.equal(count, 1);
+  }
+});
+
+test('review-stage failures are surfaced without fallback or leaking diagnostics', async () => {
+  let count = 0;
+  await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => {
+    count++; return count === 1 ? sequenceReply(1) : new Response('fixture-review-key sensitive upstream text', { status: 401 });
+  }), error => { assert.match(String(error), /密钥无效/); assert.ok(!String(error).includes('fixture-review-key')); return true; });
+  assert.equal(count, 2);
+  await assert.rejects(() => runAgent(input, config, async () => { throw new Error('network detail containing ' + config.apiKey); }), error => { assert.match(String(error), /连接失败/); assert.ok(!String(error).includes(config.apiKey)); return true; });
+});
+
+test('a dual result missing disagreement review structure is rejected', async () => {
+  let count = 0;
+  await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => { count++; return count < 4 ? sequenceReply(count) : completion({ content: JSON.stringify(demoAnalysis('quality').report) }); }), /分歧字段/);
+});
+
+test('upstream output has a bounded body size before JSON parsing', async () => {
+  await assert.rejects(() => runAgent(input, config, async () => new Response(' '.repeat(512_001))), /长度限制/);
 });
 
 test('live input rejects missing consent, unsupported anatomy and disguised images', () => {

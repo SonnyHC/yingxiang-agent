@@ -12,12 +12,16 @@ export const chatSchema = analyzeSchema.extend({ reportContext: z.string().max(2
 
 const text = z.string().trim().min(1).max(6000);
 const list = z.array(text).max(20);
+const finding = z.object({ region: text, observation: text, basis: text, uncertainty: text });
+export const observationSchema = z.object({ applicable: z.boolean(), summary: text, quality: list.min(1), findings: z.array(finding).max(20), limitations: list.min(1) });
+export const reviewSchema = z.object({ agreements: list, disagreements: z.array(z.object({ topic: text, initial: text, review: text, action: text })).max(15), unresolved: list });
 export const reportSchema = z.object({
   summary: text, quality: list.min(1),
-  findings: z.array(z.object({ region: text, observation: text, basis: text, uncertainty: text })).max(20),
+  findings: z.array(finding).max(20),
   differentials: z.array(z.object({ name: text, support: text, against: text, nextCheck: text })).max(10),
   priorityReview: list, questions: list, limitations: list.min(1), draft: z.string().trim().min(1).max(12000),
 });
+export const reviewedReportSchema = reportSchema.extend({ review: reviewSchema });
 
 export function assertImage(data: string) {
   const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
@@ -29,7 +33,7 @@ export function assertImage(data: string) {
 }
 
 export function validateLiveInput(input: { consent: boolean; bodyPart: string; imageData?: string; observations: string }) {
-  if (!input.consent) throw new Error('请先确认材料已脱敏且获准用于演示，并同意发送至 DeepSeek 处理。');
+  if (!input.consent) throw new Error('请先确认材料已脱敏且获准用于演示，并同意发送至页面列出的模型服务商处理。');
   if (input.bodyPart !== '胸部') throw new Error('第一版仅支持胸部 X 光片，请选择胸部。');
   if (!input.imageData && !input.observations.trim()) throw new Error('请上传胸部 X 光片，或填写需要梳理的人工观察。');
   if (input.imageData) assertImage(input.imageData);

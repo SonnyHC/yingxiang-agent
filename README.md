@@ -1,27 +1,60 @@
 # 面向影像医师的 AI Agent 辅助判读系统
 
-第一版聚焦成人胸部 X 光片的教学与辅助复核。短品牌为“阅片搭子”。竞赛界面不展示学校、学生姓名及指导教师信息。
+胸部 X 光片教学与辅助复核原型，短品牌“阅片搭子”。竞赛界面不展示学校、学生姓名及指导教师信息。
 
-## 已实现的两种模式
+## 模型如何协作
 
-- **教学流程**：三个明确标注虚构的文本案例，固定回复与可编辑草稿。未进行图像推理，不能作为模型准确率演示。
-- **模型辅助**：服务端通过 DeepSeek 官方 API 调用 `deepseek-flash`，支持 PNG/JPEG/WebP 图像与文字；模型实际调用胸片清单和静态资料索引，再生成结构化草稿。错误不会静默回落为教学结果。
+可配置一个或两个模型角色。不同角色可以使用不同供应商的 API，也可以使用同一供应商。调用两次同一个模型不能称为两个独立模型的验证。
 
-提供影像预览、临床背景、分项所见与不确定性、人工复核、文字报告导出及追问。无疾病分类阈值、临床准确率承诺或自动治疗流程。通用视觉模型未经本项目临床性能验证。
+双角色流程：影像和文字 → 初读模型提取质量限制与所见 → 复核模型读取原图（可关闭）和初读候选 → 调用复核清单及静态资料索引 → 生成草稿并列出一致点、分歧和未解决问题 → 使用者编辑、复核、导出。
 
-## 配置真实模型
+第二阶段会看到第一阶段输出，属于有上下文的复核，不是盲法独立判读。仅接收文字时会标明未进行第二次图像复核。模型意见相同不构成真实性或临床准确性的证明。
 
-在 Sites 的此站点设置 → Environment variables 中添加以下值，密钥及口令均启用 Secret：
+- **教学演示**：三个虚构文本案例和固定回复，包含预设的初读/复核讨论。没有真实影像，也不调用模型。
+- **实时辅助**：服务端调用配置的模型并验证返回结构；阶段失败会明确报错，不会用固定教学内容代替。
 
-| 名称 | 说明 |
+提供临床信息补充、影像预览、分项所见、依据与不确定性、追问、人工复核和 TXT 导出。当前无 DICOM 支持、病灶检测器、分割模型、自动测量或临床准确率结论。
+
+## 配置方式
+
+打开此站点的 Sites 设置 → Environment variables。API 密钥和评审口令启用 Secret，其余为普通配置。保存后重新部署，站点才会应用新设置。不要将密钥发到聊天或填写在公开网页。
+
+### 方案一：先使用一个 DeepSeek API
+
+| 名称 | 填写内容 |
 |---|---|
-| `DEEPSEEK_API_KEY` | 从 DeepSeek 开放平台创建的项目专用 API 密钥，不要写入代码或发到聊天 |
-| `REVIEW_ACCESS_CODE` | 至少 16 位的评审体验口令，提供给评委；不等于 API 密钥 |
-| `DEEPSEEK_MODEL` | 可选，当前固定支持 `deepseek-flash` |
+| `MODEL_PIPELINE` | `single`，默认值 |
+| `DEEPSEEK_API_KEY` | DeepSeek API 密钥，Secret |
+| `REVIEW_ACCESS_CODE` | 至少 16 位的评审口令，Secret；已存在时保留 |
 
-环境变量保存后，需要重新部署已有版本才能生效。`/api/status` 只返回配置是否齐全，不返回密钥或口令。无配置时教学流程可用，真实模型调用关闭。
+旧版配置可继续使用。默认图像模型 `deepseek-flash`。口令由团队提供给评审，API 密钥不要给评审。
 
-本地测试使用忽略的 `.dev.vars`，同样的变量名称。不要将任何密钥文件加入 Git。
+### 方案二：通义视觉初读 + DeepSeek 图像复核与推理
+
+这是可选接入组合，不代表本项目已证明其临床效果优于其他组合。
+
+| 名称 | 填写内容 |
+|---|---|
+| `MODEL_PIPELINE` | `dual` |
+| `VISION_PROVIDER` | `qwen` |
+| `VISION_MODEL` | `qwen3-vl-plus`，需要账号和地域实际支持 |
+| `VISION_API_KEY` | 阿里云百炼对应地域密钥，Secret |
+| `VISION_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` 或百炼控制台的官方业务空间地址 |
+| `REVIEW_PROVIDER` | `deepseek` |
+| `REVIEW_MODEL` | `deepseek-flash` |
+| `REVIEW_API_KEY` | DeepSeek 密钥，Secret |
+| `REVIEW_BASE_URL` | `https://api.deepseek.com` |
+| `REVIEW_IMAGE_INPUT` | `true`：第二模型也读取原图；`false`：只复核文字 |
+| `REVIEW_THINKING` | `true`：启用复核模型的思考模式；对外仅呈现结论和简洁依据 |
+| `REVIEW_ACCESS_CODE` | 至少 16 位的评审口令，Secret；已存在时保留 |
+
+供应商支持 `deepseek`、`qwen`。角色密钥缺省时，仅会回退到同一供应商的 `DEEPSEEK_API_KEY` 或 `DASHSCOPE_API_KEY`，不会把一家密钥转交给另一家。初读模型必须支持图像；复核关闭图像输入时才可使用纯文字模型。未接入任意第三方中转域名。
+
+若选择 Qwen 作为复核角色，请使用 `REVIEW_THINKING=false`：本原型强制完成指定工具调用，Qwen 的思考模式与该参数组合不兼容；配置检查会拒绝这个组合。DeepSeek 复核支持 `REVIEW_THINKING=true`。
+
+`/api/status` 仅公开角色、模型名、资料接收方和配置是否齐全，不返回密钥、口令或端点。“配置齐全”不表示已验证账号额度、权限或模型连通性。真实接入仍需使用授权脱敏教学材料完成端到端测试。
+
+两阶段会增加请求、费用和等待时间，工具调用与追问也会增加请求。费用按各供应商规则计，本原型不估算或保证固定成本。尚无密钥时，教学流程仍可直接体验。
 
 ## 开发与检查
 
@@ -31,20 +64,22 @@ node scripts/test-agent.mjs
 npx tsc --noEmit
 ```
 
-Sites 构建与发布按插件工作流进行；保留 `.openai/hosting.json` 的原 Site ID。
+本地密钥放在 Git 忽略的 `.dev.vars`；`.env.example` 仅含无密钥示例。Sites 构建和发布遵循插件流程，保留 `.openai/hosting.json` 的原 Site ID 和原有访问权限。
 
 ## 数据和访问边界
 
-上传后先在浏览器预览，用户确认后才发送图像及文字到本站服务端，再转发 DeepSeek 官方 API。本站应用代码没有持久化病例、影像、对话或访问口令；模型服务商仍按其服务政策处理请求。不要上传患者身份信息。浏览器重绘图片会去掉文件元数据，但不能移除像素内烧录的身份文字，需要使用者自行核对。
+上传后先在浏览器预览，确认提交后才将材料发送至本站服务端和已配置的模型供应商。双模型模式可能将同一材料交给两个供应商。本站应用不持久保存病例、影像或对话；供应商按各自政策处理请求。仅使用获授权、已脱敏的教学材料。浏览器重绘去除文件元数据，不能遮除像素内的身份文字。
 
-公开页面可体验教学流程；真实模型通过服务端评审口令保护，另有 Worker 实例内的尽力限流。该限流不是跨实例的全局配额。正式开放大量访问前，应设置供应商额度并增加持久限流与监控。密钥不进入浏览器或下载报告。
+公开页面的实时调用由服务端评审口令保护，并有 Worker 实例内的尽力限流；它不是跨实例全局配额。密钥不进入浏览器或报告。公开访问、接口连通、软件测试和临床有效性必须分别核验。
 
-## 资料与限制
+## 参考与后续方向
 
-- DeepSeek 官方视觉输入：<https://api-docs.deepseek.com/guides/vision/>
-- DeepSeek 工具调用：<https://api-docs.deepseek.com/guides/tool_calls/>
-- ACR / RSNA 胸片介绍：<https://www.radiologyinfo.org/en/info/chestrad>
-- 多学会 AI 声明：<https://pubs.rsna.org/doi/10.1148/ryai.230513>
-- WHO 多模态模型指导：<https://www.who.int/news/item/18-01-2024-who-releases-ai-ethics-and-governance-guidance-for-large-multi-modal-models>
+本次独立实现接口适配与协作页面，借鉴产品交互和模块化设计；未复制阿福品牌或素材，未集成或运行下列项目的模型权重。比较见 [研究与实现记录](RESEARCH.md)。
 
-参考资料仅为能力与流程背景，不是针对某张影像的自动确诊依据。当前仅测试软件流程；临床性能、真实 API 成功与公开链接可访问性需分别核验。
+- [MedRAX](https://github.com/bowang-lab/MedRAX)：胸片 Agent 的模块化工具设计。框架许可证不自动覆盖各工具及模型权重。
+- [OHIF](https://github.com/OHIF/Viewers)：专业影像工作台设计。当前普通图片预览并非 OHIF，不能替代医学影像阅片器。
+- [DeepSeek 图像输入](https://api-docs.deepseek.com/guides/vision/)、[工具调用](https://api-docs.deepseek.com/guides/tool_calls/)、[思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)。
+- [阿里云百炼视觉接口](https://help.aliyun.com/zh/model-studio/qwen-vl-compatible-with-openai)。
+- [ACR / RSNA 胸片介绍](https://www.radiologyinfo.org/en/info/chestrad)、[多学会 AI 声明](https://pubs.rsna.org/doi/10.1148/ryai.230513)、[WHO 多模态模型指导](https://www.who.int/news/item/18-01-2024-who-releases-ai-ethics-and-governance-guidance-for-large-multi-modal-models)。
+
+参考资料是固定背景索引，不是实时检索，不能证明某张影像的诊断。原型未经临床性能验证，不用于真实患者的诊断、分诊或治疗决策。
