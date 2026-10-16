@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
-import { useWorkbenchMotion } from "@/hooks/use-workbench-motion";
+import dynamic from "next/dynamic";
 import {
   ArrowDownToLine, ArrowRight, BookOpen, Check, CheckCheck,
   ChevronDown, CircleHelp, ClipboardCheck,
@@ -12,13 +12,17 @@ import {
   Upload, X, ZoomIn,
 } from "lucide-react";
 
+// GSAP initializes a timer on import. Keep its module out of Workers SSR.
+const WorkbenchMotion = dynamic(() => import("@/components/workbench-motion"), { ssr: false });
+
 type Mode = "demo" | "live";
-type ResultTab = "findings" | "collaboration" | "draft" | "chat";
+type ResultTab = "findings" | "draft" | "chat";
 type ModelStatus = { role: "vision" | "review"; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
 type Status = { configured: boolean; model: string; provider: string; reason?: string; pipeline?: "single" | "dual"; models?: ModelStatus[]; dataRecipients?: string[] };
 type Message = { role: "user" | "assistant"; content: string; model?: string; usesImage?: boolean };
 type Analysis = {
   mode: Mode; model: string; generatedAt: string;
+  outputStyle?: "concise";
   steps: { id: string; title: string; status: "done"; detail: string }[];
   report: {
     summary: string; quality: string[];
@@ -39,6 +43,24 @@ const CHAT_SUGGESTIONS = ["请解释主要影像观察与鉴别思路之间的�
 
 function bytes(value: number) { return value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB` : `${Math.round(value / 1024)} KB`; }
 function displayTime(value: string) { const d = new Date(value); return Number.isNaN(d.getTime()) ? value : d.toLocaleString("zh-CN", { hour12: false }); }
+function collectReviewPriorities(analysis: Analysis) {
+  const items: { topics: string[]; text: string }[] = [];
+  const byText = new Map<string, (typeof items)[number]>();
+  const add = (text: string, topic?: string) => {
+    let item = byText.get(text);
+    if (!item) {
+      item = { topics: [], text };
+      byText.set(text, item);
+      items.push(item);
+    }
+    if (topic && topic !== text && !item.topics.includes(topic)) item.topics.push(topic);
+  };
+  analysis.report.priorityReview.forEach((item) => add(item));
+  if (analysis.outputStyle === "concise" && items.length > 0) return items;
+  analysis.collaboration?.review.disagreements.forEach((item) => add(item.action, item.topic));
+  analysis.collaboration?.review.unresolved.forEach((item) => add(item));
+  return items;
+}
 async function prepareImage(file: File): Promise<UploadedImage> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("请上传 PNG、JPEG 或 WebP 图片。当前原型不支持 DICOM。 ");
   if (file.size > 8 * 1024 * 1024) throw new Error("图片不能超过 8 MB，请先导出较小的脱敏图片。");
@@ -101,11 +123,11 @@ export default function Home() {
   const imageModal = useRef<HTMLDivElement>(null);
   const clinicalInput = useRef<HTMLTextAreaElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
-  useWorkbenchMotion(workbenchRoot, { resultKey: analysis?.generatedAt ?? "", uploadedKey: uploaded?.data ?? "", loading, tab, helpOpen, zoomed });
   const busy = loading || chatLoading || processing;
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
   const imageStyle = { filter: `brightness(${brightness}%) contrast(${contrast}%)` };
+  const reviewPriorities = analysis ? collectReviewPriorities(analysis) : [];
   const completeness = [
     { label: "影像", present: Boolean(uploaded) },
     { label: "体位", present: Boolean(projection) && projection !== "体位不明" },
@@ -160,9 +182,7 @@ export default function Home() {
   }, [helpOpen, zoomed]);
 
   function navigateResultTabs(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const tabs: ResultTab[] = analysis?.collaboration
-      ? ["findings", "collaboration", "draft", "chat"]
-      : ["findings", "draft", "chat"];
+    const tabs: ResultTab[] = ["findings", "draft", "chat"];
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const index = tabs.indexOf(tab);
@@ -248,6 +268,7 @@ export default function Home() {
 
   return (
     <div className="app-shell" ref={workbenchRoot}>
+      <WorkbenchMotion rootRef={workbenchRoot} state={{ resultKey: analysis?.generatedAt ?? "", uploadedKey: uploaded?.data ?? "", loading, tab, helpOpen, zoomed }}/>
       <div className="main-shell" inert={helpOpen || zoomed}>
         <header className="topbar" data-entry="header">
           <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
@@ -302,23 +323,58 @@ export default function Home() {
                   <h3>{loading ? "正在生成判读结果" : "尚无判读结果"}</h3>
                   <p>{loading ? "正在处理当前资料，完成后将在此显示结果。" : !status.configured ? "配置模型后，上传获授权的脱敏影像并提交判读。" : "上传获授权的脱敏影像，确认授权后点击“开始判读”。"}</p>
                   {loading ? <div className="waiting-note"><div className="processing-track" aria-hidden="true"><span/></div><p>请保持页面打开。结果将包含影像所见、判断依据与需要人工核实的内容。</p></div> : <dl className="result-content-guide" aria-label="结果内容说明">
-                    <div><dt>影像所见</dt><dd>查看观察、依据与不确定之处。</dd></div>
-                    <div><dt>初读与复核</dt><dd>对照模型输出，核实一致与分歧。</dd></div>
-                    <div><dt>报告草稿</dt><dd>编辑、人工复核，或围绕结果追问。</dd></div>
+                    <div><dt>判读结果</dt><dd>查看主要观察与需要核实的问题。</dd></div>
+                    <div><dt>报告草稿</dt><dd>编辑并复核草稿，导出完整记录。</dd></div>
+                    <div><dt>追问讨论</dt><dd>围绕当前结果补充提问。</dd></div>
                   </dl>}
-                </div> : <><div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : analysis.model}</span></div><div className="result-tabs" role="tablist" aria-label="辅助判读内容" onKeyDown={navigateResultTabs}><span className="tab-indicator" aria-hidden="true"/><button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>判读结果</button>{analysis.collaboration && <button id="collaboration-tab" role="tab" tabIndex={tab === "collaboration" ? 0 : -1} aria-selected={tab === "collaboration"} aria-controls="collaboration-panel" className={tab === "collaboration" ? "selected" : ""} onClick={() => setTab("collaboration")}><ScanLine size={15}/>初读与复核{analysis.collaboration.review.disagreements.length > 0 && <span className="tab-count">{analysis.collaboration.review.disagreements.length}</span>}</button>}<button id="draft-tab" role="tab" tabIndex={tab === "draft" ? 0 : -1} aria-selected={tab === "draft"} aria-controls="draft-panel" className={tab === "draft" ? "selected" : ""} onClick={() => setTab("draft")}><FileText size={15}/>报告草稿</button><button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>追问讨论</button></div>
-                  {tab === "findings" && <div data-result-motion role="tabpanel" tabIndex={0} id="findings-panel" aria-labelledby="findings-tab" className="result-body"><div className="summary-box"><span><FileText size={14}/>判读摘要</span><p>{analysis.report.summary}</p></div><details className="execution-details"><summary><CheckCheck size={15}/>{analysis.steps.length} 个处理步骤已完成<ChevronDown size={14}/></summary><div className="execution-steps">{analysis.steps.map((step) => <div key={step.id}><span><Check size={12}/></span><p><strong>{step.title}</strong><small>{step.detail}</small></p></div>)}</div></details>
+                </div> : <>
+                  <div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : "待医师复核"}</span></div>
+                  <div className="result-tabs" role="tablist" aria-label="辅助判读内容" onKeyDown={navigateResultTabs}>
+                    <span className="tab-indicator" aria-hidden="true"/>
+                    <button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>判读结果</button>
+                    <button id="draft-tab" role="tab" tabIndex={tab === "draft" ? 0 : -1} aria-selected={tab === "draft"} aria-controls="draft-panel" className={tab === "draft" ? "selected" : ""} onClick={() => setTab("draft")}><FileText size={15}/>报告草稿</button>
+                    <button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>追问讨论</button>
+                  </div>
+                  {tab === "findings" && <div data-result-motion role="tabpanel" tabIndex={0} id="findings-panel" aria-labelledby="findings-tab" className="result-body">
+                    <div className="summary-box"><span><FileText size={14}/>判读摘要</span><p>{analysis.report.summary}</p></div>
+                    {reviewPriorities.length > 0 && <div className="review-box review-priorities"><h4><Focus size={16}/>需要优先核实的问题</h4><ul>{reviewPriorities.map((item, index) => <li key={index}>{item.topics.length > 0 && <strong className="review-priority-topic">{item.topics.join("；")}</strong>}<span>{item.text}</span></li>)}</ul></div>}
+                    {analysis.collaboration && !analysis.collaboration.isDemo && analysis.collaboration.review.usesImage === false && <p className="review-input-note">复核仅核对文字，未再次读取影像。</p>}
                     <ReportSection title="影像质量与信息完整性"><ul className="plain-list">{analysis.report.quality.map((item, index) => <li key={index}>{item}</li>)}</ul></ReportSection>
-                    <ReportSection title="主要影像观察"><div className="findings-list">{analysis.report.findings.map((finding, index) => <div className="finding-item" key={index}><span className="region-tag">{finding.region}</span><p>{finding.observation}</p><dl><dt>依据</dt><dd>{finding.basis}</dd><dt>待核实</dt><dd>{finding.uncertainty}</dd></dl></div>)}</div></ReportSection>
-                    <ReportSection title="鉴别思路"><div className="differentials">{analysis.report.differentials.map((item, index) => <details key={index} open={index === 0}><summary><span>{String(index + 1).padStart(2, "0")}</span><strong>{item.name}</strong><ChevronDown size={14}/></summary><dl><dt>支持依据</dt><dd>{item.support}</dd><dt>反对或缺失依据</dt><dd>{item.against}</dd><dt>下一步核实</dt><dd>{item.nextCheck}</dd></dl></details>)}</div></ReportSection>
-                    <div className="review-box"><h4><Focus size={16}/>优先复核事项</h4><ul>{analysis.report.priorityReview.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+                    <ReportSection title="主要影像观察"><div className="findings-list">{analysis.report.findings.map((finding, index) => <div className="finding-item" key={index}>
+                      <span className="region-tag">{finding.region}</span><p>{finding.observation}</p>
+                      {finding.uncertainty && <p className="finding-uncertainty"><strong>待核实：</strong>{finding.uncertainty}</p>}
+                      <details className="finding-evidence"><summary className="result-details-summary">查看判断依据<ChevronDown size={14}/></summary><dl><dt>依据</dt><dd>{finding.basis}</dd></dl></details>
+                    </div>)}</div></ReportSection>
+                    {analysis.report.differentials.length > 0 && <ReportSection title="鉴别思路"><div className="differentials">{analysis.report.differentials.map((item, index) => <details key={index}><summary className="result-details-summary"><span>{String(index + 1).padStart(2, "0")}</span><strong>{item.name}</strong><ChevronDown size={14}/></summary><dl><dt>支持依据</dt><dd>{item.support}</dd><dt>反对或缺失依据</dt><dd>{item.against}</dd><dt>下一步核实</dt><dd>{item.nextCheck}</dd></dl></details>)}</div></ReportSection>}
                     {analysis.report.questions.length > 0 && <div className="missing-information"><div className="missing-heading"><CircleHelp size={16}/><h4>待补充的信息</h4><span>由使用者核实</span></div><p>请查阅原始资料后补充。不确定时保留未知，不要让模型代答。</p><ul>{analysis.report.questions.map((item, index) => <li key={index}><span>{String(index + 1).padStart(2, "0")}</span>{item}</li>)}</ul><button className="secondary-button" onClick={supplementInputs}><ClipboardCheck size={14}/>返回补充临床信息<ArrowRight size={13}/></button><small>修改输入后需重新运行，原结果与复核状态将清除。</small></div>}
                     <details className="limitations-details"><summary><Info size={14}/>局限与参考资料<ChevronDown size={14}/></summary><ul className="plain-list">{analysis.report.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul><p className="reference-context">以下资料用于背景核查，不能单独证明本例影像结论。</p><div className="references">{analysis.report.references.filter((reference) => /^https?:\/\//i.test(reference.url)).map((reference, index) => <a key={index} href={reference.url} target="_blank" rel="noreferrer"><BookOpen size={14}/><span>{reference.title}<small>{reference.note}</small></span><ArrowRight size={13}/></a>)}</div></details>
+                    <details className="technical-details">
+                      <summary className="result-details-summary"><Info size={15}/><span>技术详情</span><ChevronDown size={14}/></summary>
+                      <div className="technical-details-content">
+                        <dl className="technical-metadata"><dt>输出模型</dt><dd>{analysis.model}</dd><dt>生成时间</dt><dd>{displayTime(analysis.generatedAt)}</dd></dl>
+                        {analysis.report.priorityReview.length > 0 && <section className="technical-review"><h4>最终核实清单</h4><ul className="plain-list">{analysis.report.priorityReview.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
+                        <section className="technical-steps"><h4><CheckCheck size={15}/>{analysis.steps.length} 个处理步骤已完成</h4><div className="execution-steps">{analysis.steps.map((step) => <div key={step.id}><span><Check size={12}/></span><p><strong>{step.title}</strong><small>{step.detail}</small></p></div>)}</div></section>
+                        {analysis.collaboration && <CollaborationPanel trace={analysis.collaboration}/>}
+                      </div>
+                    </details>
                     <button className="secondary-button next-button" onClick={() => setTab("draft")}><FileText size={15}/>查看并编辑报告草稿<ArrowRight size={14}/></button>
                   </div>}
-                  {tab === "collaboration" && analysis.collaboration && <div data-result-motion role="tabpanel" tabIndex={0} id="collaboration-panel" aria-labelledby="collaboration-tab" className="result-body"><CollaborationPanel trace={analysis.collaboration}/></div>}
-                  {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><div className="draft-notice"><FileText size={18}/><div><strong>编辑与复核报告</strong><p>请对照原始影像修改草稿。修改后需重新勾选复核。</p></div></div><label className="draft-label" htmlFor="draft-editor">报告草稿<span>可直接编辑</span></label><textarea id="draft-editor" className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setReviewed(false); }} rows={17}/><label className={`review-checkbox ${reviewed ? "is-reviewed" : ""}`}><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)}/><span>我已对照原始资料复核本草稿，并理解其仅供教学科研使用，不代表正式医师签署。</span></label><button className="export-button" onClick={exportReport}><ArrowDownToLine size={17}/>导出报告文本<span>.TXT</span></button><p className="export-note">导出文件保留运行模式、初读与复核记录、信息缺口及人工复核状态。</p></div>}
-                  {tab === "chat" && <div data-result-motion role="tabpanel" tabIndex={0} id="chat-panel" aria-labelledby="chat-tab" className="result-body chat-body"><div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>回复会注明所用模型及是否读取影像，内容需人工复核。</p></div></div><div className="suggestion-chips">{CHAT_SUGGESTIONS.map((item, index) => <button key={index} disabled={chatLoading} onClick={() => void sendChat(undefined, item)}>{item}<ArrowRight size={12}/></button>)}</div><div className="chat-messages" aria-live="polite">{messages.length === 0 && <p className="chat-empty">选择一个问题，或输入需要核实的内容。</p>}{messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="chat-avatar">{message.role === "assistant" ? <MessageSquare size={14}/> : "你"}</span><div><small>{message.role === "assistant" ? `${message.model || "阅片搭子"} · ${message.usesImage ? "本轮读取影像" : "本轮仅处理文字"}` : "你的问题"}</small><p>{message.content}</p></div></div>)}{chatLoading && <div className="chat-wait"><LoaderCircle className="spin" size={15}/>正在生成回复…</div>}<div ref={chatBottom}/></div>{chatError && <div role="alert" className="error-message"><Info size={16}/>{chatError}</div>}<form className="chat-form" onSubmit={(event) => void sendChat(event)}><input aria-label="输入追问内容" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={2000} disabled={chatLoading} placeholder="例如：这个判断还缺少哪些依据？"/><button type="submit" disabled={!chatInput.trim() || chatLoading} aria-label="发送追问"><Send size={17}/></button></form></div>}
+                  {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><div className="draft-notice"><FileText size={18}/><div><strong>编辑与复核报告</strong><p>请对照原始影像修改草稿。修改后需重新勾选复核。</p></div></div><label className="draft-label" htmlFor="draft-editor">报告草稿<span>可直接编辑</span></label><textarea id="draft-editor" className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setReviewed(false); }} rows={17}/><label className={`review-checkbox ${reviewed ? "is-reviewed" : ""}`}><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)}/><span>我已对照原始资料复核本草稿，并理解其仅供教学科研使用，不代表正式医师签署。</span></label><button className="export-button" onClick={exportReport}><ArrowDownToLine size={17}/>导出完整记录<span>.TXT</span></button><p className="export-note">包含当前草稿、模型与初读复核记录（如有）、待核实事项、局限与参考资料及人工复核状态，不包含追问对话。</p></div>}
+                  {tab === "chat" && <div data-result-motion role="tabpanel" tabIndex={0} id="chat-panel" aria-labelledby="chat-tab" className="result-body chat-body">
+                    <div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>每轮回复会注明是否读取影像，内容需人工复核。</p></div></div>
+                    <div className="suggestion-chips">{CHAT_SUGGESTIONS.map((item, index) => <button key={index} disabled={chatLoading} onClick={() => void sendChat(undefined, item)}>{item}<ArrowRight size={12}/></button>)}</div>
+                    <div className="chat-messages" aria-live="polite">
+                      {messages.length === 0 && <p className="chat-empty">选择一个问题，或输入需要核实的内容。</p>}
+                      {messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="chat-avatar">{message.role === "assistant" ? <MessageSquare size={14}/> : "你"}</span><div>
+                        <small>{message.role === "assistant" ? `阅片搭子 · ${message.usesImage === true ? "本轮读取影像" : message.usesImage === false ? "本轮仅处理文字" : "本轮影像读取状态未知"}` : "你的问题"}</small>
+                        <p>{message.content}</p>
+                        {message.role === "assistant" && message.model && <details className="chat-response-details"><summary className="result-details-summary">回复详情<ChevronDown size={13}/></summary><dl><dt>模型</dt><dd>{message.model}</dd></dl></details>}
+                      </div></div>)}
+                      {chatLoading && <div className="chat-wait"><LoaderCircle className="spin" size={15}/>正在生成回复…</div>}<div ref={chatBottom}/>
+                    </div>
+                    {chatError && <div role="alert" className="error-message"><Info size={16}/>{chatError}</div>}
+                    <form className="chat-form" onSubmit={(event) => void sendChat(event)}><input aria-label="输入追问内容" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={2000} disabled={chatLoading} placeholder="例如：这个判断还缺少哪些依据？"/><button type="submit" disabled={!chatInput.trim() || chatLoading} aria-label="发送追问"><Send size={17}/></button></form>
+                  </div>}
                   <div className="result-footer"><ShieldCheck size={13}/><span>供医师复核 · 不作为独立诊断依据</span><span>{displayTime(analysis.generatedAt)}</span></div></>}
               </div>
               <div className="principle-note"><p>结果须由医师复核。本原型未经临床验证，不生成病灶标注或未经校准的置信度。</p></div>

@@ -19,7 +19,10 @@ export type Collaboration = {
 };
 export type ModelStatus = { role: 'vision' | 'review'; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
 export type ServiceStatus = { configured: boolean; model: string; provider: string; requiresAccessCode: false; reason?: string; pipeline: 'single' | 'dual'; models: ModelStatus[]; dataRecipients: string[] };
-export type Analysis = { mode: Mode; model: string; generatedAt: string; steps: Step[]; report: Report; collaboration?: Collaboration };
+// The application sets outputStyle after deterministically merging every review
+// action and unresolved issue into priorityReview. Older responses omit it; raw review
+// records remain available in collaboration for detail views and full exports.
+export type Analysis = { mode: Mode; model: string; generatedAt: string; outputStyle?: 'concise'; steps: Step[]; report: Report; collaboration?: Collaboration };
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
   bodyPart: string; projection: string; question: string; consent: boolean;

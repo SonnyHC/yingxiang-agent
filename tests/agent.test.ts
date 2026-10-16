@@ -316,3 +316,63 @@ test('chat retains the actual input and does not claim a missing image was analy
   });
   assert.equal(result.mode, 'live'); assert.match(result.reply, /完整影像/);
 });
+
+test('draft labeling is added once without deleting identical text inside the report', async () => {
+  const label = '【AI 辅助草稿｜待医师复核】';
+  const body = '【所见】人工文字中的观察尚待核实。\n【提示】保留说明中的原文：' + label + '，由医师核对原始材料。';
+  for (const prefix of ['', label + '\n', label + '\n' + label + '\n']) {
+    let count = 0;
+    const response = { ...demoAnalysis('quality').report, draft: prefix + body };
+    const result = await runAgent(input, config, async () => {
+      count++;
+      return count === 1 ? completion(tool('get_review_checklist')) : count === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(response) });
+    });
+    assert.equal(result.report.draft, label + '\n' + body);
+  }
+});
+
+test('concise presentation does not truncate long drafts or drop material review issues', async () => {
+  const response = reviewed();
+  response.draft = '【所见】' + '多处描述需结合原始影像核实，当前材料无法确认。'.repeat(25) + '\n【必要局限】末尾的重要待核实事项必须保留。';
+  response.priorityReview = Array.from({ length: 6 }, (_, index) => `待核实问题 ${index + 1}，不能因条数限制省略。`);
+  response.review.disagreements = response.priorityReview.map((action, index) => ({ topic: `问题 ${index + 1}`, initial: '候选观察', review: '现有材料不足以确认', action }));
+  response.review.unresolved = ['最后一个尚未解决的问题'];
+  let count = 0;
+  const result = await runAgent(pixelInput, dualConfig(), async () => {
+    count++;
+    return count < 4 ? sequenceReply(count) : completion({ content: JSON.stringify(response) });
+  });
+  assert.equal(result.report.draft, '【AI 辅助草稿｜待医师复核】\n' + response.draft);
+  assert.equal(result.outputStyle, 'concise');
+  assert.deepEqual(result.report.priorityReview, [...response.priorityReview, ...response.review.unresolved]);
+  assert.deepEqual(result.collaboration?.review.disagreements, response.review.disagreements);
+  assert.deepEqual(result.collaboration?.review.unresolved, response.review.unresolved);
+});
+
+test('concise priorities include independent review issues and preserve topics when actions match', async () => {
+  const response = reviewed();
+  response.priorityReview = ['普通核实事项', '核实原始片'];
+  response.review.disagreements = [
+    { topic: '左肺观察', initial: '候选一', review: '需要核实', action: '核实原始片' },
+    { topic: '右肺观察', initial: '候选二', review: '需要核实', action: '核实原始片' },
+    { topic: '投照体位', initial: '体位不明', review: '需确认体位', action: '补充投照体位' },
+  ];
+  response.review.unresolved = ['缺少既往片', '普通核实事项', '缺少既往片'];
+  let count = 0;
+  const result = await runAgent(pixelInput, dualConfig(), async () => {
+    count++;
+    return count < 4 ? sequenceReply(count) : completion({ content: JSON.stringify(response) });
+  });
+  assert.equal(result.outputStyle, 'concise');
+  assert.deepEqual(result.report.priorityReview, ['普通核实事项', '左肺观察、右肺观察：核实原始片', '补充投照体位', '缺少既往片']);
+  assert.deepEqual(result.collaboration?.review, { ...response.review, model: dualConfig().review!.model, usesImage: true });
+});
+
+test('a draft containing only repeated AI labels is rejected as empty', async () => {
+  let count = 0;
+  const response = { ...demoAnalysis('quality').report, draft: '【AI 辅助草稿｜待医师复核】\n【AI 辅助草稿｜待医师复核】' };
+  await assert.rejects(() => runAgent(input, config, async () => {
+    count++;
+    return count === 1 ? completion(tool('get_review_checklist')) : count === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(response) });
+  }), /缺少草稿正文/);
+});
