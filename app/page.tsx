@@ -721,30 +721,49 @@ function ReportSection({ title, children }: { title: string; children: React.Rea
 function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, progress, outcome }: { progress: AnalysisProgress[]; outcome: RunOutcome; hasImages: boolean; models: ModelStatus[]; pipeline: "single" | "dual"; loading: boolean; failed: boolean; reason?: string }) {
   const vision = models.find((model) => model.role === "vision");
   const review = models.find((model) => model.role === "review");
+  const configurationKnown = !loading && !failed;
+  const visionInputKnown = configurationKnown && vision?.configured;
+  const reviewInputKnown = configurationKnown && review?.configured;
   const cards = [
-    { role: "vision", icon: ScanLine, title: hasImages ? "影像初读" : "文字整理", model: vision, enabled: true, detail: hasImages ? "描述影像观察、质量限制与不确定性" : "整理人工观察与信息缺口，不读取影像" },
-    { role: "review", icon: Layers3, title: "结果复核", model: review, enabled: pipeline === "dual", detail: hasImages && review?.imageInput ? "结合影像与初读，列出一致、分歧和未知" : "核对初读文字的依据、分歧和信息缺口" },
+    { role: "vision" as const, icon: ScanLine, model: vision, enabled: true,
+      title: !visionInputKnown ? "模型分析" : pipeline === "single" ? vision.imageInput ? "影像分析与报告" : "文字分析与报告" : vision.imageInput ? "首轮影像分析" : "首轮文字整理",
+      detail: !visionInputKnown ? "模型分工与支持的输入需在配置确认后显示。" : vision.imageInput ? "结合本次影像与临床资料，描述观察、质量限制和不确定性。" : "整理人工观察与临床文字，不读取影像。",
+      inputKind: !visionInputKnown ? "待配置确认" : vision.imageInput ? "影像与临床文字" : "仅人工观察与临床文字" },
+    { role: "review" as const, icon: Layers3, model: review, enabled: !configurationKnown || pipeline === "dual",
+      title: !reviewInputKnown ? "第二轮复核" : review.imageInput ? "第二轮图像复核" : "第二轮文字复核",
+      detail: !reviewInputKnown ? "模型分工与支持的输入需在配置确认后显示。" : review.imageInput ? "结合与首轮相同的一组影像、首轮候选观察及临床资料，复核一致、分歧和未解决事项。" : "仅复核首轮候选观察与临床文字，不读取原始影像。",
+      inputKind: !reviewInputKnown ? "待配置确认" : review.imageInput ? "同一组影像、首轮候选观察与临床文字" : "仅首轮候选观察与临床文字" },
   ];
+  const materialNotice = outcome !== "idle"
+    ? hasImages ? "本次材料：影像与文字。实际调用见卡片记录，影像读取情况以返回的分析记录为准。" : "本次材料：仅文字，未提供影像；本次不读取影像像素。实际调用见卡片记录。"
+    : hasImages
+      ? !visionInputKnown ? "当前材料：已上传影像，尚未提交，图片仍在本地；模型输入能力待配置确认。"
+        : vision.imageInput ? "当前材料：已上传影像，尚未提交，图片仍在本地；确认提交后，支持影像的模型将按上述分工读取图片。"
+          : "当前材料：已上传影像，尚未提交，图片仍在本地；当前分析模型仅支持文字，无法进行图像分析。"
+      : !visionInputKnown ? "当前材料：尚未上传影像；上传后仍需确认模型输入能力并提交；仅提交文字时，不读取影像。"
+        : vision.imageInput ? "当前材料：尚未上传影像；上传并确认提交后，支持影像的模型将按上述分工读取图片；仅提交文字时，各模型只处理文字。"
+          : "当前材料：尚未上传影像；当前分析模型仅支持文字，上传后也不能进行图像分析；仅提交文字时，整理人工观察与临床资料。";
   return <details className="model-workflow" data-entry="workflow">
     <summary className="model-workflow-summary">
       <span>模型分工</span>
-      <span className="workflow-summary-text">{hasImages ? "影像初读" : "文字整理"}{pipeline === "dual" ? " → 结果复核 → 医师确认" : " → 医师确认"}</span>
-      <span className="workflow-mode">{pipeline === "dual" ? "双模型流程" : "单模型模式"}</span>
+      <span className="workflow-summary-text">{configurationKnown ? `${cards[0].title}${pipeline === "dual" ? ` → ${cards[1].title}` : ""} → 医师确认` : "模型分工待配置确认"}</span>
+      <span className="workflow-mode">{loading ? "读取配置中" : failed ? "配置状态未知" : pipeline === "dual" ? "双模型流程" : "单模型模式"}</span>
       <ChevronDown size={15}/>
     </summary>
     <div className="workflow-popover" tabIndex={0} role="region" aria-label="模型分工详情"><div className="model-workflow-grid">
-      {cards.map(({ role, icon: Icon, title, model, enabled, detail }) => <div key={role} className={`model-role-card ${!enabled ? "inactive" : ""}`}>
+      {cards.map(({ role, icon: Icon, title, model, enabled, detail, inputKind }) => <div key={role} className={`model-role-card ${!enabled ? "inactive" : ""}`}>
         <div className="model-role-title">
           <span className="model-role-icon"><Icon size={17}/></span><h3>{title}</h3>
           <span className={`model-config-pill ${!loading && !failed && enabled && model?.configured ? "ready" : ""}`}>{loading ? "读取中" : failed ? "状态未知" : !enabled ? "未启用" : model?.configured ? "已配置" : "待配置"}</span>
         </div>
         <p>{!enabled ? "本次不调用复核模型" : detail}</p>
         <div className="model-role-meta">{loading ? "正在读取配置" : failed ? "无法确认当前模型" : !enabled ? "需配置复核模型后启用" : <><span>{model?.provider || "服务待配置"}</span><span>{model?.model || "模型待配置"}</span></>}</div>
-        {enabled && <p className="model-call-status">本次分析调用：{modelCallLabel(role as "vision" | "review", progress, outcome, pipeline)}</p>}
-        {!loading && !failed && enabled && <span className="model-input-kind">接收：{!hasImages ? "文字资料，不接收影像" : role === "vision" || model?.imageInput ? "本次检查的全部影像与文字" : "初读结果与临床文字，不接收影像"}</span>}
+        {enabled && <span className="model-input-kind">支持输入：{inputKind}</span>}
+        {enabled && <p className="model-call-status">本次分析调用：{modelCallLabel(role, progress, outcome, pipeline)}</p>}
       </div>)}
       <div className="model-role-card human-role"><div className="model-role-title"><span className="model-role-icon"><ClipboardCheck size={17}/></span><h3>人工复核</h3></div><p>核对原始资料，处理分歧，编辑报告</p><div className="model-role-meta"><ShieldCheck size={11}/>最终判断由医师完成</div></div>
     </div>
+    <div className="workflow-caption"><Info size={12}/><span>{materialNotice}</span></div>
     <div className="workflow-caption"><Info size={12}/><span>{loading ? "配置状态正在读取，尚未调用模型。" : failed ? "配置检查失败，请刷新后再提交。" : "“已配置”表示参数已填写；连接与输出质量仍需实际调用确认。"}</span></div>
     {!loading && !failed && reason && <p className="configuration-reason">{reason}</p>}
     </div>

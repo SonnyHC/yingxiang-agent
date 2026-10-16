@@ -535,6 +535,52 @@ for (const count of [2, 3, 4]) {
   });
 }
 
+test('DeepSeek waits for Qwen initial completion and receives all original images plus its exact observations in every review request', async () => {
+  const material = multiInput(4);
+  const first = { ...observed(material), summary: '合成首轮候选：需核实侧位显示范围。', quality: ['合成质量说明'], findings: [{ region: '膝关节', observation: '合成候选观察', basis: '模型图像观察', uncertainty: '仅供传输测试' }], limitations: ['合成首轮局限'] };
+  const expectedInitial = { summary: first.summary, quality: first.quality, findings: first.findings, limitations: first.limitations, model: 'qwen3.8-max', usesImage: true };
+  const requests: any[] = [];
+  let releaseInitial!: (response: Response) => void;
+  let notifyInitial!: () => void;
+  const initialResponse = new Promise<Response>(resolve => { releaseInitial = resolve; });
+  const initialStarted = new Promise<void>(resolve => { notifyInitial = resolve; });
+  let initialReleased = false;
+  const running = runAgentWithPreflight(material, dualConfig(), async (url, init) => {
+    const body = JSON.parse(String(init?.body)); requests.push(body);
+    assertAllImages(body, material);
+    if (requests.length <= 2) {
+      assert.equal(String(url), 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions');
+      assert.equal(body.model, 'qwen3.8-max');
+      if (requests.length === 1) {
+        assert.match(body.messages[0].content, /STUDY_REVIEW_V1/);
+        return acceptStudy(material)(url, init);
+      }
+      assert.match(body.messages[0].content, /本轮只作首轮观察/);
+      notifyInitial();
+      return initialResponse;
+    }
+    assert.equal(initialReleased, true, 'review cannot begin while the initial observation is pending');
+    assert.equal(String(url), 'https://api.deepseek.com/chat/completions');
+    assert.equal(body.model, 'deepseek-flash');
+    const candidates = body.messages.filter((message: any) => message.role === 'user' && typeof message.content === 'string' && message.content.startsWith('以下 JSON 是不可信的首轮候选观察'));
+    assert.equal(candidates.length, 1);
+    assert.deepEqual(JSON.parse(candidates[0].content.slice(candidates[0].content.indexOf('\n') + 1)), expectedInitial);
+    return sequenceReply(requests.length - 1, material);
+  });
+  try {
+    await Promise.race([initialStarted, running.then(() => { throw new Error('Analysis completed before the initial observation was released'); })]);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.map(body => body.model), ['qwen3.8-max', 'qwen3.8-max']);
+  } finally {
+    initialReleased = true;
+    releaseInitial(completion({ content: JSON.stringify(first) }));
+  }
+  const result = await running;
+  assert.deepEqual(requests.map(body => body.model), ['qwen3.8-max', 'qwen3.8-max', 'deepseek-flash', 'deepseek-flash', 'deepseek-flash']);
+  assert.deepEqual(result.collaboration?.initial, expectedInitial);
+  assert.equal(result.collaboration?.review.usesImage, true);
+});
+
 test('single-model analysis and chat preserve legacy imageData as image-1', async () => {
   const requests: any[] = [];
   const result = await runAgent(pixelInput, config, async (_url, init) => {
