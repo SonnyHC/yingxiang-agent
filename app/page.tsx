@@ -101,7 +101,7 @@ export default function Home() {
   const imageModal = useRef<HTMLDivElement>(null);
   const clinicalInput = useRef<HTMLTextAreaElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
-  useWorkbenchMotion(workbenchRoot, { resultKey: analysis?.generatedAt ?? "", tab, helpOpen, zoomed });
+  useWorkbenchMotion(workbenchRoot, { resultKey: analysis?.generatedAt ?? "", uploadedKey: uploaded?.data ?? "", loading, tab, helpOpen, zoomed });
   const busy = loading || chatLoading || processing;
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
@@ -249,14 +249,14 @@ export default function Home() {
   return (
     <div className="app-shell" ref={workbenchRoot}>
       <div className="main-shell" inert={helpOpen || zoomed}>
-        <header className="topbar">
+        <header className="topbar" data-entry="header">
           <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
           <span className="product-context">胸部 X 光片</span>
           <div className="topbar-right"><span className="prototype-pill">教学科研原型</span><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18}/>使用说明</button></div>
         </header>
         <main id="workspace" className="main-content">
           <div className="page-heading">
-            <div className="heading-copy"><h1>影像工作台</h1><p className="heading-description">查看影像，整理所见，复核报告。</p></div>
+            <div className="heading-copy" data-entry="heading"><h1>影像工作台</h1><p className="heading-description">查看影像，整理所见，复核报告。</p></div>
             <button className="analyze-button heading-action" onClick={() => void analyze()} disabled={!canAnalyze}>
               {loading && <LoaderCircle size={17} className="spin"/>}
               <span>{analyzeLabel}</span><ArrowRight size={16}/>
@@ -270,12 +270,12 @@ export default function Home() {
           {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <ModelWorkflow models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason}/>
           <div className="workspace-grid">
-            <section className="input-section" aria-labelledby="input-heading">
+            <section className="input-section" data-entry="input" aria-labelledby="input-heading">
               <div className="section-heading"><h2 id="input-heading">输入资料</h2><span className="section-context">影像与临床信息</span></div>
               <div className="card image-card">
                 <div className="card-toolbar"><span><FileImage size={16}/>{uploaded ? "影像预览" : "影像上传"}</span><span className="image-type">胸部 X 光片</span></div>
                 <div className={`image-stage ${dragOver ? "drag-over" : ""}`} onDragOver={(event) => { event.preventDefault(); if (!busy) setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={dropImage}>
-                  {processing ? <div className="image-empty"><LoaderCircle size={36} className="spin"/><strong>正在本地处理图片</strong><p>移除文件元数据并调整尺寸</p></div> : uploaded ? <><img className="uploaded-image" style={imageStyle} src={uploaded.data} alt="用户上传的脱敏胸部 X 光片，待人工核对"/><div className="image-overlay-label"><span/>本地预览</div><button className="zoom-button" onClick={() => setZoomed(true)} aria-label="放大影像"><ZoomIn size={17}/></button></> : <div className="image-empty"><span className="upload-icon"><ImagePlus size={31} strokeWidth={1.5}/></span><strong>拖入一张脱敏 X 光片</strong><p>或点击下方按钮选择图片</p><small>PNG / JPEG / WebP · 最大 8 MB</small></div>}
+                  {processing ? <div className="image-empty"><LoaderCircle size={36} className="spin"/><strong>正在本地处理图片</strong><p>移除文件元数据并调整尺寸</p></div> : uploaded ? <><img className="uploaded-image" data-upload-motion style={imageStyle} src={uploaded.data} alt="用户上传的脱敏胸部 X 光片，待人工核对"/><div className="image-overlay-label"><span/>本地预览</div><button className="zoom-button" onClick={() => setZoomed(true)} aria-label="放大影像"><ZoomIn size={17}/></button></> : <div className="image-empty"><span className="upload-icon"><ImagePlus size={31} strokeWidth={1.5}/></span><strong>拖入一张脱敏 X 光片</strong><p>或点击下方按钮选择图片</p><small>PNG / JPEG / WebP · 最大 8 MB</small></div>}
                 </div>
                 <div className="upload-footer"><input ref={uploadInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event: ChangeEvent<HTMLInputElement>) => void upload(event.target.files?.[0])} className="visually-hidden" aria-label="上传脱敏 X 光片"/><button className="secondary-button upload-button" disabled={busy} onClick={() => uploadInput.current?.click()}><Upload size={14}/>{uploaded ? "更换图片" : "上传影像"}</button>{uploaded ? <span className="upload-meta" title={uploaded.name}>{uploaded.width} × {uploaded.height} · {bytes(uploaded.processedSize)}</span> : <span className="upload-meta">仅支持胸部普通 X 光片</span>}{uploaded && <button className="icon-button remove-image" aria-label="移除影像" title="移除影像" disabled={busy} onClick={() => { clearResult(); setUploaded(null); setConsent(false); }}><X size={15}/></button>}</div>
                 {uploaded && <><div className="viewer-tools" aria-label="影像显示调整"><label>亮度<input aria-label="预览亮度" type="range" min="50" max="150" value={brightness} onChange={(event) => setBrightness(Number(event.target.value))}/><span>{brightness}%</span></label><label>对比度<input aria-label="预览对比度" type="range" min="50" max="150" value={contrast} onChange={(event) => setContrast(Number(event.target.value))}/><span>{contrast}%</span></label><button title="恢复默认显示" aria-label="恢复默认显示" onClick={() => { setBrightness(100); setContrast(100); }}><RotateCcw size={13}/></button><p>仅调整屏幕显示，不改变模型接收的图片。</p></div><p className="compression-note">图片已在浏览器重绘以移除文件元数据，并压缩为 JPEG（长边 ≤ 2000 px）。原图 {bytes(uploaded.originalSize)}。画面内姓名等文字仍需上传前自行遮除。</p></>}
@@ -295,18 +295,18 @@ export default function Home() {
               <p className="input-footnote"><LockKeyhole size={12}/>本站不持久保存病例；服务提供方按其政策处理输入。</p>
             </section>
 
-            <section className="result-section" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">辅助判读</h2>{analysis ? <span className="result-ready"><Check size={12}/>已生成</span> : <span className="section-context">所见、复核与报告</span>}</div>
+            <section className="result-section" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">辅助判读</h2>{analysis ? <span className="result-ready"><Check size={12}/>已生成</span> : <span className="section-context">所见、复核与报告</span>}</div>
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
                 {!analysis ? <div className="empty-result-content">
                   <span className="empty-result-symbol" aria-hidden="true">{loading ? <LoaderCircle size={25} className="spin"/> : <FileText size={25} strokeWidth={1.5}/>}</span>
                   <h3>{loading ? "正在生成判读结果" : "尚无判读结果"}</h3>
                   <p>{loading ? "正在处理当前资料，完成后将在此显示结果。" : !status.configured ? "配置模型后，上传获授权的脱敏影像并提交判读。" : "上传获授权的脱敏影像，确认授权后点击“开始判读”。"}</p>
-                  {loading ? <div className="waiting-note">请保持页面打开。结果将包含影像所见、判断依据与需要人工核实的内容。</div> : <dl className="result-content-guide" aria-label="结果内容说明">
+                  {loading ? <div className="waiting-note"><div className="processing-track" aria-hidden="true"><span/></div><p>请保持页面打开。结果将包含影像所见、判断依据与需要人工核实的内容。</p></div> : <dl className="result-content-guide" aria-label="结果内容说明">
                     <div><dt>影像所见</dt><dd>查看观察、依据与不确定之处。</dd></div>
                     <div><dt>初读与复核</dt><dd>对照模型输出，核实一致与分歧。</dd></div>
                     <div><dt>报告草稿</dt><dd>编辑、人工复核，或围绕结果追问。</dd></div>
                   </dl>}
-                </div> : <><div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : analysis.model}</span></div><div className="result-tabs" role="tablist" aria-label="辅助判读内容" onKeyDown={navigateResultTabs}><button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>判读结果</button>{analysis.collaboration && <button id="collaboration-tab" role="tab" tabIndex={tab === "collaboration" ? 0 : -1} aria-selected={tab === "collaboration"} aria-controls="collaboration-panel" className={tab === "collaboration" ? "selected" : ""} onClick={() => setTab("collaboration")}><ScanLine size={15}/>初读与复核{analysis.collaboration.review.disagreements.length > 0 && <span className="tab-count">{analysis.collaboration.review.disagreements.length}</span>}</button>}<button id="draft-tab" role="tab" tabIndex={tab === "draft" ? 0 : -1} aria-selected={tab === "draft"} aria-controls="draft-panel" className={tab === "draft" ? "selected" : ""} onClick={() => setTab("draft")}><FileText size={15}/>报告草稿</button><button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>追问讨论</button></div>
+                </div> : <><div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : analysis.model}</span></div><div className="result-tabs" role="tablist" aria-label="辅助判读内容" onKeyDown={navigateResultTabs}><span className="tab-indicator" aria-hidden="true"/><button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>判读结果</button>{analysis.collaboration && <button id="collaboration-tab" role="tab" tabIndex={tab === "collaboration" ? 0 : -1} aria-selected={tab === "collaboration"} aria-controls="collaboration-panel" className={tab === "collaboration" ? "selected" : ""} onClick={() => setTab("collaboration")}><ScanLine size={15}/>初读与复核{analysis.collaboration.review.disagreements.length > 0 && <span className="tab-count">{analysis.collaboration.review.disagreements.length}</span>}</button>}<button id="draft-tab" role="tab" tabIndex={tab === "draft" ? 0 : -1} aria-selected={tab === "draft"} aria-controls="draft-panel" className={tab === "draft" ? "selected" : ""} onClick={() => setTab("draft")}><FileText size={15}/>报告草稿</button><button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>追问讨论</button></div>
                   {tab === "findings" && <div data-result-motion role="tabpanel" tabIndex={0} id="findings-panel" aria-labelledby="findings-tab" className="result-body"><div className="summary-box"><span><FileText size={14}/>判读摘要</span><p>{analysis.report.summary}</p></div><details className="execution-details"><summary><CheckCheck size={15}/>{analysis.steps.length} 个处理步骤已完成<ChevronDown size={14}/></summary><div className="execution-steps">{analysis.steps.map((step) => <div key={step.id}><span><Check size={12}/></span><p><strong>{step.title}</strong><small>{step.detail}</small></p></div>)}</div></details>
                     <ReportSection title="影像质量与信息完整性"><ul className="plain-list">{analysis.report.quality.map((item, index) => <li key={index}>{item}</li>)}</ul></ReportSection>
                     <ReportSection title="主要影像观察"><div className="findings-list">{analysis.report.findings.map((finding, index) => <div className="finding-item" key={index}><span className="region-tag">{finding.region}</span><p>{finding.observation}</p><dl><dt>依据</dt><dd>{finding.basis}</dd><dt>待核实</dt><dd>{finding.uncertainty}</dd></dl></div>)}</div></ReportSection>
@@ -344,7 +344,7 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason }: { models: 
     { role: "vision", icon: ScanLine, title: "影像初读", model: vision, enabled: true, detail: "描述影像观察、质量限制与不确定性" },
     { role: "review", icon: Layers3, title: "结果复核", model: review, enabled: pipeline === "dual", detail: review?.imageInput ? "结合影像与初读，列出一致、分歧和未知" : "核对初读文字的依据、分歧和信息缺口" },
   ];
-  return <details className="model-workflow">
+  return <details className="model-workflow" data-entry="workflow">
     <summary className="model-workflow-summary">
       <span>模型分工</span>
       <span className="workflow-summary-text">{pipeline === "dual" ? "影像初读 → 结果复核 → 医师确认" : "影像初读 → 医师确认"}</span>

@@ -1,0 +1,67 @@
+{
+  "date": "2026-10-16",
+  "baseline": "e7b2741800841d9b85492538858441a27fa7d9ea",
+  "scope": "Version 10 visual redesign with the version 8/9 application workflow retained.",
+  "confirmedDirection": "Swiss minimal typography and grid, localized frosted glass, visible GSAP interaction motion.",
+  "designSystem": "design-system/yuepian-workbench/MASTER.md",
+  "rounds": [
+    {
+      "round": 1,
+      "seenInOneSecond": "Large black workbench title followed by a dark image surface and a white reading plane.",
+      "idea": "Use Swiss hierarchy to organize the clinical workflow and reserve glass for transient controls.",
+      "liveThing": "Upload an image, inspect it, request a reading, review the two model outputs, edit and export a report, and ask follow-up questions.",
+      "layoutWords": "header=floating glass / heading=action row / models=disclosure / desktop=split / mobile=stack / result=document",
+      "problems": [
+        "The upload action fell too low on common laptop and phone screens; reduced vertical gaps and the empty viewer height.",
+        "The first browser regression exposed a GSAP context reference cycle on tab cleanup; scoped delayed indicator work to its own matchMedia context.",
+        "The generic inspector classified hidden model-configuration text as an eyebrow; retained the truthful copy and checked its disclosure visibility."
+      ]
+    },
+    {
+      "round": 2,
+      "seenInOneSecond": "A bold workbench heading above the dark viewer and restrained glass navigation.",
+      "idea": "Maintain a quiet reading surface while making changes of state visibly continuous.",
+      "liveThing": "The existing upload-to-human-review workflow with entry, upload, tab and dialog transitions.",
+      "layoutWords": "header=floating glass / models=ruled disclosure / workspace=split / fields=unboxed groups / result=segmented document",
+      "scores": { "design": 7.5, "usability": 8, "creativity": 7, "content": 8, "weighted": 7.6 },
+      "capsApplied": "Creativity capped at 7: this is a deliberate refinement of a familiar professional workspace.",
+      "remainingVisualProblems": [],
+      "scopeNotes": "Scores are subjective review notes, not an automated quality certification. Marketing photography, video, poster composition, and layout-rotation quotas do not apply to this established medical-image input tool."
+    }
+  ],
+  "checks": {
+    "typecheck": "passed",
+    "agentTests": "24 passed with mocked upstream responses",
+    "build": "passed after the motion cleanup fix and final spacing changes",
+    "functionalDiff": "12 core function bodies and 4 useEffects match the version 9 baseline; existing event and accessibility attributes retained; 19 backend/API/config definition files unchanged by SHA-256 comparison",
+    "visualInspector": "0 FAIL and 0 WARN with documented user-direction and application-scope allowances",
+    "browserRegression": "137 checks passed; 56 screenshots; zero browser errors; no real model calls",
+    "motion": "Measured entry and tab transitions, image opacity with unchanged geometry, rapid-switch indicator alignment, and reduced-motion static fallback passed",
+    "responsive": "320/375/390/414/768/1440 widths, 1280x800 and 1024x768 landscape, and 200% equivalent layout checked; the complete upload button fits the 375x812 first screen",
+    "hiddenCopy": "The inspector eyebrow text has detailsOpen=false, clientRectCount=0, checkVisibility=false and Playwright visibility=false in the final browser report"
+  },
+  "slopReview": {
+    "scope": "Manual screenshot review plus browser measurements. Not a claim that all marketing-specific gates passed unchanged.",
+    "verified": [
+      "semantic colors and self-hosted fonts",
+      "13px minimum visible supporting text and 16px form text",
+      "solid report reading surface",
+      "no fabricated clinical output or progress percentage",
+      "original global and version 9 stylesheets retained"
+    ],
+    "exceptions": [
+      "The user explicitly requested glass: static blur, translucent layers, subtle gradients, borders and resting shadows are intentional. Raw style lint still reports 15 failures and 20 warnings for these design choices and retained report numbering; it is not reported as a clean lint run.",
+      "Thin rules organize form groups and report rows in the requested Swiss direction.",
+      "No decorative photography, video, dashboard metrics or marketing sections were added.",
+      "Meaningful report item indexes and long clinical text retain their original behavior.",
+      "The eyebrow allowance concerns configuration copy inside the model disclosure, not an added decorative label."
+    ]
+  },
+  "verificationBoundary": "Browser tests use fixed local API responses and a geometric PNG, not a radiograph. They do not call real models or establish medical performance. 200% layout is checked with an equivalent 640x400 CSS viewport for a 1280x800 display, not a native browser zoom operation.",
+  "artifacts": {
+    "baselineBackup": "outputs/ui-v10/v9-source.tar.gz",
+    "browserReport": "outputs/ui-v10/qa/report.json",
+    "initialFailureEvidence": "outputs/ui-v10/qa/first-run-failure/",
+    "visualReport": "outputs/ui-v10/final-inspection/report.json"
+  }
+}

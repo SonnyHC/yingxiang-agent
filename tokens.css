@@ -1,21 +1,21 @@
-/* Version 9 · shared visual tokens. Existing fonts and the brand's green are retained. */
+/* Shared visual tokens · v10 Swiss typography and localized glass surfaces. */
 :root {
-  --color-canvas: oklch(96.7% 0.006 165);
+  --color-canvas: oklch(97% 0.003 180);
   --color-paper: oklch(100% 0 0);
-  --color-paper-soft: oklch(98.1% 0.004 165);
-  --color-paper-inset: oklch(94.3% 0.008 165);
-  --color-ink: oklch(25% 0.019 164);
-  --color-ink-secondary: oklch(38% 0.017 164);
-  --color-muted: oklch(47% 0.014 164);
-  --color-rule: oklch(87% 0.012 164);
-  --color-input-rule: oklch(75% 0.016 164);
-  --color-accent: oklch(39% 0.065 166);
-  --color-accent-hover: oklch(31% 0.054 166);
-  --color-accent-soft: oklch(94% 0.022 166);
+  --color-paper-soft: oklch(98.4% 0.002 180);
+  --color-paper-inset: oklch(94% 0.003 180);
+  --color-ink: oklch(21% 0.006 180);
+  --color-ink-secondary: oklch(36% 0.006 180);
+  --color-muted: oklch(47% 0.007 180);
+  --color-rule: oklch(86% 0.004 180);
+  --color-input-rule: oklch(72% 0.006 180);
+  --color-accent: oklch(36% 0.051 172);
+  --color-accent-hover: oklch(27% 0.039 172);
+  --color-accent-soft: oklch(94% 0.017 172);
   --color-accent-ink: oklch(100% 0 0);
   --color-focus: oklch(43% 0.09 166);
-  --color-viewer: oklch(22% 0.007 165);
-  --color-viewer-toolbar: oklch(27% 0.01 165);
+  --color-viewer: oklch(17.5% 0.004 180);
+  --color-viewer-toolbar: oklch(23% 0.004 180);
   --color-viewer-ink: oklch(96% 0.006 165);
   --color-viewer-muted: oklch(76% 0.012 165);
   --color-viewer-rule: oklch(45% 0.013 165);
@@ -28,6 +28,15 @@
   --color-overlay: oklch(18% 0.015 165 / 65%);
   --color-image-overlay: oklch(16% 0.005 165 / 97%);
   --color-dialog-shadow: oklch(16% 0.012 165 / 18%);
+  --color-glass: oklch(100% 0 0 / 72%);
+  --color-glass-strong: oklch(100% 0 0 / 92%);
+  --color-glass-edge: oklch(100% 0 0 / 90%);
+  --color-glass-shadow: oklch(20% 0.01 180 / 8%);
+  --color-glass-shadow-soft: oklch(20% 0.01 180 / 3%);
+  --color-glass-dark: oklch(30% 0.004 180 / 68%);
+  --color-glass-dark-edge: oklch(100% 0 0 / 18%);
+  --color-light-band: oklch(92% 0.014 170);
+  --color-light-clear: oklch(100% 0 0 / 0%);
   --font-display: "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-body: "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif;
   --space-2xs: 4px;
@@ -41,11 +50,11 @@
   --text-note: 13px;
   --text-small: 14px;
   --text-body: 16px;
-  --text-section: 18px;
-  --text-title: 32px;
-  --radius-control: 6px;
-  --radius-surface: 8px;
-  --radius-dialog: 12px;
+  --text-section: 20px;
+  --text-title: 56px;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --radius-dialog: 20px;
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-in: cubic-bezier(.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(.65, 0, .35, 1);
