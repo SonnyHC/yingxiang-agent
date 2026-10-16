@@ -22,9 +22,18 @@ export type ServiceStatus = { configured: boolean; model: string; provider: stri
 // The application sets outputStyle after deterministically merging every review
 // action and unresolved issue into priorityReview. Older responses omit it; raw review
 // records remain available in collaboration for detail views and full exports.
-export type Analysis = { mode: Mode; model: string; generatedAt: string; outputStyle?: 'concise'; steps: Step[]; report: Report; collaboration?: Collaboration };
+export type Analysis = { mode: Mode; model: string; generatedAt: string; outputStyle?: 'concise'; steps: Step[]; report: Report; collaboration?: Collaboration; study?: ResolvedStudy };
 export type RadiographInput = { id: string; data: string; projection: string };
 export type StudySelection = { bodyPart: string; anatomy: string; laterality: string };
+export type ResolvedStudy = StudySelection & { projection: string; images: { id: string; projection: string }[]; source: 'model' | 'user' };
+export type AnalysisProgress = {
+  stage: 'input' | 'study-review' | 'vision' | 'checklist' | 'reference' | 'review';
+  status: 'running' | 'done'; label: string; detail: string; model?: string; elapsedMs: number;
+};
+export type AnalysisStreamEvent =
+  | { type: 'progress'; progress: AnalysisProgress }
+  | { type: 'result'; analysis: Analysis }
+  | { type: 'error'; error: string; code?: string; studyReview?: StudyReview };
 export type StudyImageReview = {
   id: string; bodyPart: string; anatomy: string; projection: string; laterality: string;
   ordinaryRadiograph: boolean | null; readable: boolean | null;
@@ -37,6 +46,6 @@ export type StudyReview = {
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
   bodyPart: string; projection: string; question: string; consent: boolean;
-  anatomy?: string; laterality?: string; images?: RadiographInput[]; studyConfirmed?: boolean;
+  anatomy?: string; laterality?: string; images?: RadiographInput[]; studyConfirmed?: boolean; autoDetectStudy?: boolean;
 };
 export type ChatInput = AnalyzeInput & { reportContext?: string; messages: { role: 'user' | 'assistant'; content: string }[] };

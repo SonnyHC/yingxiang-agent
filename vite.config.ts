@@ -16,7 +16,8 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 
 const localBindingConfig = {
   main: "./build/sites-worker.ts",
-  compatibility_flags: ["nodejs_compat"],
+  // Forward client disconnection to the streamed analysis request's AbortSignal.
+  compatibility_flags: ["nodejs_compat", "enable_request_signal"],
   d1_databases: d1
     ? [
         {

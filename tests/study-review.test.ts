@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { AnalyzeInput, Report, StudyReview, StudySelection } from '../lib/contracts';
 import { BODY_PARTS, getRadiographyProfile } from '../lib/radiography';
 import { analyzeSchema, inputImages, studyContext, validateLiveInput } from '../lib/validation';
-import { assessStudyReview, StudyReviewError } from '../lib/study-review';
+import { assessStudyReview, resolveStudyReview, StudyReviewError } from '../lib/study-review';
 import { runAgent, runChat } from '../lib/agent';
 import { resolveConfig } from '../lib/providers';
 import { demoAnalysis } from '../lib/demo';
@@ -36,7 +36,7 @@ const report = (material: AnalyzeInput, useImages = true) => ({ ...demoAnalysis(
 // Wire objects are intentionally inspected as decoded protocol data in tests.
 type WirePart = { type: string; text?: string; image_url?: { url: string } };
 type Wire = { model: string; messages: { role: string; content: string | WirePart[] }[]; tools?: { function: { name: string } }[]; response_format?: unknown };
-type InputMetadata = StudySelection & { images: { id: string; projection: string }[] };
+type InputMetadata = StudySelection & { projection: string; images: { id: string; projection: string }[] };
 type RouteResponse = { error: string; code: string; studyReview: StudyReview; report: Report; reply: string; usesImage: boolean };
 const isPreflight = (body: Wire) => String(body.messages[0].content).includes('STUDY_REVIEW_V1');
 const isInitial = (body: Wire) => String(body.messages[0].content).includes('本轮只作首轮观察');
@@ -103,6 +103,65 @@ test('positive preflight preserves exact image coverage and tolerates reordered 
   const payload = imageChecks(); payload.images.reverse();
   assert.equal(assessStudyReview(payload, base.images!, selection(), false), undefined);
   assert.equal(assessStudyReview(payload, base.images!, selection(), true), undefined);
+});
+
+test('manual study fills default views by ID and carries them through analysis and chat without changing the selection', async () => {
+  const material = { ...base, projection: '未知', images: base.images!.map(image => ({ ...image, projection: '体位不明' })) };
+  const candidate = { images: imageChecks().images.map(image => ({ ...image, identification: 'confident', laterality: '不明' })).reverse() };
+  const before = JSON.stringify(material);
+  const mock = transport(material, candidate);
+  const result = await runAgent(material, dual, mock.fetcher);
+  assert.deepEqual(result.study, { ...selection(material), projection: '多体位', images: [{ id: 'image-1', projection: '正位' }, { id: 'image-2', projection: '侧位' }], source: 'user' });
+  assert.equal(JSON.stringify(material), before, 'resolving must not mutate the request');
+  for (const body of mock.requests.slice(1)) {
+    const sent = metadata(body);
+    assert.equal(sent.bodyPart, material.bodyPart); assert.equal(sent.anatomy, material.anatomy); assert.equal(sent.laterality, material.laterality);
+    assert.equal(sent.projection, result.study!.projection); assert.deepEqual(sent.images, result.study!.images);
+  }
+  const chat = transport(material, candidate);
+  await runChat({ ...material, messages: [{ role: 'user', content: '解释现有视图。' }] }, dual, chat.fetcher);
+  assert.equal(chat.requests.length, 2);
+  assert.equal(metadata(chat.requests[1]).projection, result.study!.projection);
+  assert.deepEqual(metadata(chat.requests[1]).images, result.study!.images);
+});
+
+test('manual explicit overall and per-image projections are preserved while only default views are filled', () => {
+  for (const explicitView of ['AP', '屈曲侧位', '侧位待核实']) {
+    const material = { ...base, projection: '使用者指定整体体位', images: [{ ...base.images![0], projection: explicitView }, { ...base.images![1], projection: '体位不明' }] };
+    const candidate = { images: imageChecks().images.map(image => ({ ...image, identification: 'confident' })) };
+    const result = resolveStudyReview(candidate, material.images, selection(material), false, { projection: material.projection });
+    assert.equal(result.study.source, 'user'); assert.equal(result.study.projection, material.projection);
+    assert.deepEqual(result.study.images, [{ id: 'image-1', projection: explicitView }, { id: 'image-2', projection: '侧位' }]);
+  }
+});
+
+test('manual confirmation does not turn missing or uncertain identification and projection into a known view', () => {
+  const material = { ...base, images: base.images!.map(image => ({ ...image, projection: '体位不明' })) };
+  for (const variant of ['missing-identification', 'uncertain-identification', 'needs-confirmation', 'uncertain-region', 'unknown-projection', 'possible-projection', 'english-unknown']) {
+    const candidate = { images: imageChecks().images.map(image => ({ ...image, identification: 'confident' })) };
+    const first = candidate.images[0];
+    if (variant === 'missing-identification') Reflect.deleteProperty(first, 'identification');
+    if (variant === 'uncertain-identification') first.identification = 'uncertain';
+    if (variant === 'needs-confirmation') first.needsConfirmation = true;
+    if (variant === 'uncertain-region') first.regionMatch = 'uncertain';
+    if (variant === 'unknown-projection') first.projection = '无法确认';
+    if (variant === 'possible-projection') first.projection = '可能侧位';
+    if (variant === 'english-unknown') first.projection = 'unknown';
+    const result = resolveStudyReview(candidate, material.images, selection(material), true, { projection: material.projection });
+    assert.equal(result.study.images[0].projection, '体位不明', variant);
+    assert.equal(result.study.projection, '体位不明', variant);
+  }
+});
+
+test('default-view filling never bypasses unreadability, explicit mismatch or a known side conflict', () => {
+  const material = { ...base, images: base.images!.map(image => ({ ...image, projection: '体位不明' })) };
+  for (const variant of ['unreadable', 'mismatch', 'side']) {
+    const candidate = { images: imageChecks().images.map(image => ({ ...image, identification: 'confident' })) };
+    if (variant === 'unreadable') candidate.images[0].readable = false;
+    if (variant === 'mismatch') candidate.images[0].regionMatch = 'mismatch';
+    if (variant === 'side') candidate.images[0].laterality = '右侧';
+    assert.throws(() => resolveStudyReview(candidate, material.images, selection(material), true), expectStudy(variant === 'unreadable' ? 'IMAGE_UNREADABLE' : 'STUDY_MISMATCH', 422));
+  }
 });
 
 test('explicit skull aliases can match the selected study and each other without an unnecessary rejection', async () => {

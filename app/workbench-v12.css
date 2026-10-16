@@ -237,3 +237,29 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
 @media (max-width: 600px) {
   .study-review-scroll { padding: 12px; }
 }
+
+/* v17: actual service events, no synthetic progress bar. */
+.run-progress, .run-record { min-width: 0; overflow-wrap: anywhere; }
+.run-progress-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
+.run-progress-heading h3 { font-size: 22px; }
+.run-progress-heading > span { font-variant-numeric: tabular-nums; color: var(--color-ink-secondary); font-size: 13px; }
+.run-evidence-note, .run-no-events, .run-wait-note { margin: 12px 0; font-size: 13px; line-height: 1.8; color: var(--color-ink-secondary); }
+.run-stages { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 16px; }
+.run-stages > li { display: flex; align-items: flex-start; gap: 10px; }
+.run-stages > li > span { margin-top: 4px; color: var(--color-accent); flex-shrink: 0; }
+.run-stages > li > div { min-width: 0; flex: 1; }
+.run-stages strong { display: block; font-size: 14px; }
+.run-stages small { display: block; color: var(--color-muted); font-size: 12px; margin-top: 4px; }
+.run-stages p { font-size: 13px; line-height: 1.7; margin: 6px 0 0; }
+.run-stages .run-model, .model-call-status { color: var(--color-accent); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.run-record { margin: 0 0 16px; border-bottom: 1px solid var(--color-glass-line); }
+.run-record > summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; font-size: 13px; }
+.run-record > summary::-webkit-details-marker { display: none; }
+.cancel-analysis { background: var(--color-ink-secondary); }
+
+.example-loading { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 12px 0; }
+.dicom-study-hints { margin-bottom: 14px; padding: 12px; border: 1px solid var(--color-glass-line); border-radius: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.dicom-study-hints p { margin-top: 6px; }
+.dicom-study-hints small { display: block; color: var(--color-muted); line-height: 1.7; margin-top: 8px; }
+
+.run-call-summary { display: block; color: var(--color-accent); font-size: 12px; margin: 3px 0 8px; }

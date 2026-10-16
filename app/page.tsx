@@ -2,10 +2,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import ExampleCases from "@/components/example-cases";
+import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
-import type { AnalyzeInput, StudyReview, StudySelection } from "@/lib/contracts";
+import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
 import RadiographUploader, { type UploadedRadiograph } from "@/components/radiograph-uploader";
-import { BODY_PARTS, LATERALITY_OPTIONS, RADIOGRAPHY_PROFILES, type BodyPart } from "@/lib/radiography";
+import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, RADIOGRAPHY_PROFILES, type BodyPart } from "@/lib/radiography";
 import {
   ArrowDownToLine, ArrowRight, BookOpen, Check, CheckCheck,
   ChevronDown, CircleHelp, ClipboardCheck,
@@ -25,6 +27,7 @@ type Message = { role: "user" | "assistant"; content: string; model?: string; us
 type Analysis = {
   mode: Mode; model: string; generatedAt: string;
   outputStyle?: "concise";
+  study?: ResolvedStudy;
   steps: { id: string; title: string; status: "done"; detail: string }[];
   report: {
     summary: string; quality: string[];
@@ -39,6 +42,60 @@ type Analysis = {
     isDemo: boolean;
   };
 };
+type RunOutcome = "idle" | "running" | "complete" | "confirmation" | "rejected" | "error" | "cancelled";
+const RUN_LABELS: Record<RunOutcome, string> = { idle: "尚未提交", running: "正在处理", complete: "处理完成", confirmation: "等待核对资料", rejected: "本次未进入判读", error: "本次未完成", cancelled: "已取消" };
+function durationLabel(ms: number) { const seconds = Math.floor(ms / 1000); return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`; }
+function projectionLabel(value: string | undefined, pending = false) { return !value || ["体位不明", "不明", "未知"].includes(value) ? pending ? "自动识别" : "尚未确定，需核实" : value; }
+function isProgress(value: unknown): value is AnalysisProgress {
+  if (!value || typeof value !== "object") return false;
+  const p = value as AnalysisProgress;
+  return ["input", "study-review", "vision", "checklist", "reference", "review"].includes(p.stage) && ["running", "done"].includes(p.status) &&
+    typeof p.label === "string" && p.label.length <= 300 && typeof p.detail === "string" && p.detail.length <= 6000 &&
+    (p.model === undefined || typeof p.model === "string" && p.model.length <= 300) && Number.isFinite(p.elapsedMs) && p.elapsedMs >= 0;
+}
+async function readBoundedJSON(response: Response, signal: AbortSignal): Promise<unknown> {
+  if (!response.body) throw new Error("未收到服务响应，请重试。");
+  const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0, text = "";
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 2 * 1024 * 1024) throw new Error("服务响应超过读取范围，请重试。");
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } finally { signal.removeEventListener("abort", cancel); await reader.cancel().catch(() => {}); reader.releaseLock(); }
+}
+function assertAnalysis(value: unknown, input: AnalyzeInput): asserts value is Analysis {
+  const data = value as Analysis | null;
+  if (!data || !["live", "demo"].includes(data.mode) || typeof data.model !== "string" || typeof data.generatedAt !== "string" || !Array.isArray(data.steps) || !data.report || typeof data.report.summary !== "string" || typeof data.report.draft !== "string" ||
+    ![data.report.quality, data.report.findings, data.report.differentials, data.report.priorityReview, data.report.questions, data.report.limitations, data.report.references].every(Array.isArray)) throw new Error("服务返回的报告不完整，请重新提交。");
+  const strings = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === "string");
+  const fields = (value: unknown, keys: string[]) => Boolean(value) && typeof value === "object" && keys.every((key) => typeof (value as Record<string, unknown>)[key] === "string");
+  if (![data.report.quality, data.report.priorityReview, data.report.questions, data.report.limitations].every(strings) ||
+    !data.steps.every((step) => fields(step, ["id", "title", "status", "detail"])) ||
+    !data.report.findings.every((item) => fields(item, ["region", "observation", "basis", "uncertainty"])) ||
+    !data.report.differentials.every((item) => fields(item, ["name", "support", "against", "nextCheck"])) ||
+    !data.report.references.every((item) => fields(item, ["title", "url", "note"]))) throw new Error("报告字段不完整，请重新提交。");
+  if (data.collaboration) {
+    const trace = data.collaboration;
+    if (!trace.initial || !trace.review || !fields(trace.initial, ["model", "summary"]) || !fields(trace.review, ["model"]) ||
+      ![trace.initial.quality, trace.initial.limitations, trace.review.agreements, trace.review.unresolved].every(strings) ||
+      !Array.isArray(trace.initial.findings) || !trace.initial.findings.every((item) => fields(item, ["region", "observation", "basis", "uncertainty"])) ||
+      !Array.isArray(trace.review.disagreements) || !trace.review.disagreements.every((item) => fields(item, ["topic", "initial", "review", "action"]))) throw new Error("模型协作记录不完整，请重新提交。");
+  }
+  const study = data.study;
+  if (study) {
+    const ids = input.images?.map((image) => image.id) ?? [];
+    if (!BODY_PARTS.includes(study.bodyPart as BodyPart) || study.bodyPart === "部位不明" || ![study.anatomy, study.laterality, study.projection].every((item) => typeof item === "string" && item.length > 0 && item.length <= 40) || !["model", "user"].includes(study.source) ||
+      !Array.isArray(study.images) || study.images.length !== ids.length || new Set(study.images.map((image) => image.id)).size !== ids.length || study.images.some((image) => !ids.includes(image.id) || typeof image.projection !== "string" || image.projection.length > 40)) throw new Error("返回的检查资料与本次影像不一致，请重新提交。");
+  }
+}
 const EMPTY_STATUS: Status = { configured: false, model: "", provider: "DeepSeek" };
 const CHAT_SUGGESTIONS = ["请解释主要影像观察与鉴别思路之间的联系。", "哪些结论仍缺乏依据，为什么不能确定？", "请说明优先人工复核事项的原因。"];
 
@@ -86,7 +143,13 @@ export default function Home() {
   const [draft, setDraft] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<AnalysisProgress[]>([]);
+  const [runOutcome, setRunOutcome] = useState<RunOutcome>("idle");
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const runStartedAt = useRef(0);
   const [processing, setProcessing] = useState(false);
+  const [exampleLoading, setExampleLoading] = useState(false);
+  const [pendingExampleFile, setPendingExampleFile] = useState<{ file: File; version: number } | null>(null);
   const [error, setError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [inputNotice, setInputNotice] = useState("");
@@ -105,13 +168,16 @@ export default function Home() {
   const helpModal = useRef<HTMLElement>(null);
   const clinicalInput = useRef<HTMLTextAreaElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
-  const busy = loading || chatLoading || processing;
+  const busy = loading || chatLoading || processing || exampleLoading || Boolean(pendingExampleFile);
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
   const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
-  const examLabel = [bodyPart, anatomy === bodyPart ? "" : anatomy || "具体部位不明", `侧别：${laterality}`].filter(Boolean).join(" · ");
+  const resolvedStudy = analysis?.study;
+  const displayStudy = resolvedStudy ?? { bodyPart, anatomy: anatomy || "不明", laterality, projection };
+  const displayImages = images.map((image) => ({ ...image, projection: resolvedStudy?.images.find((entry) => entry.id === image.id)?.projection ?? image.projection }));
+  const examLabel = [displayStudy.bodyPart, displayStudy.anatomy === displayStudy.bodyPart ? "" : displayStudy.anatomy, `侧别：${displayStudy.laterality}`].filter(Boolean).join(" · ");
   const reviewPriorities = analysis ? collectReviewPriorities(analysis) : [];
   const completeness = [
     { label: "影像", present: hasImages },
@@ -119,6 +185,57 @@ export default function Home() {
     { label: "临床背景", present: Boolean(clinicalContext.trim()) },
     { label: "医师观察", present: Boolean(observations.trim()) },
   ];
+
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setInterval(() => setElapsedMs(performance.now() - runStartedAt.current), 1000);
+    return () => window.clearInterval(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    if (!pendingExampleFile || processing || pendingExampleFile.version !== requestVersion.current) return;
+    // Hand the public example to the uploader's normal decoding/size/metadata pipeline,
+    // after the replacement inputs have committed. Do not bypass it with a data URL.
+    const picker = workbenchRoot.current?.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker || picker.disabled) { setUploadError("示例图片暂时无法载入，请重新选择。"); setPendingExampleFile(null); return; }
+    const transfer = new DataTransfer(); transfer.items.add(pendingExampleFile.file);
+    picker.files = transfer.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    setPendingExampleFile(null);
+  }, [pendingExampleFile, processing]);
+
+  async function loadExample(example: ExampleCase) {
+    if (busy) return;
+    clearResult(); setConsent(false); setImages([]); setInputNotice("已选择公开影像示例。请核对示例资料与来源，确认授权后再提交。");
+    const group = BODY_PARTS.includes(example.bodyPart as BodyPart) ? example.bodyPart as BodyPart : "部位不明";
+    const exampleProfile = RADIOGRAPHY_PROFILES[group];
+    setBodyPart(group); setAnatomy(exampleProfile.anatomies.includes(example.anatomy) ? example.anatomy : exampleProfile.allowCustomAnatomy ? example.anatomy.slice(0, 40) : "");
+    setLaterality(LATERALITY_OPTIONS.includes(example.laterality as (typeof LATERALITY_OPTIONS)[number]) && (exampleProfile.laterality ? example.laterality !== "不适用" : ["不明", "不适用"].includes(example.laterality)) ? example.laterality as (typeof LATERALITY_OPTIONS)[number] : "不明");
+    setProjection(exampleProfile.projections.includes(example.projection) ? example.projection : "体位不明");
+    setClinicalContext(example.clinicalContext); setObservations(example.observations); setQuestion("");
+    if (!example.image) return;
+    setExampleLoading(true);
+    const version = requestVersion.current;
+    const controller = new AbortController(); activeController.current = controller;
+    let timedOut = false;
+    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 30_000);
+    try {
+      if (!example.image.src.startsWith("/examples/") || example.image.src.includes("..")) throw new Error("示例路径无效，请选择其他示例。");
+      const response = await fetch(example.image.src, { signal: controller.signal });
+      if (!response.ok) throw new Error("示例图片载入失败，请重新选择。");
+      if (Number(response.headers.get("content-length")) > MAX_RADIOGRAPH_BYTES) throw new Error("示例图片超过上传限额。");
+      const blob = await response.blob();
+      if (controller.signal.aborted || requestVersion.current !== version) return;
+      if (!blob.size || blob.size > MAX_RADIOGRAPH_BYTES) throw new Error("示例图片为空或超过上传限额。");
+      setPendingExampleFile({ file: new File([blob], example.image.filename, { type: blob.type }), version });
+    } catch (err) {
+      if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
+      setUploadError(timedOut ? "示例载入超时，请重新选择。" : err instanceof Error ? err.message : "示例载入失败，请重试。");
+    } finally {
+      window.clearTimeout(timeout);
+      if (requestVersion.current === version) { setExampleLoading(false); activeController.current = null; }
+    }
+  }
 
   async function fetchStatus() {
     clearResult(); setConsent(false);
@@ -207,6 +324,8 @@ export default function Home() {
     activeController.current?.abort();
     activeController.current = null;
     setPendingReview(null); setStudyConfirmed(false);
+    setProgress([]); setRunOutcome("idle"); setElapsedMs(0);
+    setExampleLoading(false); setPendingExampleFile(null);
     setAnalysis(null); setDraft(""); setReviewed(false); setError(""); setUploadError("");
     setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setTab("findings");
   }
@@ -241,7 +360,7 @@ export default function Home() {
   }
   function payload(): AnalyzeInput {
     return {
-      mode: "live", clinicalContext, observations, bodyPart, anatomy: anatomy || "不明", laterality, projection, question, consent, studyConfirmed,
+      mode: "live", clinicalContext, observations, bodyPart, anatomy: anatomy || "不明", laterality, projection, question, consent, studyConfirmed, autoDetectStudy: hasImages && bodyPart === "部位不明",
       images: hasImages ? images.map(({ id, data, projection: view }) => ({ id, data, projection: view })) : undefined,
     };
   }
@@ -267,27 +386,96 @@ export default function Home() {
     };
     setAnalysis(null); setDraft(""); setReviewed(false); setMessages([]); setChatInput(""); setChatError("");
     setStudyConfirmed(false); setPendingReview({ review, input, version });
+    setRunOutcome(canConfirm ? "confirmation" : "rejected");
     return true;
   }
   async function submitAnalysis(input: AnalyzeInput) {
-    clearResult(); setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true);
+    clearResult(); setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true); setRunOutcome("running");
+
+    runStartedAt.current = performance.now();
     const version = requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
+    let timedOut = false;
+    // A hard ceiling also covers a connection that never closes after a terminal event.
+    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 600_000);
+    const current = () => !controller.signal.aborted && requestVersion.current === version;
     try {
-      const response = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal: controller.signal });
-      const data = await response.json() as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
-      if (controller.signal.aborted || requestVersion.current !== version) return;
-      if (!response.ok) {
-        if (acceptStudyReview(response.status, data, input, version)) return;
-        throw new Error(data.error || "本次分析未完成，请重试。");
+      const response = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify(input), signal: controller.signal });
+      if (!current()) return;
+      if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
+        if (!response.body) throw new Error("未收到处理流，请重新提交。");
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8", { fatal: true });
+        let buffer = "", bytes = 0, events = 0;
+        let terminal: { type: "result"; analysis: Analysis } | { type: "error"; error: string; code?: string; studyReview?: StudyReview } | null = null;
+        const parseLine = (line: string) => {
+          if (!line.trim()) return;
+          if (line.length > 1048576 || ++events > 100) throw new Error("处理流超出读取范围，请重试。");
+          if (terminal) throw new Error("处理流在结束事件后仍含数据，未采用本次结果。");
+          const event = JSON.parse(line);
+          if (!event || typeof event !== "object") throw new Error("处理流格式不完整，请重试。");
+          if (event.type === "progress" && isProgress(event.progress)) {
+            if (current()) setProgress((previous) => [...previous.filter((item) => item.stage !== event.progress.stage), { ...event.progress, model: event.progress.model ?? previous.find((item) => item.stage === event.progress.stage)?.model }]);
+          } else if (event.type === "result") {
+            assertAnalysis(event.analysis, input); terminal = event;
+          } else if (event.type === "error" && typeof event.error === "string") terminal = event;
+          else throw new Error("无法读取处理阶段，未采用本次结果。");
+        };
+        const abortReader = () => { void reader.cancel().catch(() => {}); };
+        controller.signal.addEventListener("abort", abortReader, { once: true });
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (!current()) break;
+            if (done) { buffer += decoder.decode(); if (buffer.trim()) parseLine(buffer); break; }
+            bytes += value.byteLength;
+            if (bytes > 2 * 1024 * 1024) throw new Error("处理流超过 2 MiB，已停止读取，请重试。");
+            buffer += decoder.decode(value, { stream: true });
+            let newline;
+            while ((newline = buffer.indexOf("\n")) !== -1) { parseLine(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1); }
+            if (buffer.length > 1048576) throw new Error("单条阶段消息过长，已停止读取。");
+          }
+        } finally {
+          controller.signal.removeEventListener("abort", abortReader);
+          await reader.cancel().catch(() => {}); reader.releaseLock();
+        }
+        if (timedOut) throw new Error("等待超过 10 分钟，连接已结束，请稍后重试。");
+        if (!current()) return;
+        // Wait for a clean EOF. A terminal payload alone is not a completed stream.
+        const finalEvent = terminal as { type: "result"; analysis: Analysis } | { type: "error"; error: string; code?: string; studyReview?: StudyReview } | null;
+        if (!finalEvent) throw new Error("连接已结束，但未收到最终结果。已保留收到的处理阶段，请重新提交。");
+        if (finalEvent.type === "error") {
+          const codeStatus = finalEvent.code === "STUDY_CONFIRMATION_REQUIRED" ? 409 : 422;
+          if (acceptStudyReview(codeStatus, finalEvent, input, version)) return;
+          throw new Error(finalEvent.error || "本次处理未完成，请重试。");
+        }
+        if (!response.ok) throw new Error("本次处理响应失败，未采用报告。");
+        setAnalysis(finalEvent.analysis); setDraft(finalEvent.analysis.report.draft); setTab("findings"); setRunOutcome("complete");
+      } else {
+        // Compatibility with JSON servers; no inferred stage or provider-call success.
+        const data = await readBoundedJSON(response, controller.signal) as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
+        if (!current()) return;
+        if (!response.ok) {
+          if (acceptStudyReview(response.status, data, input, version)) return;
+          throw new Error(data.error || "本次分析未完成，请重试。");
+        }
+        assertAnalysis(data, input);
+        setAnalysis(data); setDraft(data.report.draft); setTab("findings"); setRunOutcome("complete");
       }
-      setAnalysis(data); setDraft(data.report.draft); setTab("findings");
     } catch (err) {
-      if (controller.signal.aborted || requestVersion.current !== version) return;
-      setError(err instanceof Error ? err.message : "连接中断，请稍后重试。");
+      if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
+      setRunOutcome("error");
+      setError(timedOut ? "等待超过 10 分钟，连接已结束，请稍后重试。" : err instanceof SyntaxError ? "处理流格式不完整，请重新提交。" : err instanceof Error ? err.message : "连接中断，请稍后重试。");
     } finally {
-      if (requestVersion.current === version) { setLoading(false); activeController.current = null; }
+      window.clearTimeout(timeout);
+      if (requestVersion.current === version) { setLoading(false); setElapsedMs(performance.now() - runStartedAt.current); activeController.current = null; }
     }
+  }
+  function cancelAnalysis() {
+    requestVersion.current += 1; activeController.current?.abort(); activeController.current = null;
+
+    setLoading(false); setRunOutcome("cancelled"); setElapsedMs(performance.now() - runStartedAt.current);
+    setInputNotice("本次分析已取消，未生成报告。可核实资料后重新提交。");
   }
   async function analyze() {
     if (canAnalyze) await submitAnalysis(payload());
@@ -309,7 +497,7 @@ export default function Home() {
     }
     const confirmedImages = originalImages.map((image) => ({ ...image, projection: views.get(image.id)! }));
     const nextProjection = selection.bodyPart === pendingReview.input.bodyPart ? pendingReview.input.projection : "体位不明";
-    const input: AnalyzeInput = { ...pendingReview.input, ...selection, anatomy: nextAnatomy, projection: nextProjection, images: confirmedImages, studyConfirmed: true };
+    const input: AnalyzeInput = { ...pendingReview.input, ...selection, anatomy: nextAnatomy, projection: nextProjection, images: confirmedImages, studyConfirmed: true, autoDetectStudy: false };
     setBodyPart(nextPart); setProjection(nextProjection); setAnatomy(nextAnatomy === "不明" ? "" : nextAnatomy);
     setLaterality(selection.laterality as (typeof LATERALITY_OPTIONS)[number]);
     setImages((current) => current.map((image) => ({ ...image, projection: views.get(image.id) ?? image.projection })));
@@ -325,18 +513,23 @@ export default function Home() {
     event?.preventDefault();
     const content = (suggested ?? chatInput).trim();
     if (!content || busy || !analysis || !consent) return;
-    const input = payload();
+    const baseInput = payload();
+    const input: AnalyzeInput = resolvedStudy ? { ...baseInput, bodyPart: resolvedStudy.bodyPart, anatomy: resolvedStudy.anatomy, laterality: resolvedStudy.laterality, projection: resolvedStudy.projection, autoDetectStudy: false,
+      images: baseInput.images?.map((image) => ({ ...image, projection: resolvedStudy.images.find((entry) => entry.id === image.id)?.projection ?? image.projection })) } : baseInput;
     const next: Message[] = [...messages, { role: "user", content }];
+    // eslint-disable-next-line react-hooks/purity -- This clock is read only in an event/request callback, never during render.
+    const chatStartedAt = performance.now();
     setChatLoading(true); setChatError(""); setChatInput("");
     const version = requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
     try {
       const reportContext = JSON.stringify({ label: "当前分析及用户编辑草稿，均为待人工复核上下文", summary: analysis.report.summary, findings: analysis.report.findings, differentials: analysis.report.differentials, collaboration: analysis.collaboration, draft }).slice(0, 20000);
       const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, messages: next.map(({ role, content }) => ({ role, content })), reportContext }), signal: controller.signal });
-      const data = await response.json() as { reply: string; error?: string; model?: string; usesImage?: boolean; code?: string; studyReview?: StudyReview };
+      const data = await readBoundedJSON(response, controller.signal) as { reply: string; error?: string; model?: string; usesImage?: boolean; code?: string; studyReview?: StudyReview };
       if (controller.signal.aborted || requestVersion.current !== version) return;
       if (!response.ok) {
-        if (acceptStudyReview(response.status, data, input, version)) return;
+        // eslint-disable-next-line react-hooks/purity -- This clock is read only in an event/request callback, never during render.
+        if (acceptStudyReview(response.status, data, input, version)) { setProgress([]); setElapsedMs(performance.now() - chatStartedAt); return; }
         throw new Error(data.error || "追问未完成，请重试。");
       }
       setMessages([...next, { role: "assistant", content: data.reply, model: data.model, usesImage: data.usesImage }]);
@@ -350,7 +543,7 @@ export default function Home() {
     const { report } = analysis;
     const trace = analysis.collaboration;
     const collaborationText = trace ? ["", "【初读与复核记录】", trace.isDemo ? "预设文本协作示例，未调用模型、未分析影像。" : "以下保留两阶段输出，不代表独立诊断或临床验证。", `初读模型：${trace.initial.model}`, `初读输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.initial.usesImage)}`, `初读总结：${trace.initial.summary}`, "初读质量限制：", ...trace.initial.quality.map((item) => `· ${item}`), "初读观察：", ...trace.initial.findings.map((item) => `· ${item.region}：${item.observation}\n  依据：${item.basis}\n  待核实：${item.uncertainty}`), "初读局限：", ...trace.initial.limitations.map((item) => `· ${item}`), `复核模型：${trace.review.model}`, `复核输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.review.usesImage)}`, "一致意见（不等于事实已证实）：", ...trace.review.agreements.map((item) => `· ${item}`), "分歧与处理建议：", ...(trace.review.disagreements.length ? trace.review.disagreements.map((item) => `· ${item.topic}\n  初读：${item.initial}\n  复核：${item.review}\n  人工核实：${item.action}`) : ["未列出分歧，不代表结果正确。"]), "仍无法确定：", ...trace.review.unresolved.map((item) => `· ${item}`)] : [];
-    const content = ["普通 X 光辅助阅片记录", "阅片搭子 · 教学科研原型", "", `运行模式：${analysis.mode === "demo" ? "预设文本示例，未进行图像推理" : "实时模型辅助分析"}`, `模型：${analysis.model}`, `生成时间：${displayTime(analysis.generatedAt)}`, `检查部位：${bodyPart}`, `具体部位：${anatomy || "不明"}`, `左右侧：${laterality}`, `检查整体体位：${projection}`, `部位确认：${studyConfirmed ? "用户已核对并确认检查资料（不代表模型核对正确）" : "未经过额外人工部位确认"}`, `输入方式：${hasImages ? `${images.length} 张影像与文字` : "仅人工观察文字，未读取影像像素"}`, ...images.map((image, index) => `影像 ${index + 1}（${image.id}）：${image.projection || "体位不明"}，处理尺寸 ${image.width} × ${image.height} px`), `人工复核状态：${reviewed ? "用户已勾选人工复核（不代表医师签署）" : "尚未人工复核"}`, "", "【报告草稿】", draft, ...collaborationText, "", "【优先复核】", ...report.priorityReview.map((item) => `· ${item}`), "", "【待使用者补充的信息】", ...report.questions.map((item) => `· ${item}`), "", "【局限与不确定性】", ...report.limitations.map((item) => `· ${item}`), "", "【参考资料】", ...report.references.map((item) => `${item.title}\n${item.url}\n${item.note}`), "", "本文件为教学科研辅助内容，不构成正式影像报告或诊断结论。最终判断须由具备资质的医师完成。"].join("\n");
+    const content = ["普通 X 光辅助阅片记录", "阅片搭子 · 教学科研原型", "", `运行模式：${analysis.mode === "demo" ? "预设文本示例，未进行图像推理" : "实时模型辅助分析"}`, `模型：${analysis.model}`, `生成时间：${displayTime(analysis.generatedAt)}`, `检查部位：${displayStudy.bodyPart}`, `具体部位：${displayStudy.anatomy}`, `左右侧：${displayStudy.laterality}`, `检查整体体位：${projectionLabel(displayStudy.projection)}`, `检查资料来源：${resolvedStudy?.source === "model" ? "模型自动识别，仍需医师核实" : "用户提供资料"}`, `部位确认：${studyConfirmed ? "用户已核对并确认检查资料（不代表模型核对正确）" : "未经过额外人工部位确认"}`, `输入方式：${hasImages ? `${images.length} 张影像与文字` : "仅人工观察文字，未读取影像像素"}`, ...displayImages.map((image, index) => `影像 ${index + 1}（${image.id}）：${projectionLabel(image.projection)}，处理尺寸 ${image.width} × ${image.height} px${image.sourceFormat === "dicom" ? "，DICOM 在本地解码并重绘为 JPEG" : ""}`), `人工复核状态：${reviewed ? "用户已勾选人工复核（不代表医师签署）" : "尚未人工复核"}`, "", "【报告草稿】", draft, ...collaborationText, "", "【优先复核】", ...report.priorityReview.map((item) => `· ${item}`), "", "【待使用者补充的信息】", ...report.questions.map((item) => `· ${item}`), "", "【局限与不确定性】", ...report.limitations.map((item) => `· ${item}`), "", "【参考资料】", ...report.references.map((item) => `${item.title}\n${item.url}\n${item.note}`), "", "本文件为教学科研辅助内容，不构成正式影像报告或诊断结论。最终判断须由具备资质的医师完成。"].join("\n");
     const link = document.createElement("a");
     const objectUrl = URL.createObjectURL(new Blob(["\ufeff", content], { type: "text/plain;charset=utf-8" }));
     link.href = objectUrl; link.download = `阅片搭子_${analysis.mode === "demo" ? "教学示例" : "辅助报告"}_${new Date().toISOString().slice(0, 10)}.txt`; link.click();
@@ -374,36 +567,35 @@ export default function Home() {
         <main id="workspace" className="main-content">
           <div className="page-heading">
             <div className="heading-copy" data-entry="heading"><h1>多部位阅片工作台</h1><p className="heading-description">普通 X 光 · 同次检查 · 人工复核</p></div>
-            <button className="analyze-button heading-action" onClick={() => void analyze()} disabled={!canAnalyze}>
-              {loading && <LoaderCircle size={17} className="spin"/>}
-              <span>{analyzeLabel}</span><ArrowRight size={16}/>
-            </button>
           </div>
           <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看判读结果、编辑报告草稿或继续追问。" : ""}</p>
           <div className="workspace-meta"><div className="workspace-status">
             {(statusLoading || statusError || !status.configured) && <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>}
             <div className={`connection-status ${!statusLoading && !statusError && status.configured ? "configured" : ""}`}><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : status.configured ? "模型已配置" : "模型未配置"}<button title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>
           </div>
-          <ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason}/>
+          <ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/>
           </div>
           {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <div className="workspace-grid">
             <section className="input-section" data-entry="input" aria-labelledby="input-heading">
-              <div className="section-heading"><h2 id="input-heading">输入资料</h2><button className="input-jump" onClick={supplementInputs}>临床信息<ChevronDown size={14}/></button></div>
+              <div className="section-heading"><h2 id="input-heading">输入资料</h2></div>
               <div className="pane-scroll input-scroll" ref={inputScroll} tabIndex={0} role="region" aria-label="输入资料滚动区域">
               <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
+              <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>
+              {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
               <fieldset className="exam-fields" aria-describedby="exam-fields-hint">
                 <legend>检查资料</legend>
-                <p id="exam-fields-hint">同一次普通 X 光检查。部位不明时可先上传影像核对，或手动选择；侧别与体位不确定时保留“不明”。</p>
+                {images.some((image) => image.studyHints) && <div className="dicom-study-hints" role="note"><strong>DICOM 文件中的检查提示</strong>{images.map((image, index) => image.studyHints && <p key={image.id}>影像 {index + 1}：{[image.studyHints.bodyPart, image.studyHints.anatomy, image.studyHints.laterality, image.studyHints.projection].filter(Boolean).join(" · ") || "未提供可用提示"}</p>)}<small>提示仅供核实，不自动视为已确认部位；仍以本次影像核对为准。</small></div>}
+                <p id="exam-fields-hint">上传后可直接分析，系统先识别检查部位与体位。也可按已知资料手动指定；无法确认的信息不会自动补全。</p>
                 <div className="field-row">
-                  <label className="field-label" htmlFor="body-part">检查部位<div className="select-wrap"><select id="body-part" value={bodyPart} disabled={processing} onChange={(event) => changeBodyPart(event.target.value as BodyPart)}>{BODY_PARTS.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
-                  <label className="field-label" htmlFor="anatomy">具体部位{profile.allowCustomAnatomy ? <input id="anatomy" value={anatomy} disabled={processing} maxLength={40} placeholder="填写具体解剖部位，最多 40 字" onChange={(event) => editInput(setAnatomy, event.target.value)}/> : <div className="select-wrap"><select id="anatomy" value={anatomy} disabled={processing || bodyPart === "部位不明"} onChange={(event) => editInput(setAnatomy, event.target.value)}><option value="">具体部位不明</option>{profile.anatomies.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div>}</label>
+                  <label className="field-label" htmlFor="body-part">检查部位<div className="select-wrap"><select id="body-part" value={bodyPart} disabled={processing} onChange={(event) => changeBodyPart(event.target.value as BodyPart)}>{BODY_PARTS.map((item) => <option key={item} value={item}>{item === "部位不明" ? "自动识别（上传影像后）" : item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
+                  <label className="field-label" htmlFor="anatomy">具体部位{profile.allowCustomAnatomy ? <input id="anatomy" value={anatomy} disabled={processing} maxLength={40} placeholder="填写具体解剖部位，最多 40 字" onChange={(event) => editInput(setAnatomy, event.target.value)}/> : <div className="select-wrap"><select id="anatomy" value={anatomy} disabled={processing || bodyPart === "部位不明"} onChange={(event) => editInput(setAnatomy, event.target.value)}><option value="">{bodyPart === "部位不明" ? "随影像识别" : "待核实"}</option>{profile.anatomies.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div>}</label>
                 </div>
                 <div className="field-row">
-                  <label className="field-label" htmlFor="laterality">左右侧<div className="select-wrap"><select id="laterality" value={laterality} disabled={processing} onChange={(event) => { invalidateInput(); setLaterality(event.target.value as (typeof LATERALITY_OPTIONS)[number]); }}>{lateralities.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
-                  <label className="field-label" htmlFor="exam-projection">检查整体体位<div className="select-wrap"><select id="exam-projection" value={projection} disabled={processing} onChange={(event) => editInput(setProjection, event.target.value)}>{profile.projections.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
+                  <label className="field-label" htmlFor="laterality">左右侧<div className="select-wrap"><select id="laterality" value={laterality} disabled={processing} onChange={(event) => { invalidateInput(); setLaterality(event.target.value as (typeof LATERALITY_OPTIONS)[number]); }}>{lateralities.map((item) => <option key={item} value={item}>{item === "不明" ? "自动识别 / 未提供" : item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
+                  <label className="field-label" htmlFor="exam-projection">检查整体体位<div className="select-wrap"><select id="exam-projection" value={projection} disabled={processing} onChange={(event) => editInput(setProjection, event.target.value)}>{profile.projections.map((item) => <option key={item} value={item}>{projectionLabel(item, true)}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
                 </div>
-                <p className="exam-view-hint">每张影像可分别标注体位。提交后先核对图像类别、可读性和部位；有疑问时需您确认或修改资料，核对结果也可能出错。</p>
+                <p className="exam-view-hint">未手动标注的体位将尝试自动识别；无法确定时会保留待核实状态。有歧义、不可读或类别不支持时，系统仍会暂停并要求核实。</p>
               </fieldset>
               <div className="card clinical-card" id="clinical-information">
                 <div className="card-toolbar"><span><ClipboardCheck size={16}/>临床信息</span><span className="muted-small">按已知资料填写</span></div>
@@ -418,7 +610,7 @@ export default function Home() {
               <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {recipients || "配置后显示的模型服务"} 处理，并由医师复核结果。</span></label>
               </div>
               <div className="input-action-bar">
-              <button className="analyze-button" onClick={() => void analyze()} disabled={!canAnalyze}>{loading ? <LoaderCircle size={18} className="spin"/> : <ScanLine size={18}/>}<span>{analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
+              <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && !canAnalyze}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
               <p className={`input-footnote${error || uploadError ? " input-error-summary" : ""}`} role={error || uploadError ? "alert" : undefined}>{error || uploadError ? <Info size={12}/> : <LockKeyhole size={12}/>}<span>{error ? "提交未完成，请在结果栏查看原因。" : uploadError ? "部分图片未添加，请在影像区查看原因。" : "本站不持久保存病例；服务提供方按其政策处理输入。"}</span></p>
               </div>
             </section>
@@ -427,19 +619,20 @@ export default function Home() {
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
                 {pendingReview ? <div className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
+                  <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                   <StudyReviewPanel review={pendingReview.review} selection={{ bodyPart: pendingReview.input.bodyPart, anatomy: pendingReview.input.anatomy || "不明", laterality: pendingReview.input.laterality || "不明" }} onConfirm={confirmStudy} onDismiss={dismissStudyReview} disabled={busy}/>
-                </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}><div className="study-request-error" role="alert"><strong>本次提交未完成</strong><p>{error}</p></div><p>请核实资料或稍后重新提交。</p></div> : !analysis ? <div className="empty-result-content">
+                </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/><div className="study-request-error" role="alert"><strong>本次提交未完成</strong><p>{error}</p></div><p>请核实资料或稍后重新提交。</p></div> : loading || runOutcome === "cancelled" ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="empty-result-content">
                   <span className="empty-result-symbol" aria-hidden="true">{loading ? <LoaderCircle size={25} className="spin"/> : <FileText size={25} strokeWidth={1.5}/>}</span>
-                  <h3>{loading ? (hasImages ? "正在生成判读结果" : "正在整理文字观察") : inputNotice ? "请重新提交检查资料" : "尚无判读结果"}</h3>
-                  <p>{loading ? "正在处理当前资料。如影像部位需确认，将先显示核对信息；确认前不会生成报告。" : inputNotice || (!status.configured ? "配置模型后，上传获授权的脱敏影像，或填写人工观察。" : "选择检查部位，上传同次检查影像或填写人工观察，确认授权后提交。")}</p>
-                  {loading ? <div className="waiting-note"><div className="processing-track" aria-hidden="true"><span/></div><p>{hasImages ? "请保持页面打开。结果将包含影像所见、判断依据与需要人工核实的内容。" : "根据已填写的人工观察整理文字，不读取影像像素。"}</p></div> : <dl className="result-content-guide" aria-label="结果内容说明">
+                  <h3>{inputNotice ? "请重新提交检查资料" : "尚无判读结果"}</h3>
+                  <p>{inputNotice || (!status.configured ? "配置模型后，上传获授权的脱敏影像，或填写人工观察。" : "上传同次检查影像，确认授权后即可开始自动识别与判读。也可手动指定检查资料，或仅整理人工观察。")}</p>
+                  <dl className="result-content-guide" aria-label="结果内容说明">
                     <div><dt>判读结果</dt><dd>查看主要观察与需要核实的问题。</dd></div>
                     <div><dt>报告草稿</dt><dd>编辑并复核草稿，导出完整记录。</dd></div>
                     <div><dt>追问讨论</dt><dd>围绕当前结果补充提问。</dd></div>
-                  </dl>}
+                  </dl>
                 </div> : <>
                   <div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : hasImages ? "待医师复核" : "仅整理文字 · 未读取影像"}</span></div>
-                  <div className="result-exam-context"><strong>{examLabel}</strong><span>{hasImages ? `${images.length} 张影像` : "无影像输入"} · {projection}</span></div>
+                  <div className="result-exam-context"><strong>{examLabel}</strong><span>{hasImages ? `${images.length} 张影像` : "无影像输入"} · {projectionLabel(displayStudy.projection)}{resolvedStudy?.source === "model" ? " · 自动识别，待核实" : ""}</span></div>
                   <div className="result-tabs" role="tablist" aria-label="辅助判读内容" onKeyDown={navigateResultTabs}>
                     <span className="tab-indicator" aria-hidden="true"/>
                     <button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>判读结果</button>
@@ -447,6 +640,7 @@ export default function Home() {
                     <button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>追问讨论</button>
                   </div>
                   {tab === "findings" && <div data-result-motion role="tabpanel" tabIndex={0} id="findings-panel" aria-labelledby="findings-tab" className="result-body">
+                    <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                     <div className="summary-box"><span><FileText size={14}/>判读摘要</span><p>{analysis.report.summary}</p></div>
                     {reviewPriorities.length > 0 && <div className="review-box review-priorities"><h4><Focus size={16}/>需要优先核实的问题</h4><ul>{reviewPriorities.map((item, index) => <li key={index}>{item.topics.length > 0 && <strong className="review-priority-topic">{item.topics.join("；")}</strong>}<span>{item.text}</span></li>)}</ul></div>}
                     {analysis.collaboration && !analysis.collaboration.isDemo && analysis.collaboration.review.usesImage === false && <p className="review-input-note">复核仅核对文字，未再次读取影像。</p>}
@@ -493,19 +687,38 @@ export default function Home() {
               <div className="principle-note"><p>结果须由医师复核。本原型未经临床验证，不生成病灶标注或未经校准的置信度。</p></div>
             </section>
           </div>
-          <footer className="page-footer"><span>仅供教学科研，不能用于临床诊断。</span><button onClick={() => setHelpOpen(true)}>使用范围与数据说明<ArrowRight size={12}/></button></footer>
+          <footer className="page-footer"><span>仅供医师参考，不能作为诊断证明</span></footer>
         </main>
       </div>
-      {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2><p className="modal-subtitle" data-help-motion>多部位普通 X 光辅助阅片，用于教学与科研。</p><ol className="help-steps" data-help-motion><li><strong>上传与判读</strong><p>支持胸部、四肢骨关节、脊柱、骨盆、腹部、头颅、颌面与鼻窦、颈部软组织的普通平片；列表之外选择“其他部位”并填写具体位置。初始为“部位不明”，可上传影像先核对；无图文字整理须先明确部位。填写已知的具体部位、左右侧和体位，不确定时保留“不明”。同次检查最多 4 张 PNG、JPEG 或 WebP 影像，逐图注明视图。单图原文件及处理后图片总量均不超过 8 MiB。确认授权后提交；没有影像时只能整理已填写的人工观察。</p></li><li><strong>核对检查资料</strong><p>有图时先逐图核对类别、可读性与部位。核对可能出错，遇到不确定部位时请对照原始资料确认并核实逐图体位；确认前不生成报告。类别不支持、不可读或部位明确冲突时需修改资料，不能强行继续。普通颌面骨平片与牙科专用影像不同，后者不在支持范围内。</p></li><li><strong>复核与导出</strong><p>对照原始资料核对影像所见、鉴别依据及缺失信息。修改草稿后需重新确认复核。导出文本保留检查资料、模型信息和局限，不构成正式医疗报告。更改影像、部位、侧别、体位或文字资料后，旧结果与追问失效，需重新确认并提交。</p></li></ol><div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p><strong>关于数据</strong>选择图片时，文件仅在浏览器内处理。提交实时请求后，资料按模型分工发送至 {recipients || "配置后显示的模型服务"}。初读模型接收所提交的影像（如有）和文字；复核模型接收的资料见“模型分工”。本站不持久保存病例，也不将病例写入浏览器本地存储。模型服务按各自政策处理请求。浏览器处理会移除文件元数据，画面内的个人信息仍须自行遮除。</p></div><p className="help-limit" data-help-motion>当前版本尚未进行临床验证，不能用于真实患者的诊断、分诊或治疗决策。当前范围仅限上述普通摄影，不支持 CT、MRI、乳腺摄影、牙科专用影像、透视或 DICOM 原文件。</p><p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p><button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button></section></div>}
+      {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2><p className="modal-subtitle" data-help-motion>多部位普通 X 光辅助阅片，用于教学与科研。</p><ol className="help-steps" data-help-motion><li><strong>上传与判读</strong><p>支持胸部、四肢骨关节、脊柱、骨盆、腹部、头颅、颌面与鼻窦、颈部软组织的普通平片；列表之外选择“其他部位”并填写具体位置。默认自动识别，上传后无需先选择部位即可提交；无图文字整理须先明确部位。可手动填写已知的部位、左右侧和体位；识别不明确时仍需核实，不自动假定正位或侧别。同次检查最多 4 张 PNG、JPEG、WebP 或受支持的普通摄影 DICOM，DICOM 仅支持单帧 CR/DX 原生未压缩格式，压缩、多帧和其他类别会明确拒绝；具体限额见上传区。DICOM 在本地解码为当前显示的图像后提交，不上传原文件或元数据。普通图片单文件不超过 8 MiB，DICOM 原文件不超过 64 MiB；处理后图片合计不超过 8 MiB。确认授权后提交；没有影像时只能整理已填写的人工观察。</p></li><li><strong>核对检查资料</strong><p>有图时先逐图核对类别、可读性与部位。核对可能出错，遇到不确定部位时请对照原始资料确认并核实逐图体位；确认前不生成报告。类别不支持、不可读或部位明确冲突时需修改资料，不能强行继续。普通颌面骨平片与牙科专用影像不同，后者不在支持范围内。</p></li><li><strong>复核与导出</strong><p>对照原始资料核对影像所见、鉴别依据及缺失信息。修改草稿后需重新确认复核。导出文本保留检查资料、模型信息和局限，不构成正式医疗报告。更改影像、部位、侧别、体位或文字资料后，旧结果与追问失效，需重新确认并提交。</p></li></ol><div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p><strong>关于数据</strong>选择图片时，文件仅在浏览器内处理。提交实时请求后，资料按模型分工发送至 {recipients || "配置后显示的模型服务"}。初读模型接收所提交的影像（如有）和文字；复核模型接收的资料见“模型分工”。本站不持久保存病例，也不将病例写入浏览器本地存储。模型服务按各自政策处理请求。浏览器处理会移除文件元数据，画面内的个人信息仍须自行遮除。</p></div><p className="help-limit" data-help-motion>当前版本尚未进行临床验证，不能用于真实患者的诊断、分诊或治疗决策。当前范围仅限上述普通摄影，不支持 CT、MRI、乳腺摄影、牙科专用影像、透视等专用影像；DICOM 仅支持上传区列明的普通摄影格式。</p><p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p><button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button></section></div>}
     </div>
   );
+}
+
+function modelCallLabel(role: "vision" | "review", progress: AnalysisProgress[], outcome: RunOutcome, pipeline: "single" | "dual") {
+  const calls = progress.filter((item) => item.model && (pipeline === "single" ? role === "vision" : role === "vision" ? item.stage === "study-review" || item.stage === "vision" : ["checklist", "reference", "review"].includes(item.stage)));
+  if (!calls.length) return outcome === "idle" ? "尚未调用" : outcome === "running" ? "尚未进入此阶段" : "未收到此阶段的调用记录";
+  return calls.map((item) => `${item.stage === "study-review" ? "材料核对" : item.stage === "vision" ? "初读" : item.stage === "checklist" ? "清单核对" : item.stage === "reference" ? "参考资料" : "复核"} · ${item.model} · ${item.status === "done" ? "已完成调用" : outcome === "running" ? "正在调用" : "调用已开始，未收到完成记录"}`).join("；");
+}
+function RunProgress({ progress, outcome, elapsedMs, compact = false }: { progress: AnalysisProgress[]; outcome: RunOutcome; elapsedMs: number; compact?: boolean }) {
+  if (outcome === "idle") return null;
+  const contents = <>
+    <p className="run-evidence-note">阶段由服务端实时返回；配置完成不代表模型已经调用。</p>
+    {progress.length ? <ol className="run-stages">{progress.map((item) => <li key={item.stage} data-stage={item.stage} data-status={item.status}>
+      <span aria-hidden="true">{item.status === "done" ? <Check size={15}/> : outcome === "running" ? <LoaderCircle size={15} className="spin"/> : <Info size={15}/>}</span>
+      <div><strong>{item.label}</strong><small>{item.status === "done" ? "已完成" : outcome === "running" ? "进行中" : "未收到完成记录"} · 服务端 {durationLabel(item.elapsedMs)}</small><p>{item.detail}</p>{item.model && <p className="run-model">调用模型：{item.model}</p>}</div>
+    </li>)}</ol> : <p className="run-no-events">{outcome === "running" ? "请求已发出，等待服务端返回首个处理阶段。" : "未收到阶段事件，无法据此确认各模型的调用情况。"}</p>}
+    {outcome === "running" && <p className="run-wait-note">{elapsedMs >= 30_000 ? "等待时间较长：影像核对、初读与复核可能需要连续多次模型请求。当前没有收到新的阶段信息时，不代表已完成或失败。可以取消本次分析。" : "正在等待真实处理结果，可随时取消。"}</p>}
+    {outcome === "cancelled" && <p>本次分析已取消，未生成报告。上方仅保留取消前收到的记录。</p>}
+  </>;
+  return compact ? <details className="run-record"><summary><span>{RUN_LABELS[outcome]} · 已耗时 {durationLabel(elapsedMs)}<small className="run-call-summary">{progress.some((item) => item.model) ? `已收到 ${new Set(progress.flatMap((item) => item.model ? [item.model] : [])).size} 个模型的调用事件` : "尚无模型调用记录"}</small></span><ChevronDown size={14}/></summary>{contents}</details> : <section className="run-progress" aria-label="本次分析进度"><div className="run-progress-heading"><h3>{RUN_LABELS[outcome]}</h3><span aria-live="off">已耗时 {durationLabel(elapsedMs)}</span></div><p className="visually-hidden" role="status">{progress.at(-1)?.label || RUN_LABELS[outcome]}</p>{contents}</section>;
 }
 
 function ReportSection({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="report-section"><h4>{title}</h4>{children}</section>;
 }
 
-function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages }: { hasImages: boolean; models: ModelStatus[]; pipeline: "single" | "dual"; loading: boolean; failed: boolean; reason?: string }) {
+function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, progress, outcome }: { progress: AnalysisProgress[]; outcome: RunOutcome; hasImages: boolean; models: ModelStatus[]; pipeline: "single" | "dual"; loading: boolean; failed: boolean; reason?: string }) {
   const vision = models.find((model) => model.role === "vision");
   const review = models.find((model) => model.role === "review");
   const cards = [
@@ -527,6 +740,7 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages }:
         </div>
         <p>{!enabled ? "本次不调用复核模型" : detail}</p>
         <div className="model-role-meta">{loading ? "正在读取配置" : failed ? "无法确认当前模型" : !enabled ? "需配置复核模型后启用" : <><span>{model?.provider || "服务待配置"}</span><span>{model?.model || "模型待配置"}</span></>}</div>
+        {enabled && <p className="model-call-status">本次分析调用：{modelCallLabel(role as "vision" | "review", progress, outcome, pipeline)}</p>}
         {!loading && !failed && enabled && <span className="model-input-kind">接收：{!hasImages ? "文字资料，不接收影像" : role === "vision" || model?.imageInput ? "本次检查的全部影像与文字" : "初读结果与临床文字，不接收影像"}</span>}
       </div>)}
       <div className="model-role-card human-role"><div className="model-role-title"><span className="model-role-icon"><ClipboardCheck size={17}/></span><h3>人工复核</h3></div><p>核对原始资料，处理分歧，编辑报告</p><div className="model-role-meta"><ShieldCheck size={11}/>最终判断由医师完成</div></div>

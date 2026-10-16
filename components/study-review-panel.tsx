@@ -139,13 +139,13 @@ function StudyReviewDraft({ review, selection, onConfirm, onDismiss, disabled = 
         <div className="srp-image-title"><strong>影像 {String(index + 1).padStart(2, "0")}</strong><span>{image.needsConfirmation ? "待人工核实" : "仍需对照原图"}</span></div>
         <dl className="srp-model-summary">
           <div><dt>候选部位</dt><dd>{image.bodyPart || "部位不明"} · {image.anatomy || "具体部位不明"}</dd></div>
-          <div><dt>侧别 / 体位</dt><dd>{image.laterality || "不明"} / {image.projection || UNKNOWN_PROJECTION}</dd></div>
+          <div><dt>侧别 / 体位</dt><dd>{image.laterality || "不明"} / {!image.projection || image.projection === UNKNOWN_PROJECTION ? "尚未确定，需核实" : image.projection}</dd></div>
           <div><dt>普通平片</dt><dd className={image.ordinaryRadiograph === true ? "" : "srp-unresolved"}>{image.ordinaryRadiograph === true ? "模型判断为是" : image.ordinaryRadiograph === false ? "模型判断为否" : "尚未确认"}</dd></div>
           <div><dt>可读性</dt><dd className={image.readable === true ? "" : "srp-unresolved"}>{image.readable === true ? "模型判断可读" : image.readable === false ? "模型判断不可读" : "尚未确认"}</dd></div>
         </dl>
         <p className="srp-image-reason">{image.reason || "未提供进一步说明，请人工对照原图。"}</p>
         {!rejected && <label className="srp-projection" htmlFor={`${uid}-projection-${index}`}>第 {index + 1} 张体位<select id={`${uid}-projection-${index}`} disabled={locked} value={projections[index]?.projection ?? UNKNOWN_PROJECTION} onChange={(event) => setProjections((previous) => previous.map((entry, position) => position === index ? { ...entry, projection: event.target.value } : entry))}>
-          {projectionChoices.map((projection) => <option key={projection} value={projection}>{projection}</option>)}
+          {projectionChoices.map((projection) => <option key={projection} value={projection}>{projection === UNKNOWN_PROJECTION ? "尚未确定，需核实" : projection}</option>)}
         </select></label>}
       </li>)}</ol> : <p className="srp-missing">未收到逐图核对记录，请返回重新提交图片。</p>}
     </div>

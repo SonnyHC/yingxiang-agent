@@ -44,6 +44,7 @@ const analyzeFields = z.object({
   projection: z.string().max(40).default('未知'), question: z.string().max(2000).default(''),
   consent: z.boolean().default(false),
   studyConfirmed: z.boolean().default(false),
+  autoDetectStudy: z.boolean().default(false),
   // Accept and discard the obsolete field from tabs opened before the public-access update.
   accessCode: z.string().max(256).optional().transform(() => undefined),
 }).strict();
