@@ -319,7 +319,7 @@ export default function Home() {
           </div>
           <p className="visually-hidden" role="status">{loading ? "正在生成判读结果。" : analysis ? "结果已生成，可查看判读结果、编辑报告草稿或继续追问。" : ""}</p>
           <div className="workspace-meta"><div className="workspace-status">
-            <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : status.configured ? `提交后，授权脱敏资料将按模型分工发送至 ${recipients || "已配置的模型服务"}。` : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>
+            {(statusLoading || statusError || !status.configured) && <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>}
             <div className={`connection-status ${!statusLoading && !statusError && status.configured ? "configured" : ""}`}><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : status.configured ? "模型已配置" : "模型未配置"}<button title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>
           </div>
           <ModelWorkflow models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason}/>
