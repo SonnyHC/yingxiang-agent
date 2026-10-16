@@ -681,6 +681,102 @@ test('text-only analysis requires a positive text gate with zero claimed image c
   assert.doesNotMatch([...addedUnresolved, ...addedLimitations].join(' '), /首轮像素观察|首轮图像观察/);
 });
 
+test('text-only skull review requests explicit empty gates and a complete final root after both tools', async () => {
+  const material = { ...input, bodyPart: '头颅', anatomy: '颅骨', laterality: '不明', observations: '虚构教学文字，无影像像素。' };
+  const requests: any[] = [];
+  // Exercise the real entry point: a text-only study must never enter preflight.
+  const result = await runAgentWithPreflight(material, dualConfig(), async (_url, init) => {
+    const body = JSON.parse(String(init?.body)); requests.push(body);
+    assert.deepEqual(bodyImages(body), []);
+    assert.doesNotMatch(body.messages[0].content, /STUDY_REVIEW_V1/);
+    assert.ok(body.messages[0].content.includes(JSON.stringify({ evidenceGate: gate(material) })));
+    assert.match(body.messages[0].content, /实际接收图像数为 0/);
+    return sequenceReply(requests.length, material);
+  });
+  assert.equal(requests.length, 4);
+  const finalRequest = requests[3];
+  const reminder = finalRequest.messages.at(-1);
+  assert.equal(reminder.role, 'user');
+  assert.match(reminder.content, /必要工具流程已完成/);
+  for (const key of ['summary', 'quality', 'findings', 'differentials', 'priorityReview', 'questions', 'limitations', 'draft', 'evidenceGate', 'review']) assert.ok(reminder.content.includes(key));
+  assert.ok(reminder.content.includes(JSON.stringify({ evidenceGate: gate(material) })));
+  assert.match(reminder.content, /不得放在 review 内/);
+  assert.deepEqual(finalRequest.messages.filter((message: any) => message.role === 'tool').map((message: any) => message.tool_call_id), ['get_review_checklist-id', 'lookup_reference-id']);
+  assert.equal(result.collaboration?.initial.usesImage, false);
+  assert.equal(result.collaboration?.review.usesImage, false);
+  assert.match(result.report.limitations.join(' '), /未进行图像判读/);
+});
+
+test('evidence format lists all actual image IDs for initial, final and follow-up roles', async () => {
+  const material = multiInput(2);
+  const expected = JSON.stringify({ evidenceGate: gate(material) });
+  let calls = 0;
+  await runAgent(material, dualConfig(), async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    assert.ok(body.messages[0].content.includes(expected));
+    assert.match(body.messages[0].content, /true 仅说明布尔类型，不是核对结论/);
+    if (calls === 4) assert.ok(body.messages.at(-1).content.includes(expected));
+    return sequenceReply(calls, material);
+  });
+  assert.equal(calls, 4);
+  await runChat({ ...material, messages: [{ role: 'user', content: '解释当前材料。' }] }, dualConfig(), async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.ok(body.messages[0].content.includes(expected));
+    return completion({ content: JSON.stringify({ reply: '仅测试响应结构。', evidenceGate: gate(material) }) });
+  });
+});
+
+test('a text-only reviewer receives empty gate examples even when the first role received images', async () => {
+  const material = multiInput(2);
+  const imageExample = JSON.stringify({ evidenceGate: gate(material) });
+  const textExample = JSON.stringify({ evidenceGate: gate(material, false) });
+  let calls = 0;
+  const result = await runAgent(material, dualConfig({ REVIEW_IMAGE_INPUT: 'false' }), async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    if (calls === 1) assert.ok(body.messages[0].content.includes(imageExample));
+    else {
+      assert.deepEqual(bodyImages(body), []);
+      assert.ok(body.messages[0].content.includes(textExample));
+      assert.ok(!body.messages[0].content.includes(imageExample));
+    }
+    if (calls === 4) {
+      assert.ok(body.messages.at(-1).content.includes(textExample));
+      assert.ok(!body.messages.at(-1).content.includes(imageExample));
+    }
+    return sequenceReply(calls, material, false);
+  });
+  assert.equal(calls, 4);
+  assert.equal(result.collaboration?.initial.usesImage, true);
+  assert.equal(result.collaboration?.review.usesImage, false);
+});
+
+test('dual text-only final reports still reject malformed, nested, negative and fabricated gates without defaulting or retrying', async () => {
+  const material = { ...input, bodyPart: '头颅', anatomy: '颅骨', laterality: '不明' };
+  const invalidGates = [
+    undefined, null, {}, { imageChecks: [] }, { textApplicable: true },
+    { textApplicable: true, imageChecks: null }, { textApplicable: 'true', imageChecks: [] },
+    { textApplicable: false, imageChecks: [] }, gate(pixelInput),
+  ];
+  const invalidReports: unknown[] = invalidGates.map(evidenceGate => ({ ...reviewed(material), evidenceGate }));
+  invalidReports.push({ ...reviewed(material), evidenceGate: undefined, review: { ...reviewed(material).review, evidenceGate: gate(material) } });
+  for (const finalReport of invalidReports) {
+    let calls = 0;
+    await assert.rejects(() => runAgentWithPreflight(material, dualConfig(), async () => {
+      calls++;
+      return calls < 4 ? sequenceReply(calls, material) : completion({ content: JSON.stringify(finalReport) });
+    }), /第二轮复核/);
+    assert.equal(calls, 4);
+  }
+  let calls = 0;
+  await assert.rejects(() => runAgentWithPreflight(material, dualConfig(), async () => {
+    calls++;
+    return calls < 4 ? sequenceReply(calls, material) : completion({ content: JSON.stringify(reportFor(material)) });
+  }), /第二轮未返回完整的复核与分歧字段/);
+  assert.equal(calls, 4);
+});
+
 for (const material of validGroups) {
   test(`${material.bodyPart} checklist and references use trusted request context despite model-supplied routing`, async () => {
     const requests: any[] = [];
