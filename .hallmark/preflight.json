@@ -1,0 +1,17 @@
+{
+  "date": "2026-10-16",
+  "baseline": "0de37f873be43965a3dd8dc361ff352f8a4d239b",
+  "scope": "Existing single-route imaging application. Visual layer only.",
+  "fonts": "Self-hosted IBM Plex Sans and MiSans",
+  "palette": "Existing grey-white surfaces and green accent retained; consolidated to OKLCH tokens",
+  "framework": "React 19, Vinext, Tailwind 4, Cloudflare Workers",
+  "motion": "GSAP added at user's request; result text and help text only",
+  "preserve": ["routes", "request payloads", "model providers", "upload handling", "report export", "keyboard and focus behavior", "all existing functions"],
+  "applicationScopeExceptions": [
+    "Taste's marketing direction draw, image quota, video quota, oversized hero and motion quota do not apply to an existing app screen.",
+    "Hallmark Workbench describes a marketing tour; here the actual source/result workbench is preserved, without screenshot tours or fake chrome.",
+    "Use the user-approved existing green brand rather than changing to catalog coral or cobalt.",
+    "Retain all existing global stylesheet rules; apply a separate visual override layer.",
+    "Long user-generated report text and full suggested questions may wrap for accessibility. Primary action labels remain one line."
+  ]
+}

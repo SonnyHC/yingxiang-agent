@@ -1,0 +1,51 @@
+{
+  "date": "2026-10-16",
+  "baseline": "0de37f873be43965a3dd8dc361ff352f8a4d239b",
+  "scope": "Version 9 UI refinement of an existing application; functional parity with version 8.",
+  "confirmedDirection": "Light professional workbench, dark image viewer, restrained ink-green accent.",
+  "rounds": [
+    {
+      "round": 1,
+      "seenInOneSecond": "Dark image viewer next to a white report reading surface.",
+      "idea": "The uploaded image and the reviewable document are the two primary working materials.",
+      "liveThing": "Upload, inspect, request a model reading, review and edit the report, export, and ask follow-up questions.",
+      "layoutWords": "header=inline / heading=action row / models=disclosure / workbench=split / report=document / footer=inline",
+      "problems": [
+        "Brightness and contrast labels wrapped vertically at 320px and 768px; changed slider flex sizing and mobile rows.",
+        "Selected projection text was clipped at 320px; stacked the two form fields below 360px.",
+        "Collaboration overrides targeted obsolete class names; aligned selectors with the actual DOM and restored readable typography."
+      ]
+    },
+    {
+      "round": 2,
+      "seenInOneSecond": "A focused viewer and a readable report, with one clear submission action.",
+      "idea": "Make clinical source material distinct from generated text while retaining the familiar workflow.",
+      "liveThing": "The complete version 8 interaction flow is retained.",
+      "layoutWords": "header=inline / models=disclosure / desktop=split / mobile=stack / result=segmented document",
+      "scores": { "design": 7.5, "usability": 8, "creativity": 7, "content": 8, "weighted": 7.6 },
+      "remainingProblems": [],
+      "scopeNotes": "Marketing photography, video, giant headline, structural rotation, and motion-count criteria are inapplicable to this existing app. Familiarity is intentional."
+    }
+  ],
+  "hallmarkCritique": { "philosophy": 4, "hierarchy": 4, "execution": 4, "specificity": 4, "restraint": 5, "variety": 3 },
+  "checks": {
+    "typecheck": "passed",
+    "agentTests": "24 passed with mocked upstream responses",
+    "browserRegression": "105 passed; 31 screenshots; no browser errors; no real model calls",
+    "viewports": [320, 375, 390, 414, 768, 1440],
+    "visualInspector": "0 FAIL, 0 WARN after documented application-scope allowances",
+    "sourceLint": "0 FAIL; two retained semantic item-index warnings",
+    "build": "passed",
+    "functionalDiff": "12 core upload, request, editing, export, and keyboard function bodies match baseline via AST comparison; backend and hosting manifest unchanged"
+  },
+  "slopReview": {
+    "scope": "Manual review against slop-test.md plus actual browser measurements. This is not a claim that all marketing-specific gates apply or that every gate has an automated test.",
+    "verified": ["no fake metrics or fabricated clinical results", "no decorative photo or fake browser frame", "semantic color and font tokens", "no gradient or resting card shadow in the new layer", "reduced-motion behavior", "modal focus and keyboard tabs", "readable dark-viewer text", "no horizontal overflow at tested widths", "preserved original global CSS"],
+    "exceptions": ["Existing functional document rows retain fine separators and nested semantic review sections.", "Full suggested clinical questions and user content can wrap.", "Stage numbers and generated item indexes preserve meaningful report order.", "The user requested the same two-column workflow; no macrostructure rotation.", "Existing behavior CSS and unused UI-library components were preserved rather than rewritten to satisfy marketing lint."]
+  },
+  "artifacts": {
+    "baselineBackup": "outputs/ui-v9/v8-source.tar.gz",
+    "browserReport": "outputs/ui-v9/qa/report.json",
+    "visualReport": "outputs/ui-v9/final-inspection/report.json"
+  }
+}
