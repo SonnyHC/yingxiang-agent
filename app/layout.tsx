@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "阅片搭子 | 面向影像医师的 AI Agent 辅助判读系统",
-  description: "面向胸部 X 光片的 AI Agent 辅助判读教学科研原型，提供影像观察梳理、鉴别思路、可编辑报告与人工复核流程。",
+  title: "阅片搭子 | 胸部影像工作台",
+  description: "胸部 X 光片辅助判读教学科研原型，可查看初读与复核记录、编辑报告草稿并导出文本。",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
