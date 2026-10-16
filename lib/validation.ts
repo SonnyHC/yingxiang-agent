@@ -1,42 +1,124 @@
 import { z } from 'zod';
+import type { AnalyzeInput, RadiographInput } from './contracts';
+import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, MAX_RADIOGRAPH_IMAGES, getRadiographyProfile } from './radiography';
 
-export const analyzeSchema = z.object({
+const MAX_IMAGE_DATA_LENGTH = Math.ceil(MAX_RADIOGRAPH_BYTES / 3) * 4 + 32;
+const imageId = z.string().regex(/^image-[A-Za-z0-9_-]{1,48}$/);
+const imageSchema = z.object({
+  id: imageId, data: z.string().max(MAX_IMAGE_DATA_LENGTH), projection: z.string().trim().min(1).max(40),
+}).strict();
+const imagesSchema = z.array(imageSchema).max(MAX_RADIOGRAPH_IMAGES);
+type StudyContext = Pick<AnalyzeInput, 'bodyPart'> & Partial<Pick<AnalyzeInput, 'anatomy' | 'laterality'>>;
+type ImageSelection = Partial<Pick<AnalyzeInput, 'imageData' | 'images' | 'projection'>>;
+
+export function studyContext(input: StudyContext) {
+  const profile = getRadiographyProfile(input.bodyPart);
+  if (!profile) throw new Error('仅支持胸部、四肢骨关节、脊柱、骨盆和腹部的普通 X 光摄影。');
+  const anatomy = input.anatomy?.trim() || (profile.anatomies.length === 1 ? profile.anatomies[0] : '不明');
+  if (anatomy !== '不明' && !profile.anatomies.includes(anatomy)) throw new Error('具体部位与所选检查部位不匹配，请重新选择。');
+  const laterality = input.laterality ?? '不明';
+  if (!(LATERALITY_OPTIONS as readonly string[]).includes(laterality)
+    || (profile.laterality ? laterality === '不适用' : !['不适用', '不明'].includes(laterality))) {
+    throw new Error('左右侧选项与检查部位不匹配；无法确认时请选择“不明”。');
+  }
+  return { bodyPart: input.bodyPart, anatomy, laterality };
+}
+
+function validateImageSelection(input: ImageSelection) {
+  if (input.imageData && input.images?.length) throw new Error('请只使用一种图像字段，不能同时提交 imageData 和 images。');
+  if (input.images !== undefined) {
+    if (!imagesSchema.safeParse(input.images).success) throw new Error('同次检查最多 4 张图像，每张需有效的本地 ID 和体位说明。');
+    if (new Set(input.images.map(image => image.id)).size !== input.images.length) throw new Error('图像 ID 重复，请重新选择图片。');
+  }
+}
+
+const analyzeFields = z.object({
   mode: z.enum(['demo', 'live']), caseId: z.string().max(40).optional(),
-  imageData: z.string().max(11_500_000).optional(), clinicalContext: z.string().max(4000).default(''),
-  observations: z.string().max(4000).default(''), bodyPart: z.string().max(40).default('胸部'),
+  imageData: z.string().max(MAX_IMAGE_DATA_LENGTH).optional(), images: imagesSchema.optional(),
+  clinicalContext: z.string().max(4000).default(''), observations: z.string().max(4000).default(''),
+  bodyPart: z.enum(BODY_PARTS).default('胸部'), anatomy: z.string().trim().min(1).max(40).optional(),
+  laterality: z.enum(LATERALITY_OPTIONS).default('不明'),
   projection: z.string().max(40).default('未知'), question: z.string().max(2000).default(''),
   consent: z.boolean().default(false),
   // Accept and discard the obsolete field from tabs opened before the public-access update.
   accessCode: z.string().max(256).optional().transform(() => undefined),
 }).strict();
 
-export const chatSchema = analyzeSchema.extend({ reportContext: z.string().max(20000).optional(), messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(6000) }).strict()).min(1).max(16) });
+function refineInput(input: StudyContext & ImageSelection, context: z.RefinementCtx) {
+  try { studyContext(input); validateImageSelection(input); }
+  catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, message: error instanceof Error ? error.message : '检查信息无效。' }); }
+}
+export const analyzeSchema = analyzeFields.superRefine(refineInput);
+export const chatSchema = analyzeFields.extend({
+  reportContext: z.string().max(20000).optional(),
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(6000) }).strict()).min(1).max(16),
+}).superRefine(refineInput);
+
+export function inputImages(input: ImageSelection): RadiographInput[] {
+  return input.images?.length ? input.images : input.imageData ? [{ id: 'image-1', data: input.imageData, projection: input.projection?.trim() || '体位不明' }] : [];
+}
 
 const text = z.string().trim().min(1).max(6000);
 const list = z.array(text).max(20);
 const finding = z.object({ region: text, observation: text, basis: text, uncertainty: text });
-export const observationSchema = z.object({ applicable: z.boolean(), summary: text, quality: list.min(1), findings: z.array(finding).max(20), limitations: list.min(1) });
+// Internal model eligibility checks are validated before output, never included
+// in the public Report contract. They are model reports, not clinical validation.
+export const evidenceGateSchema = z.object({
+  textApplicable: z.boolean(),
+  imageChecks: z.array(z.object({ id: imageId, ordinaryRadiograph: z.boolean(), matchesRequestedRegion: z.boolean(), readable: z.boolean() })).max(MAX_RADIOGRAPH_IMAGES),
+});
+export const observationSchema = z.object({ applicable: z.boolean(), evidenceGate: evidenceGateSchema, summary: text, quality: list.min(1), findings: z.array(finding).max(20), limitations: list.min(1) });
 export const reviewSchema = z.object({ agreements: list, disagreements: z.array(z.object({ topic: text, initial: text, review: text, action: text })).max(15), unresolved: list });
 export const reportSchema = z.object({
-  summary: text, quality: list.min(1),
-  findings: z.array(finding).max(20),
+  summary: text, quality: list.min(1), findings: z.array(finding).max(20),
   differentials: z.array(z.object({ name: text, support: text, against: text, nextCheck: text })).max(10),
   priorityReview: list, questions: list, limitations: list.min(1), draft: z.string().trim().min(1).max(12000),
 });
 export const reviewedReportSchema = reportSchema.extend({ review: reviewSchema });
+export const imageReplySchema = z.object({ reply: text, evidenceGate: evidenceGateSchema });
 
-export function assertImage(data: string) {
-  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
-  if (!m || m[2].length % 4 !== 0 || m[2].length > 11_184_812) throw new Error('请上传不超过 8 MB 的 PNG、JPEG 或 WebP 图像。');
-  let bytes: string;
-  try { bytes = atob(m[2].slice(0, Math.min(m[2].length, 64))); } catch { throw new Error('图像编码无效。'); }
-  const signature = m[1] === 'png' ? bytes.startsWith('\x89PNG\r\n\x1a\n') : m[1] === 'jpeg' ? bytes.startsWith('\xff\xd8\xff') : bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP';
-  if (!signature) throw new Error('图像内容与文件格式不一致，请重新导出图像。');
+export function validateEvidenceGate(value: unknown, images: RadiographInput[], stage: string) {
+  const parsed = evidenceGateSchema.safeParse(value);
+  if (!parsed.success) throw new Error(`${stage}未完整核对材料类别与图像部位，本次已停止，请重试。`);
+  const gate = parsed.data;
+  const ids = new Set(gate.imageChecks.map(check => check.id));
+  if (gate.imageChecks.length !== images.length || ids.size !== images.length || images.some(image => !ids.has(image.id))) {
+    throw new Error(`${stage}未逐一核对所有实际接收的图像，本次已停止，请重试。`);
+  }
+  if (!gate.textApplicable || gate.imageChecks.some(check => !check.ordinaryRadiograph || !check.matchesRequestedRegion || !check.readable)) {
+    throw new Error(`${stage}无法确认所有材料适合所选部位的普通 X 光分析，本次已停止。请核实图像类别、部位与可判读内容。`);
+  }
 }
 
-export function validateLiveInput(input: { consent: boolean; bodyPart: string; imageData?: string; observations: string }) {
+export function assertImage(data: string): number {
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
+  if (!m || m[2].length % 4 !== 0) throw new Error('请上传有效的 PNG、JPEG 或 WebP 图像。');
+  const encoded = m[2];
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+  const byteLength = encoded.length / 4 * 3 - padding;
+  if (byteLength > MAX_RADIOGRAPH_BYTES) throw new Error('图像大小不能超过 8 MiB。');
+  let bytes: string;
+  try { bytes = atob(encoded.slice(0, Math.min(encoded.length, 64))); } catch { throw new Error('图像编码无效。'); }
+  const signature = m[1] === 'png' ? bytes.startsWith('\x89PNG\r\n\x1a\n') : m[1] === 'jpeg' ? bytes.startsWith('\xff\xd8\xff') : bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP';
+  if (!signature) throw new Error('图像内容与文件格式不一致，请重新导出图像。');
+  return byteLength;
+}
+
+export function validateLiveInput(input: StudyContext & ImageSelection & Pick<AnalyzeInput, 'consent' | 'observations'>) {
   if (!input.consent) throw new Error('请先确认材料已脱敏且获准用于演示，并同意发送至页面列出的模型服务商处理。');
-  if (input.bodyPart !== '胸部') throw new Error('第一版仅支持胸部 X 光片，请选择胸部。');
-  if (!input.imageData && !input.observations.trim()) throw new Error('请上传胸部 X 光片，或填写需要梳理的人工观察。');
-  if (input.imageData) assertImage(input.imageData);
+  studyContext(input);
+  validateImageSelection(input);
+  const images = inputImages(input);
+  if (!images.length && !input.observations.trim()) throw new Error('请上传所选部位的普通 X 光片，或填写需要梳理的人工观察。');
+  let total = 0;
+  for (const image of images) {
+    total += assertImage(image.data);
+    if (total > MAX_RADIOGRAPH_BYTES) throw new Error('所有图像处理后的总大小不能超过 8 MiB，请减少图片或压缩后重试。');
+  }
+}
+
+export function validateDemoInput(input: StudyContext & ImageSelection) {
+  const context = studyContext(input);
+  if (inputImages(input).length) throw new Error('教学模式不分析上传图像，请切换模型模式。');
+  if (context.bodyPart !== '胸部') throw new Error('当前教学案例仅为胸部预设文字；其他部位请使用模型模式。');
 }

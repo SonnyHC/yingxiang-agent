@@ -1,4 +1,4 @@
-import { chatSchema, validateLiveInput } from '@/lib/validation';
+import { chatSchema, validateDemoInput, validateLiveInput } from '@/lib/validation';
 import { demoReply } from '@/lib/demo';
 import { runChat } from '@/lib/agent';
 import { acquire, config, json, readBody, safeError } from '@/lib/server';
@@ -10,12 +10,12 @@ export async function POST(request: Request) {
     const input = parsed.data;
     if (input.messages.at(-1)?.role !== 'user') return json({ error: '请填写本轮问题。' }, 400);
     if (input.mode === 'demo') {
-      if (input.imageData) return json({ error: '教学模式不分析上传图像。' }, 400);
-      return json({ reply: demoReply(input.caseId || 'quality', input.messages.at(-1)!.content), mode: 'demo', model: '预设教学流程（未调用模型）' });
+      validateDemoInput(input);
+      return json({ reply: demoReply(input.caseId || 'quality', input.messages.at(-1)!.content), mode: 'demo', model: '预设教学流程（未调用模型）', usesImage: false });
     }
+    validateLiveInput(input);
     const c = config();
     if (!c.configured) return json({ error: c.reason }, 503);
-    validateLiveInput(input);
     release = acquire(request);
     return json(await runChat(input, c));
   } catch (e) { return json({ error: safeError(e) }, 400); } finally { release?.(); }

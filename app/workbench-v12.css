@@ -75,6 +75,15 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
 .clinical-card .card-toolbar { padding: 0 0 16px; }
 .clinical-card .card-toolbar > span:first-child { font-size: 17px; }
 .clinical-fields { gap: 18px; }
+.exam-fields { min-width: 0; margin: 24px 0 0; padding: 0; border: 0; }
+.exam-fields legend { padding: 0; font-size: 17px; font-weight: 550; color: var(--color-ink); }
+.exam-fields > p { margin: 8px 0 16px; font-size: 12px; line-height: 1.7; color: var(--color-ink-secondary); }
+.exam-fields .field-row + .field-row { margin-top: 14px; }
+.exam-fields .exam-view-hint { margin-bottom: 0; }
+.text-only-notice { display: flex; align-items: flex-start; gap: 8px; margin: -6px 0 0; padding: 12px; border: 1px solid var(--color-glass-line); border-radius: 10px; color: var(--color-ink-secondary); background: var(--color-glass-chrome); font-size: 13px; line-height: 1.7; }
+.text-only-notice > svg { flex-shrink: 0; margin-top: 3px; }
+.result-exam-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 0 16px 12px; flex-shrink: 0; color: var(--color-ink-secondary); font-size: 12px; line-height: 1.6; }
+.result-exam-context strong { color: var(--color-ink); font-weight: 550; overflow-wrap: anywhere; }
 .field-label { font-size: 14px; }
 .field-label > input:not([type="checkbox"]), .field-label > textarea, .select-wrap select { background: var(--color-glass-reading); border-color: var(--color-input-rule); }
 .fixed-field { background: var(--color-glass-chrome); }

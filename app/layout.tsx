@@ -5,8 +5,8 @@ import "./workbench-v10.css";
 import "./workbench-v12.css";
 
 export const metadata: Metadata = {
-  title: "阅片搭子 | 胸部影像工作台",
-  description: "胸部 X 光片辅助判读教学科研原型，可查看初读与复核记录、编辑报告草稿并导出文本。",
+  title: "阅片搭子 | 多部位 X 光辅助阅片 Agent",
+  description: "面向胸部、四肢骨关节、脊柱、骨盆和腹部普通 X 光的教学科研工作台，支持同次检查多图、辅助判读、人工复核与报告导出。",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

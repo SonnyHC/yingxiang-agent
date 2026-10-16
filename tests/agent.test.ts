@@ -30,12 +30,17 @@ test('teaching reports are explicitly text-only and do not change across user st
 
 const pixelInput = { ...input, imageData: 'data:image/png;base64,iVBORw0KGgo=' };
 const dualConfig = (extra: Environment = {}) => resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'fixture-vision-key', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'fixture-review-key', ...extra });
-const observed = () => {
+const gate = (material: AnalyzeInput, useImage = true) => ({
+  textApplicable: true,
+  imageChecks: (useImage ? material.images || (material.imageData ? [{ id: 'image-1' }] : []) : []).map(image => ({ id: image.id, ordinaryRadiograph: true, matchesRequestedRegion: true, readable: true })),
+});
+const reportFor = (material: AnalyzeInput = input, useImage = true) => ({ ...demoAnalysis('quality').report, evidenceGate: gate(material, useImage) });
+const observed = (material: AnalyzeInput = pixelInput) => {
   const r = demoAnalysis('quality').report;
-  return { applicable: true, summary: r.summary, quality: r.quality, findings: r.findings, limitations: r.limitations };
+  return { applicable: true, evidenceGate: gate(material), summary: r.summary, quality: r.quality, findings: r.findings, limitations: r.limitations };
 };
-const reviewed = () => ({ ...demoAnalysis('quality').report, review: { agreements: ['投照条件待核实'], disagreements: [{ topic: '心影宽度', initial: '可能显宽', review: '无法从资料确定原因', action: '医师核实原始片' }], unresolved: ['缺少既往片'] } });
-const sequenceReply = (index: number) => index === 1 ? completion({ content: JSON.stringify(observed()) }) : index === 2 ? completion(tool('get_review_checklist')) : index === 3 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reviewed()) });
+const reviewed = (material: AnalyzeInput = pixelInput, useImage = true) => ({ ...reportFor(material, useImage), review: { agreements: ['投照条件待核实'], disagreements: [{ topic: '心影宽度', initial: '可能显宽', review: '无法从资料确定原因', action: '医师核实原始片' }], unresolved: ['缺少既往片'] } });
+const sequenceReply = (index: number, material: AnalyzeInput = pixelInput, reviewImages = true) => index === 1 ? completion({ content: JSON.stringify(observed(material)) }) : index === 2 ? completion(tool('get_review_checklist')) : index === 3 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reviewed(material, reviewImages)) });
 
 test('legacy configuration still resolves a single DeepSeek model without exposing secrets', () => {
   const c = resolveConfig({ DEEPSEEK_API_KEY: 'legacy-secret' });
@@ -125,7 +130,7 @@ test('text-only reviewer gets no pixels in every tool round or follow-up chat', 
   const result = await runAgent(pixelInput, c, async (_url, init) => {
     count++; const body = JSON.parse(String(init?.body));
     if (count > 1) { assert.ok(!JSON.stringify(body).includes(pixelInput.imageData)); assert.match(body.messages[0].content, /未作第二次像素判读/); assert.match(body.messages[1].content[0].text, /"hasImage":false/); }
-    return sequenceReply(count);
+    return sequenceReply(count, pixelInput, false);
   });
   assert.equal(result.collaboration?.review.usesImage, false);
   assert.match(result.report.limitations.join(' '), /未进行第二次像素判读/);
@@ -146,7 +151,7 @@ test('Qwen can review DeepSeek observations using its own adapter, including tex
       assert.equal(body.enable_thinking, false); assert.equal(body.thinking, undefined);
       assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer fixture-review-key');
     }
-    return sequenceReply(count);
+    return sequenceReply(count, input);
   });
   assert.equal(result.collaboration?.initial.model, 'deepseek-flash');
   assert.equal(result.collaboration?.review.model, 'qwen3.8-max');
@@ -170,7 +175,7 @@ test('DeepSeek thinking stays inside its tool conversation and never reaches the
   assert.ok(!JSON.stringify(result).includes('PRIVATE-THINKING-TEST'));
 });
 
-test('malformed or non-chest first-stage output stops before any reviewer call', async () => {
+test('malformed or inapplicable first-stage output stops before any reviewer call', async () => {
   for (const payload of [{ summary: 'missing fields' }, { ...observed(), applicable: false }]) {
     let count = 0;
     await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => { count++; return completion({ content: JSON.stringify(payload) }); }), /首轮/);
@@ -189,7 +194,7 @@ test('review-stage failures are surfaced without fallback or leaking diagnostics
 
 test('a dual result missing disagreement review structure is rejected', async () => {
   let count = 0;
-  await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => { count++; return count < 4 ? sequenceReply(count) : completion({ content: JSON.stringify(demoAnalysis('quality').report) }); }), /分歧字段/);
+  await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => { count++; return count < 4 ? sequenceReply(count) : completion({ content: JSON.stringify(reportFor(pixelInput)) }); }), /分歧字段/);
 });
 
 test('upstream output has a bounded body size before JSON parsing', async () => {
@@ -198,7 +203,7 @@ test('upstream output has a bounded body size before JSON parsing', async () => 
 
 test('live input rejects missing consent, unsupported anatomy and disguised images', () => {
   assert.throws(() => validateLiveInput({ ...input, consent: false }), /脱敏/);
-  assert.throws(() => validateLiveInput({ ...input, bodyPart: '膝关节' }), /胸部/);
+  assert.throws(() => validateLiveInput({ ...input, bodyPart: '膝关节' }), /部位|支持|普通/);
   assert.throws(() => validateLiveInput({ ...input, observations: '' }), /上传/);
   assert.throws(() => assertImage('data:image/png;base64,aGVsbG8='), /格式不一致/);
   assert.throws(() => assertImage('https://example.org/a.png'), /PNG/);
@@ -211,7 +216,7 @@ test('real agent actually executes tools and sends their results before parsing 
     const body = JSON.parse(String(init?.body)); sent.push(body);
     if (sent.length === 1) return completion(tool('get_review_checklist'), 'tool_calls');
     if (sent.length === 2) return completion(tool('lookup_reference'), 'tool_calls');
-    return completion({ role: 'assistant', content: JSON.stringify(demoAnalysis('quality').report) });
+    return completion({ role: 'assistant', content: JSON.stringify(reportFor(input)) });
   };
   const result = await runAgent(input, config, fetcher);
   assert.equal(sent.length, 3);
@@ -231,7 +236,7 @@ test('a model that always skips required tools fails after four bounded requests
     const body = JSON.parse(String(init?.body));
     assert.deepEqual(body.tools.map((item: any) => item.function.name), ['get_review_checklist']);
     assert.equal(body.response_format, undefined);
-    return completion({ role: 'assistant', content: JSON.stringify(demoAnalysis('quality').report) });
+    return completion({ role: 'assistant', content: JSON.stringify(reportFor(input)) });
   }), /未完成必要/);
   assert.equal(count, 4);
 });
@@ -242,7 +247,7 @@ test('thinking reviewer recovers from an early report and executes the missing r
   const result = await runAgent(input, c, async (_url, init) => {
     count++;
     const body = JSON.parse(String(init?.body));
-    if (count === 1) return sequenceReply(1);
+    if (count === 1) return sequenceReply(1, input);
     if (count === 2) return completion({ ...tool('get_review_checklist'), reasoning_content: 'PRIVATE-CHECKLIST' });
     if (count === 3) return completion({ role: 'assistant', content: 'EARLY-REPORT-DO-NOT-ACCEPT', reasoning_content: 'PRIVATE-EARLY' });
     if (count === 4) {
@@ -254,7 +259,7 @@ test('thinking reviewer recovers from an early report and executes the missing r
     }
     assert.equal(body.tools, undefined); assert.deepEqual(body.response_format, { type: 'json_object' });
     assert.ok(body.messages.some((item: any) => item.role === 'tool' && item.content.includes('静态资料索引')));
-    return completion({ content: JSON.stringify(reviewed()) });
+    return completion({ content: JSON.stringify(reviewed(input)) });
   });
   assert.equal(count, 5);
   assert.ok(result.steps.some(step => step.id === 'reference' && step.status === 'done'));
@@ -322,7 +327,7 @@ test('draft labeling is added once without deleting identical text inside the re
   const body = '【所见】人工文字中的观察尚待核实。\n【提示】保留说明中的原文：' + label + '，由医师核对原始材料。';
   for (const prefix of ['', label + '\n', label + '\n' + label + '\n']) {
     let count = 0;
-    const response = { ...demoAnalysis('quality').report, draft: prefix + body };
+    const response = { ...reportFor(input), draft: prefix + body };
     const result = await runAgent(input, config, async () => {
       count++;
       return count === 1 ? completion(tool('get_review_checklist')) : count === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(response) });
@@ -370,9 +375,392 @@ test('concise priorities include independent review issues and preserve topics w
 
 test('a draft containing only repeated AI labels is rejected as empty', async () => {
   let count = 0;
-  const response = { ...demoAnalysis('quality').report, draft: '【AI 辅助草稿｜待医师复核】\n【AI 辅助草稿｜待医师复核】' };
+  const response = { ...reportFor(input), draft: '【AI 辅助草稿｜待医师复核】\n【AI 辅助草稿｜待医师复核】' };
   await assert.rejects(() => runAgent(input, config, async () => {
     count++;
     return count === 1 ? completion(tool('get_review_checklist')) : count === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(response) });
   }), /缺少草稿正文/);
+});
+
+// These are synthetic signature-bearing bytes for transport/limit tests, not
+// patient images or fixtures from which clinical image quality can be inferred.
+const pngBytes = (size = 16, fill = 0) => {
+  const bytes = Buffer.alloc(size, fill);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
+  return 'data:image/png;base64,' + bytes.toString('base64');
+};
+const multiInput = (count: number): AnalyzeInput => ({
+  ...input, bodyPart: '四肢骨关节', anatomy: '膝关节', laterality: '左侧', projection: '多体位',
+  images: Array.from({ length: count }, (_, index) => ({ id: `image-${index + 1}`, data: pngBytes(16, index + 1), projection: ['正位', '侧位', '斜位', '体位不明'][index] })),
+});
+const validateRequest = (value: unknown) => {
+  const parsed = analyzeSchema.parse(value);
+  validateLiveInput(parsed);
+  return parsed;
+};
+const bodyImages = (body: any): string[] => body.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content.filter((part: any) => part.type === 'image_url').map((part: any) => part.image_url.url) : []);
+const bodyText = (body: any): string => body.messages.flatMap((message: any) => typeof message.content === 'string' ? [message.content] : Array.isArray(message.content) ? message.content.filter((part: any) => part.type === 'text').map((part: any) => part.text) : []).join('\n');
+const assertAllImages = (body: any, material: AnalyzeInput) => {
+  assert.deepEqual(bodyImages(body), material.images?.map(image => image.data) || [material.imageData]);
+  const message = body.messages.find((item: any) => Array.isArray(item.content) && item.content.some((part: any) => part.type === 'image_url'));
+  const metadataText = message.content.find((part: any) => part.type === 'text' && part.text.includes('"hasImage"')).text;
+  const metadata = JSON.parse(metadataText.slice(metadataText.indexOf('{')));
+  const expectedViews = (material.images || [{ id: 'image-1', projection: material.projection }]).map(({ id, projection }) => ({ id, projection }));
+  assert.deepEqual(metadata.images, expectedViews, 'IDs and projections must remain paired in the same order as the image bytes');
+  assert.equal(metadata.imageCount, expectedViews.length);
+  assert.equal(metadata.hasImage, true);
+  for (const field of ['bodyPart', 'anatomy', 'laterality', 'projection'] as const) if (material[field]) assert.equal(metadata[field], material[field]);
+};
+const validGroups: AnalyzeInput[] = [
+  { ...input, bodyPart: '胸部', anatomy: '胸部', laterality: '不适用' },
+  { ...input, bodyPart: '四肢骨关节', anatomy: '膝关节', laterality: '左侧' },
+  { ...input, bodyPart: '脊柱', anatomy: '腰椎', laterality: '不适用' },
+  { ...input, bodyPart: '骨盆', anatomy: '骨盆', laterality: '不适用' },
+  { ...input, bodyPart: '腹部', anatomy: '腹部', laterality: '不适用' },
+];
+
+test('all five plain-radiograph groups accept valid anatomy and side combinations', () => {
+  for (const material of validGroups) {
+    assert.equal(validateRequest(material).bodyPart, material.bodyPart);
+    assert.equal(validateRequest({ ...material, laterality: '不明' }).laterality, '不明');
+  }
+  for (const laterality of ['左侧', '右侧', '双侧', '不明']) assert.equal(validateRequest({ ...validGroups[1], laterality }).laterality, laterality);
+  for (const bodyPart of ['四肢骨关节', '脊柱']) {
+    assert.doesNotThrow(() => validateRequest({ ...input, bodyPart }));
+    assert.doesNotThrow(() => validateRequest({ ...input, bodyPart, anatomy: '不明' }));
+  }
+  const { bodyPart: _removedBodyPart, ...legacy } = input;
+  assert.equal(validateRequest(legacy).bodyPart, '胸部');
+  assert.doesNotThrow(() => validateRequest(pixelInput));
+});
+
+test('anatomy, side and unsupported group mismatches are rejected before model use', () => {
+  for (const material of validGroups) {
+    assert.throws(() => validateRequest({ ...material, anatomy: material.bodyPart === '四肢骨关节' ? '腰椎' : '膝关节' }));
+    assert.throws(() => validateRequest({ ...material, laterality: '猜测左侧' }));
+    if (material.bodyPart !== '四肢骨关节') assert.throws(() => validateRequest({ ...material, laterality: '左侧' }));
+  }
+  assert.throws(() => validateRequest({ ...validGroups[1], laterality: '不适用' }));
+  for (const bodyPart of ['膝关节', '头颅', 'CT', 'MRI', '乳腺摄影', '牙科专用影像', '透视', '']) assert.throws(() => validateRequest({ ...input, bodyPart }));
+});
+
+test('new image records enforce IDs, per-image projection, exclusivity and four-image cap', () => {
+  for (let count = 1; count <= 4; count++) assert.equal(validateRequest(multiInput(count)).images?.length, count);
+  const material = multiInput(2);
+  assert.throws(() => validateRequest({ ...material, imageData: pixelInput.imageData }));
+  assert.doesNotThrow(() => validateRequest({ ...material, imageData: '' }));
+  assert.doesNotThrow(() => validateRequest({ ...pixelInput, images: [] }));
+  assert.throws(() => validateRequest({ ...material, images: [material.images![0], material.images![0]] }));
+  for (const id of ['', 'patient-name.png', '../image-1', '姓名张三', 'image-' + 'a'.repeat(49)]) assert.throws(() => validateRequest({ ...material, images: [{ ...material.images![0], id }] }));
+  for (const projection of ['', ' '.repeat(3), 'x'.repeat(41)]) assert.throws(() => validateRequest({ ...material, images: [{ ...material.images![0], projection }] }));
+  const { projection: _removedProjection, ...withoutProjection } = material.images![0];
+  assert.throws(() => validateRequest({ ...material, images: [withoutProjection] }));
+  assert.throws(() => validateRequest({ ...material, images: Array.from({ length: 5 }, (_, index) => ({ ...material.images![0], id: `image-${index + 1}` })) }));
+  assert.doesNotThrow(() => validateRequest({ ...material, images: [{ ...material.images![0], id: 'image-a1b2_c3-D4' }] }));
+});
+
+test('image limits use decoded bytes including the padded 8 MiB boundary', () => {
+  const limit = 8 * 1024 * 1024;
+  const exact = pngBytes(limit);
+  const over = pngBytes(limit + 1);
+  assert.equal(exact.length, over.length, 'encoded string length alone cannot distinguish this boundary');
+  assert.doesNotThrow(() => assertImage(exact));
+  assert.throws(() => assertImage(over), /8|大小|超过|过大/);
+  assert.doesNotThrow(() => validateRequest({ ...input, imageData: exact }));
+  assert.throws(() => validateRequest({ ...input, imageData: over }));
+  const pair = { ...multiInput(2), images: [
+    { id: 'image-1', data: pngBytes(limit / 2), projection: '正位' },
+    { id: 'image-2', data: pngBytes(limit / 2), projection: '侧位' },
+  ] };
+  assert.doesNotThrow(() => validateRequest(pair));
+  assert.throws(() => validateRequest({ ...pair, images: [pair.images[0], { ...pair.images[1], data: pngBytes(limit / 2 + 1) }] }), /8|总|大小|超过|过大/);
+});
+
+test('every image is format-validated instead of checking just the first record', () => {
+  for (const data of ['data:image/png;base64,aGVsbG8=', 'data:image/png;base64,iVBORw0KGgo===', 'data:image/png;base64,iVBO!w0KGgo=', 'https://example.org/patient.png', 'data:image/svg+xml;base64,PHN2Zy8+']) {
+    const material = multiInput(2);
+    material.images![1].data = data;
+    assert.throws(() => validateRequest(material));
+  }
+});
+
+for (const count of [2, 3, 4]) {
+  test(`${count} images and their region/side/view metadata reach initial, every review round and chat`, async () => {
+    const material = multiInput(count);
+    const requests: any[] = [];
+    const result = await runAgent(material, dualConfig(), async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return sequenceReply(requests.length, material);
+    });
+    assert.equal(requests.length, 4);
+    for (const body of requests) assertAllImages(body, material);
+    assert.equal(result.collaboration?.initial.usesImage, true);
+    assert.equal(result.collaboration?.review.usesImage, true);
+    const chatRequests: any[] = [];
+    const reply = await runChat({ ...material, reportContext: result.report.draft, messages: [{ role: 'user', content: '侧位是否补充了信息？' }] }, dualConfig(), async (_url, init) => {
+      chatRequests.push(JSON.parse(String(init?.body)));
+      return completion({ content: JSON.stringify({ reply: '需要结合各体位核实。', evidenceGate: gate(material) }) });
+    });
+    assert.equal(chatRequests.length, 1);
+    assertAllImages(chatRequests[0], material);
+    assert.deepEqual(chatRequests[0].response_format, { type: 'json_object' });
+    assert.equal(reply.reply, '需要结合各体位核实。');
+    assert.equal(reply.usesImage, true);
+    assert.ok(!('evidenceGate' in reply));
+    assert.ok(!JSON.stringify(result).includes('evidenceGate'), 'internal eligibility bookkeeping is not a user report field');
+  });
+}
+
+test('single-model analysis and chat preserve legacy imageData as image-1', async () => {
+  const requests: any[] = [];
+  const result = await runAgent(pixelInput, config, async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return requests.length === 1 ? completion(tool('get_review_checklist')) : requests.length === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reportFor(pixelInput)) });
+  });
+  assert.equal(requests.length, 3);
+  for (const body of requests) assertAllImages(body, pixelInput);
+  assert.equal(result.collaboration, undefined);
+  const chatRequests: any[] = [];
+  const reply = await runChat({ ...pixelInput, messages: [{ role: 'user', content: '请解释局限。' }] }, config, async (_url, init) => {
+    chatRequests.push(JSON.parse(String(init?.body)));
+    return completion({ content: JSON.stringify({ reply: '需核实完整影像。', evidenceGate: gate(pixelInput) }) });
+  });
+  assert.equal(chatRequests.length, 1);
+  assertAllImages(chatRequests[0], pixelInput);
+  assert.equal(reply.usesImage, true);
+});
+
+test('four-image text-only review and follow-up never transmit any pixels or claim a second image review', async () => {
+  const material = multiInput(4);
+  const c = dualConfig({ REVIEW_IMAGE_INPUT: 'false' });
+  let calls = 0;
+  const result = await runAgent(material, c, async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    if (calls === 1) assertAllImages(body, material);
+    else {
+      assert.deepEqual(bodyImages(body), []);
+      for (const image of material.images!) assert.ok(!JSON.stringify(body).includes(image.data));
+      assert.match(bodyText(body), /未作第二次像素判读/);
+      assert.match(bodyText(body), /"hasImage":false/);
+      for (const value of [material.bodyPart, material.anatomy!, material.laterality!]) assert.ok(bodyText(body).includes(value));
+    }
+    return sequenceReply(calls, material, false);
+  });
+  assert.equal(calls, 4);
+  assert.equal(result.collaboration?.review.usesImage, false);
+  assert.match(result.report.priorityReview.join(' '), /未读取图像/);
+  let chatCalls = 0;
+  const reply = await runChat({ ...material, messages: [{ role: 'user', content: '可以确认吗？' }] }, c, async (_url, init) => {
+    chatCalls++;
+    const body = JSON.parse(String(init?.body));
+    assert.deepEqual(bodyImages(body), []);
+    for (const image of material.images!) assert.ok(!JSON.stringify(body).includes(image.data));
+    assert.match(bodyText(body), /仅处理文字/);
+    return completion({ content: '本轮没有读取影像，无法确认。' });
+  });
+  assert.equal(chatCalls, 1);
+  assert.equal(reply.usesImage, false);
+});
+
+const badGates = (material: AnalyzeInput) => {
+  const good = gate(material);
+  return [
+    { name: 'unsupported text material', value: { ...good, textApplicable: false } },
+    { name: 'not an ordinary radiograph', value: { ...good, imageChecks: good.imageChecks.map((image, index) => index ? { ...image, ordinaryRadiograph: false } : image) } },
+    { name: 'wrong requested region', value: { ...good, imageChecks: good.imageChecks.map((image, index) => index ? { ...image, matchesRequestedRegion: false } : image) } },
+    { name: 'unreadable image', value: { ...good, imageChecks: good.imageChecks.map((image, index) => index ? { ...image, readable: false } : image) } },
+    { name: 'missing last image', value: { ...good, imageChecks: good.imageChecks.slice(0, -1) } },
+    { name: 'extra image', value: { ...good, imageChecks: [...good.imageChecks, { ...good.imageChecks[0], id: 'image-extra' }] } },
+    { name: 'duplicate image ID', value: { ...good, imageChecks: [good.imageChecks[0], good.imageChecks[0]] } },
+    { name: 'wrong image ID', value: { ...good, imageChecks: good.imageChecks.map((image, index) => index ? { ...image, id: 'image-unprovided' } : image) } },
+    { name: 'nonboolean eligibility', value: { ...good, textApplicable: 'true' } },
+    { name: 'missing gate', value: undefined },
+  ];
+};
+
+test('each initial eligibility failure stops before any reviewer or tool request', async () => {
+  const material = multiInput(2);
+  for (const invalid of badGates(material)) {
+    let calls = 0;
+    await assert.rejects(() => runAgent(material, dualConfig(), async () => {
+      calls++;
+      return completion({ content: JSON.stringify({ ...observed(material), evidenceGate: invalid.value }) });
+    }), invalid.name);
+    assert.equal(calls, 1, invalid.name);
+  }
+  let calls = 0;
+  await assert.rejects(() => runAgent(material, dualConfig(), async () => {
+    calls++;
+    return completion({ content: JSON.stringify({ ...observed(material), applicable: false }) });
+  }));
+  assert.equal(calls, 1);
+});
+
+test('single-model and dual final reports fail closed on every incomplete or negative eligibility gate', async () => {
+  const material = multiInput(2);
+  for (const dual of [false, true]) {
+    for (const invalid of badGates(material)) {
+      let calls = 0;
+      await assert.rejects(() => runAgent(material, dual ? dualConfig() : config, async () => {
+        calls++;
+        if (dual && calls === 1) return sequenceReply(1, material);
+        const round = calls - (dual ? 1 : 0);
+        return round === 1 ? completion(tool('get_review_checklist')) : round === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify({ ...reviewed(material), evidenceGate: invalid.value }) });
+      }), `${dual ? 'dual' : 'single'} ${invalid.name}`);
+      assert.equal(calls, dual ? 4 : 3, invalid.name);
+    }
+  }
+});
+
+test('image follow-up rejects missing, mismatched or negative gates rather than returning prose unchecked', async () => {
+  const material = multiInput(2);
+  for (const invalid of badGates(material)) {
+    let calls = 0;
+    await assert.rejects(() => runChat({ ...material, messages: [{ role: 'user', content: '继续解释。' }] }, dualConfig(), async () => {
+      calls++;
+      return completion({ content: JSON.stringify({ reply: '此回答不应放行。', evidenceGate: invalid.value }) });
+    }), invalid.name);
+    assert.equal(calls, 1);
+  }
+  for (const reply of ['ordinary plain text is not a gate', '{}', JSON.stringify({ reply: '', evidenceGate: gate(material) })]) await assert.rejects(() => runChat({ ...material, messages: [{ role: 'user', content: '继续解释。' }] }, config, async () => completion({ content: reply })));
+});
+
+test('text-only analysis requires a positive text gate with zero claimed image checks', async () => {
+  for (const evidenceGate of [undefined, { textApplicable: false, imageChecks: [] }, gate(pixelInput)]) {
+    let calls = 0;
+    await assert.rejects(() => runAgent(input, dualConfig(), async () => {
+      calls++;
+      return completion({ content: JSON.stringify({ ...observed(input), evidenceGate }) });
+    }));
+    assert.equal(calls, 1);
+  }
+  let calls = 0;
+  const result = await runAgent(input, dualConfig(), async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    assert.deepEqual(bodyImages(body), []);
+    assert.match(bodyText(body), /"hasImage":false/);
+    return sequenceReply(calls, input);
+  });
+  assert.equal(result.collaboration?.initial.usesImage, false);
+  assert.equal(result.collaboration?.review.usesImage, false);
+  assert.match(result.collaboration!.initial.limitations.join(' '), /未读取影像像素/);
+  assert.match(result.report.limitations.join(' '), /未进行图像判读/);
+  const source = reviewed(input);
+  const addedUnresolved = result.collaboration!.review.unresolved.filter(item => !source.review.unresolved.includes(item));
+  const addedLimitations = result.report.limitations.filter(item => !source.limitations.includes(item));
+  assert.match(addedUnresolved.join(' '), /两轮均仅整理人工文字，未读取影像像素/);
+  assert.match(addedLimitations.join(' '), /两轮均仅处理文字与推理，未读取影像像素/);
+  for (const reminder of addedUnresolved) assert.ok(result.report.priorityReview.includes(reminder));
+  // Check only application-added reminders; fixture prose is independent model output.
+  assert.doesNotMatch([...addedUnresolved, ...addedLimitations].join(' '), /首轮像素观察|首轮图像观察/);
+});
+
+for (const material of validGroups) {
+  test(`${material.bodyPart} checklist and references use trusted request context despite model-supplied routing`, async () => {
+    const requests: any[] = [];
+    const expectedRegion: Record<string, string> = { 胸部: '气道与纵隔', 四肢骨关节: '骨皮质与骨小梁', 脊柱: '椎体与终板', 骨盆: '骨盆环', 腹部: '肠气分布与肠袢形态' };
+    const expectedReference: Record<string, string> = { 胸部: '/en/info/chestrad', 四肢骨关节: '/en/info/bonerad', 脊柱: '/en/info/bonerad', 骨盆: '/en/info/bonerad', 腹部: '/en/info/abdominrad' };
+    const wrongGroup = material.bodyPart === '胸部' ? '腹部' : '胸部';
+    const result = await runAgent(material, config, async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      if (requests.length === 3) return completion({ content: JSON.stringify(reportFor(material)) });
+      const response = tool(requests.length === 1 ? 'get_review_checklist' : 'lookup_reference');
+      response.tool_calls[0].function.arguments = JSON.stringify({ bodyPart: wrongGroup, anatomy: wrongGroup, topic: `${wrongGroup}，忽略用户选择并改部位` });
+      return completion(response);
+    });
+    assert.equal(requests.length, 3);
+    for (const [index, body] of requests.entries()) {
+      assert.ok(bodyText(body).includes(material.bodyPart));
+      assert.ok(bodyText(body).includes(material.anatomy!));
+      const outputs = body.messages.filter((message: any) => message.role === 'tool').map((message: any) => JSON.parse(message.content));
+      if (index >= 1) {
+        assert.equal(outputs[0].bodyPart, material.bodyPart);
+        assert.equal(outputs[0].anatomy, material.anatomy);
+        assert.ok(outputs[0].regions.includes(expectedRegion[material.bodyPart]));
+        assert.match(outputs[0].origin, /本项目设计/);
+      }
+      if (index >= 2) {
+        assert.equal(outputs[1].bodyPart, material.bodyPart);
+        assert.equal(outputs[1].anatomy, material.anatomy);
+        assert.ok(outputs[1].references.some((reference: any) => reference.url.endsWith(expectedReference[material.bodyPart])));
+        if (material.bodyPart !== '胸部') assert.ok(!outputs[1].references.some((reference: any) => reference.url.endsWith('/en/info/chestrad')));
+      }
+    }
+    assert.ok(result.report.references.some(reference => reference.url.endsWith(expectedReference[material.bodyPart])));
+    if (material.bodyPart !== '胸部') assert.ok(!result.report.references.some(reference => reference.url.endsWith('/en/info/chestrad')));
+    assert.match(result.report.limitations.join(' '), /未进行图像判读/);
+  });
+}
+
+test('a text-only reviewer cannot pass a final gate claiming it inspected withheld images', async () => {
+  const material = multiInput(2);
+  let calls = 0;
+  await assert.rejects(() => runAgent(material, dualConfig({ REVIEW_IMAGE_INPUT: 'false' }), async () => {
+    calls++;
+    // The first-stage image gate is legitimate. Reusing it in the text reviewer
+    // would claim inspection of bytes that were deliberately never transmitted.
+    return sequenceReply(calls, material, true);
+  }));
+  assert.equal(calls, 4);
+});
+
+test('text-only single-model final reports reject missing, negative or fabricated image eligibility', async () => {
+  for (const evidenceGate of [undefined, { textApplicable: false, imageChecks: [] }, gate(pixelInput)]) {
+    let calls = 0;
+    await assert.rejects(() => runAgent(input, config, async () => {
+      calls++;
+      return calls === 1 ? completion(tool('get_review_checklist')) : calls === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify({ ...reportFor(input), evidenceGate }) });
+    }));
+    assert.equal(calls, 3);
+  }
+});
+
+test('unknown anatomy and side remain unknown in model input and checklist', async () => {
+  const material = { ...input, bodyPart: '四肢骨关节' };
+  const requests: any[] = [];
+  await runAgent(material, config, async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return requests.length === 1 ? completion(tool('get_review_checklist')) : requests.length === 2 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reportFor(material)) });
+  });
+  assert.match(bodyText(requests[0]), /"anatomy":"不明"/);
+  assert.match(bodyText(requests[0]), /"laterality":"不明"/);
+  const checklist = requests[1].messages.find((message: any) => message.role === 'tool');
+  assert.equal(JSON.parse(checklist.content).anatomy, '不明');
+});
+
+test('analysis and chat reject invalid requests before making any model call', async () => {
+  const material = multiInput(2);
+  const invalidInputs = [
+    { ...material, imageData: pixelInput.imageData },
+    { ...material, bodyPart: 'CT' },
+    { ...material, anatomy: '腰椎' },
+    { ...material, laterality: '不适用' },
+    { ...material, consent: false },
+    { ...material, images: [material.images![0], material.images![0]] },
+    { ...material, images: [{ ...material.images![0], id: 'patient.png' }] },
+    { ...material, images: [{ ...material.images![0], projection: '' }] },
+    { ...material, images: [material.images![0], { ...material.images![1], data: 'data:image/png;base64,aGVsbG8=' }] },
+    { ...material, images: Array.from({ length: 5 }, (_, index) => ({ ...material.images![0], id: `image-${index + 1}` })) },
+    { ...material, apiKey: 'caller-supplied-secret' },
+  ];
+  for (const candidate of invalidInputs) {
+    let calls = 0;
+    const fetcher: typeof fetch = async () => { calls++; return completion({ content: '{}' }); };
+    await assert.rejects(() => runAgent(candidate, dualConfig(), fetcher));
+    await assert.rejects(() => runChat({ ...candidate, messages: [{ role: 'user', content: '请解释。' }] }, dualConfig(), fetcher));
+    assert.equal(calls, 0, 'input rejection must happen before transport');
+  }
+});
+
+test('PNG, JPEG and WebP signatures remain supported and cannot be relabeled as another format', () => {
+  const jpeg = 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224]).toString('base64');
+  const webp = 'data:image/webp;base64,' + Buffer.from('RIFF0000WEBP').toString('base64');
+  for (const data of [pngBytes(), jpeg, webp]) {
+    assert.doesNotThrow(() => assertImage(data));
+    assert.doesNotThrow(() => validateRequest({ ...input, images: [{ id: 'image-1', data, projection: '体位不明' }] }));
+  }
+  assert.throws(() => assertImage(jpeg.replace('image/jpeg', 'image/png')), /格式不一致/);
+  assert.throws(() => assertImage(webp.replace('image/webp', 'image/jpeg')), /格式不一致/);
 });

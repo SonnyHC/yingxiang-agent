@@ -1,6 +1,26 @@
-# 面向影像医师的 AI Agent 辅助判读系统
+# 多部位 X 光辅助阅片 Agent
 
-胸部 X 光片教学与辅助复核原型，短品牌“阅片搭子”。竞赛界面不展示学校、学生姓名及指导教师信息。
+面向影像医师的普通 X 线摄影教学与辅助复核原型，短品牌“阅片搭子”。首批覆盖胸部、四肢骨关节、脊柱、骨盆、腹部；各部位均未完成临床性能验证。竞赛界面不展示学校、学生姓名及指导教师信息。
+
+## 检查范围与输入
+
+| 检查部位 | 具体部位 | 已有影像的体位记录示例 |
+|---|---|---|
+| 胸部 | 胸部 | PA、AP、侧位 |
+| 四肢骨关节 | 肩关节、肱骨、肘关节、前臂、腕关节、手、髋关节、股骨、膝关节、小腿、踝关节、足 | 正位、侧位、斜位、轴位 |
+| 脊柱 | 颈椎、胸椎、腰椎、骶尾椎 | 正位、侧位、斜位、颈椎张口位 |
+| 骨盆 | 骨盆 | 正位、斜位、入口位、出口位 |
+| 腹部 | 腹部 | 卧位、立位、侧卧位 |
+
+所有分组都提供“体位不明”。这些选项用于记录已提供影像，不是针对每个具体部位的投照方案。具体部位、左右侧、体位未知时保留未知，不能由画面朝向猜测左右；单张视图不能代替未提供的视图。侧别选项为左侧、右侧、双侧、不适用、不明。
+
+同一次检查最多上传 4 张 PNG/JPEG/WebP 图片。单张原文件不超过 8 MiB，浏览器处理后全部图片的解码总字节不超过 8 MiB。浏览器将最长边限制为 2000 像素并展示处理尺寸；服务端请求体上限为 12,000,000 字节。处理后的普通图片不等同于原始诊断影像。
+
+范围不包括 CT、MRI、乳腺摄影、牙科专用影像、透视或 DICOM 原文件。多图应来自同一次检查、同一所选部位；发现非普通摄影或部位不符时停止当前流程，需更正输入后重新提交。只提供文字时可以整理人工观察，必须明确未读取图像像素。
+
+API 保留原 `AnalyzeInput` 字段与旧 `imageData` 单图兼容，新增 `anatomy?: string`、`laterality?: string` 和 `images?: Array<{ id: string; data: string; projection: string }>`。新界面有图时仅发送 `images`，不同时发送 `imageData`；两种图像字段同时有值时拒绝。未提供新字段的旧请求保持胸部语义。`projection` 记录整体体位，每张图的 `projection` 记录对应视图；图像 ID 使用本地生成的 `image-1` 等标识，不发送文件名。
+
+追问沿用同一次检查的全部图片和部位元数据；实际接收图像的模型角色受 `REVIEW_IMAGE_INPUT` 配置约束。输入文字、图片、部位、侧别或体位变更后，旧结果和追问失效，并取消在途旧请求，需重新提交。
 
 ## 模型如何协作
 
@@ -10,7 +30,7 @@
 
 第二阶段会看到第一阶段输出，属于有上下文的复核，不是盲法独立判读。仅接收文字时会标明未进行第二次图像复核。模型意见相同不构成真实性或临床准确性的证明。
 
-首页直接进入影像判读：上传获授权且已脱敏的胸部 X 光片，补充已知资料后提交。服务端调用配置的模型并验证返回结构；阶段失败会明确报错。模型未配置时不能提交判读。
+首页直接进入影像判读：选择检查部位，上传获授权且已脱敏的普通 X 光片，补充已知资料后提交。服务端调用配置的模型并验证返回结构；阶段失败会明确报错。模型未配置时不能提交判读。
 
 三个虚构文本案例及固定回复仅保留为内部开发回归夹具，不在首页提供入口，也不作为模型失败时的替代结果。
 
@@ -37,7 +57,7 @@
 
 ### 当前选用：Qwen3.8-Max 初读 + DeepSeek 图像复核与推理
 
-这是团队选定的模型组合，当前部署已配置两家 API Secret。已通过非医疗测试图的图像输入检查，以及虚构胸片文字的双模型、复核工具调用和报告生成测试；尚未完成真实胸片数据的性能验证，不代表本项目已证明其临床效果优于其他组合。
+这是团队选定的模型组合。此前版本记录了两家 API Secret 配置、非医疗测试图的图像输入检查，以及虚构胸片文字的双模型、复核工具调用和报告生成测试；这些记录不等于本次多部位扩展的真实影像验收。尚未完成任何部位的临床性能验证，不代表本项目已证明其临床效果优于其他组合。
 
 | 名称 | 填写内容 |
 |---|---|
@@ -69,8 +89,13 @@
 npm run dev
 node scripts/test-agent.mjs
 node scripts/test-agent-worker.mjs
+node scripts/test-radiography.mjs
 npx tsc --noEmit
 ```
+
+`lib/radiography.ts` 提供前后端共用的部位、体位、侧别与图像限额。`lib/knowledge.ts` 的 `reviewChecklist()` 无参调用及 `REFERENCES` 导出继续服务旧胸片流程；新流程调用 `reviewChecklist(bodyPart, anatomy)`、`referencesForBodyPart(bodyPart)`，并将已校验请求上下文传入 `executeTool(name, args, { bodyPart, anatomy })`。工具参数和查询主题不能改换检查部位；显式未知部位或不匹配的具体部位不回退到胸片清单。
+
+独立部位测试覆盖五组分流、旧调用兼容、部位参数越权、未知信息、资料范围及跨请求数据隔离。它们是软件行为测试，不证明模型实际看对了影像。最终验收还需检查初读、复核、追问的多图传递、错误输入拒绝、界面结果失效、构建和发布后页面；真实影像性能需要另行设计并执行验证。
 
 本地密钥放在 Git 忽略的 `.dev.vars`；`.env.example` 仅含无密钥示例。Sites 构建和发布遵循插件流程，保留 `.openai/hosting.json` 的原 Site ID 和原有访问权限。
 
@@ -88,6 +113,8 @@ npx tsc --noEmit
 - [OHIF](https://github.com/OHIF/Viewers)：专业影像工作台设计。当前普通图片预览并非 OHIF，不能替代医学影像阅片器。
 - [DeepSeek 图像输入](https://api-docs.deepseek.com/guides/vision/)、[工具调用](https://api-docs.deepseek.com/guides/tool_calls/)、[思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)。
 - [Qwen3.8-Max 模型说明](https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max)、[阿里云百炼兼容接口与地域](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions/)、[视觉接口](https://help.aliyun.com/zh/model-studio/qwen-vl-compatible-with-openai)。
-- [ACR / RSNA 胸片介绍](https://www.radiologyinfo.org/en/info/chestrad)、[多学会 AI 声明](https://pubs.rsna.org/doi/10.1148/ryai.230513)、[WHO 多模态模型指导](https://www.who.int/news/item/18-01-2024-who-releases-ai-ethics-and-governance-guidance-for-large-multi-modal-models)。
+- [ACR / RSNA 胸片介绍](https://www.radiologyinfo.org/en/info/chestrad)、[骨骼普通摄影](https://www.radiologyinfo.org/en/info/bonerad)、[腹部普通摄影](https://www.radiologyinfo.org/en/info/abdominrad)：各检查用途及局限的背景资料。
+- [ACR / RSNA 腰痛检查选择](https://www.radiologyinfo.org/en/info/acs-low-back-pain)：仅针对腰痛，不是所有脊柱节段的诊断标准。[髋部疑似骨折检查选择](https://www.radiologyinfo.org/en/info/acs-acute-hip-pain-suspected-fracture)：针对跌倒或轻微外伤，不涵盖高速外伤或全部骨盆环损伤。
+- [多学会 AI 声明](https://pubs.rsna.org/doi/10.1148/ryai.230513)、[WHO 多模态模型指导](https://www.who.int/news/item/18-01-2024-who-releases-ai-ethics-and-governance-guidance-for-large-multi-modal-models)：AI 能力、验证和人工监督背景资料。
 
-参考资料是固定背景索引，不是实时检索，不能证明某张影像的诊断。原型未经临床性能验证，不用于真实患者的诊断、分诊或治疗决策。
+复核清单由本项目团队设计，用于组织普通 X 光影像的人工复核；不是指南原文，也不执行像素分析或自动质量测量。以上官方医学影像及 AI 背景页面于 2026-10-16 核对，按检查部位返回固定索引，不是实时检索，不代表相关机构认可了本清单或模型，不能证明某张影像的诊断。原型尚未完成临床性能验证，不用于真实患者的诊断、分诊或治疗决策。

@@ -23,8 +23,10 @@ export type ServiceStatus = { configured: boolean; model: string; provider: stri
 // action and unresolved issue into priorityReview. Older responses omit it; raw review
 // records remain available in collaboration for detail views and full exports.
 export type Analysis = { mode: Mode; model: string; generatedAt: string; outputStyle?: 'concise'; steps: Step[]; report: Report; collaboration?: Collaboration };
+export type RadiographInput = { id: string; data: string; projection: string };
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
   bodyPart: string; projection: string; question: string; consent: boolean;
+  anatomy?: string; laterality?: string; images?: RadiographInput[];
 };
 export type ChatInput = AnalyzeInput & { reportContext?: string; messages: { role: 'user' | 'assistant'; content: string }[] };
