@@ -27,14 +27,64 @@ const imageCheckSchema = z.object({
   needsConfirmation: z.boolean(), reason: z.string().trim().min(1).max(500),
 }).strict().superRefine((image, ctx) => {
   const profile = getRadiographyProfile(image.bodyPart);
-  if (!profile || (!profile.allowCustomAnatomy && image.anatomy !== '不明' && !profile.anatomies.includes(image.anatomy))
-    || (image.bodyPart === '部位不明' && image.anatomy !== '不明')
-    || (profile.laterality ? image.laterality === '不适用' : !['不适用', '不明'].includes(image.laterality))) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid candidate selection' });
+  if (!profile) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bodyPart'], message: 'Invalid candidate group' });
+  } else {
+    if ((!profile.allowCustomAnatomy && image.anatomy !== '不明' && !profile.anatomies.includes(image.anatomy))
+      || (image.bodyPart === '部位不明' && image.anatomy !== '不明')) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['anatomy'], message: 'Invalid candidate anatomy' });
+    }
+    if (profile.laterality ? image.laterality === '不适用' : !['不适用', '不明'].includes(image.laterality)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['laterality'], message: 'Invalid candidate laterality' });
+    }
   }
 });
 export const studyImageChecksSchema = z.object({ images: z.array(imageCheckSchema).min(1).max(MAX_RADIOGRAPH_IMAGES) }).strict();
 type ImageCheck = z.infer<typeof imageCheckSchema>;
+type StudyCandidate = Pick<ImageCheck, 'bodyPart' | 'anatomy' | 'laterality' | 'regionMatch'>;
+export type StudyFormatProblem = { kind: 'JSON_PARSE' | 'SCHEMA' | 'IMAGE_IDS'; issues: { path: string; code: string }[] };
+const schemaFields = new Set(['images', 'id', 'bodyPart', 'anatomy', 'projection', 'laterality', 'ordinaryRadiograph', 'readable', 'regionMatch', 'identification', 'needsConfirmation', 'reason']);
+const candidateSchema = z.object({ bodyPart: z.enum(BODY_PARTS), anatomy: shortText, laterality: z.enum(LATERALITY_OPTIONS), regionMatch: z.enum(['match', 'mismatch', 'uncertain']) });
+
+/** Diagnostics contain schema-owned paths/codes only, never values or unknown keys. */
+export function studyReviewFormatProblem(value: unknown, images: RadiographInput[]): StudyFormatProblem | undefined {
+  const parsed = studyImageChecksSchema.safeParse(value);
+  if (!parsed.success) return { kind: 'SCHEMA', issues: parsed.error.issues.slice(0, 8).map(issue => ({
+    path: '$' + issue.path.map(part => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 ? `[${part}]` : typeof part === 'string' && schemaFields.has(part) ? `.${part}` : '').join(''),
+    code: issue.code,
+  })) };
+  const ids = new Set(parsed.data.images.map(image => image.id));
+  if (parsed.data.images.length !== images.length || ids.size !== images.length || images.some(image => !ids.has(image.id))) {
+    return { kind: 'IMAGE_IDS', issues: [{ path: '$.images', code: 'incomplete_id_set' }] };
+  }
+}
+
+/** Even a malformed response must not get another chance to reverse a refusal. */
+export function hasStudyReviewStopSignal(value: unknown, selection: StudySelection) {
+  if (!value || typeof value !== 'object' || !Array.isArray((value as { images?: unknown }).images)) return false;
+  const rows: unknown[] = (value as { images: unknown[] }).images;
+  const candidates: StudyCandidate[] = [];
+  for (const value of rows) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const row = value as Record<string, unknown>;
+    if (row.ordinaryRadiograph === false || row.ordinaryRadiograph === null || row.readable === false || row.readable === null
+      || row.regionMatch === 'mismatch' || row.identification === 'uncertain' || row.needsConfirmation === true
+      || row.bodyPart === '部位不明' || (typeof row.anatomy === 'string' && !isConcreteAnatomy(row.anatomy))
+      || (row.regionMatch === 'uncertain' && selection.bodyPart !== '部位不明')
+      || (typeof row.laterality === 'string' && (sideConflict(selection.laterality, row.laterality) || (['左侧', '右侧'].includes(selection.laterality) && row.laterality === '双侧')))) return true;
+    const candidate = candidateSchema.safeParse(row);
+    if (candidate.success) {
+      if (explicitConflict(candidate.data, selection)) return true;
+      candidates.push(candidate.data);
+    }
+  }
+  return inconsistentImages(candidates, selection);
+}
+
+export function studyReviewCorrection(problem: StudyFormatProblem) {
+  return `上一次材料核对仅有格式问题（${problem.kind}；${problem.issues.map(issue => `${issue.path}:${issue.code}`).join('；')}）。这是唯一一次格式纠正请求，请重新核对本次提供的全部原图并按原系统结构返回，不复用上一份结果，不生成报告或调用工具。只能修正结构，不能为通过校验把否定或不确定改成肯定。
+根对象只含 images 数组；每张原图恰好一项，id 必须对应本次图像，不得漏项、重复或增加。每项字段完整：bodyPart 使用原系统的分组枚举；anatomy 使用相应组的具体部位枚举或不明（其他部位可填简短具体名称）；projection 为明确体位或体位不明；laterality 仅为${LATERALITY_OPTIONS.join('/')}并符合组别规则；ordinaryRadiograph/readable 为布尔值或 null；regionMatch 仅为 match/mismatch/uncertain；identification 仅为 confident/uncertain；needsConfirmation 为布尔值；reason 为 1–500 字字符串。所有判断仍依据像素，不照抄示例布尔值。`;
+}
 
 const publicImage = (image: ImageCheck): StudyImageReview => ({
   id: image.id, bodyPart: image.bodyPart, anatomy: image.anatomy, projection: image.projection,
@@ -71,7 +121,7 @@ function anatomyWithinSelection(selection: StudySelection, candidate: string) {
     // views. This does not certify coverage of segments that were not supplied.
     || (selection.bodyPart === '脊柱' && selection.anatomy === '全脊柱' && ['颈椎', '胸椎', '腰椎', '骶尾椎'].includes(candidate));
 }
-function explicitConflict(image: ImageCheck, selection: StudySelection) {
+function explicitConflict(image: StudyCandidate, selection: StudySelection) {
   if (image.regionMatch === 'mismatch') return true;
   if (sideConflict(selection.laterality, image.laterality)
     || (['左侧', '右侧'].includes(selection.laterality) && image.laterality === '双侧')) return true;
@@ -86,7 +136,7 @@ function explicitConflict(image: ImageCheck, selection: StudySelection) {
   if (!profile.allowCustomAnatomy && !candidateProfile.allowCustomAnatomy && selection.anatomy !== '不明' && image.anatomy !== '不明' && !anatomyWithinSelection(selection, image.anatomy)) return true;
   return false;
 }
-function inconsistentImages(images: ImageCheck[], selection: StudySelection) {
+function inconsistentImages(images: StudyCandidate[], selection: StudySelection) {
   for (let i = 0; i < images.length; i++) for (let j = i + 1; j < images.length; j++) {
     const a = images[i], b = images[j];
     if (selection.laterality !== '双侧' && sideConflict(a.laterality, b.laterality)) return true;

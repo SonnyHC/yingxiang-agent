@@ -227,19 +227,27 @@ const negativeCases = () => {
     ['wrong scalar type', { images: imageChecks().images.map(image => ({ ...image, readable: 'true' })) }, 'IMAGE_NOT_SUPPORTED'],
   ] as const;
 };
+const retryableFormatCases = new Set(['missing image', 'extra image', 'duplicate ID', 'unprovided ID', 'missing fields', 'null JSON', 'empty list', 'unknown key', 'wrong scalar type']);
 for (const [name, payload, code] of negativeCases()) {
-  test(`${name} returns 422 for analysis and chat, including confirmed retries`, async () => {
+  test(`${name} stays rejected for analysis and chat, including confirmed retries`, async () => {
     for (const studyConfirmed of [false, true]) for (const [post, extra] of [[analyzePost, {}], [chatPost, { messages: [{ role: 'user', content: '继续。' }] }]] as const) {
       const material = { ...base, studyConfirmed };
       const mock = transport(material, payload);
       const result = await route(post, material, mock.fetcher, extra);
-      assert.equal(result.status, 422); assert.equal(result.body.code, code);
-      assert.equal(result.body.studyReview.status, 'rejected');
-      assert.equal(result.body.studyReview.images.length, 2);
-      assert.deepEqual(result.body.studyReview.images.map((image) => image.id), ['image-1', 'image-2']);
-      assert.ok(result.body.studyReview.images.every((image) => image.needsConfirmation === false && image.reason));
+      if (retryableFormatCases.has(name)) {
+        assert.equal(result.status, 400); assert.equal(result.body.code, undefined);
+        assert.match(result.body.error, /未完整返回图像核对格式/);
+        assert.equal(result.body.studyReview, undefined); assert.equal(mock.requests.length, 2);
+      } else {
+        assert.equal(result.status, 422); assert.equal(result.body.code, code);
+        assert.equal(result.body.studyReview.status, 'rejected');
+        assert.equal(result.body.studyReview.images.length, 2);
+        assert.deepEqual(result.body.studyReview.images.map((image) => image.id), ['image-1', 'image-2']);
+        assert.ok(result.body.studyReview.images.every((image) => image.needsConfirmation === false && image.reason));
+        assert.equal(mock.requests.length, 1);
+      }
       assert.ok(!('report' in result.body)); assert.ok(!('reply' in result.body));
-      assert.equal(mock.requests.length, 1); assert.ok(isPreflight(mock.requests[0]));
+      assert.ok(mock.requests.every(isPreflight));
     }
   });
 }
@@ -247,8 +255,8 @@ for (const [name, payload, code] of negativeCases()) {
 test('invalid JSON preflight and a missing image-check result cannot become a confirmation', async () => {
   for (const content of ['not JSON', '{}', '```json\n{ broken']) {
     const mock = transport(base, undefined, body => isPreflight(body) ? plainCompletion(content) : undefined);
-    await assert.rejects(() => runAgent(base, dual, mock.fetcher), expectStudy('IMAGE_NOT_SUPPORTED', 422));
-    assert.equal(mock.requests.length, 1);
+    await assert.rejects(() => runAgent(base, dual, mock.fetcher), /未完整返回图像核对格式/);
+    assert.equal(mock.requests.length, 2);
   }
 });
 

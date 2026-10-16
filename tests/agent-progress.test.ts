@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { AnalysisProgress, AnalysisStreamEvent, AnalyzeInput } from '../lib/contracts';
 import { runAgent, runChat } from '../lib/agent';
 import { resolveConfig } from '../lib/providers';
-import { resolveStudyReview, StudyReviewError } from '../lib/study-review';
+import { resolveStudyReview, studyReviewFormatProblem, StudyReviewError } from '../lib/study-review';
 import { inputImages, studyContext } from '../lib/validation';
 import { demoAnalysis } from '../lib/demo';
 import { POST as analyzePost } from '../app/api/analyze/route';
@@ -132,6 +132,105 @@ test('progress follows actual calls and tools, uses real role models and contain
   }
   assert.ok(events.every((event, i) => !i || event.elapsedMs >= events[i - 1].elapsedMs));
   assert.doesNotMatch(JSON.stringify(events), /PRIVATE_|private-test-|base64|iVBOR/);
+});
+
+test('candidate diagnostics identify anatomy and laterality rules without model values', () => {
+  for (const field of ['anatomy', 'laterality'] as const) {
+    const candidate = checks();
+    candidate.images[0][field] = field === 'anatomy' ? 'PRIVATE_INVALID_ANATOMY' : '不适用';
+    assert.deepEqual(studyReviewFormatProblem(candidate, inputImages(input)), {
+      kind: 'SCHEMA', issues: [{ path: `$.images[0].${field}`, code: 'custom' }],
+    });
+  }
+});
+
+test('one format correction resends original constraints and every image, with safe diagnostics and real call events', async () => {
+  const savedWarn = console.warn;
+  try {
+    for (const explicit of [false, true]) for (const kind of ['JSON_PARSE', 'SCHEMA', 'IMAGE_IDS']) {
+      const diagnostics: unknown[][] = []; console.warn = (...args: unknown[]) => { diagnostics.push(args); };
+      const candidate = checks(); if (explicit) candidate.images.forEach(image => { image.regionMatch = 'match'; });
+      const material = explicit ? { ...input, bodyPart: '四肢骨关节', anatomy: '膝关节' } : input;
+      const malformed = structuredClone(candidate);
+      if (kind === 'SCHEMA') malformed.images[0].laterality = 'PRIVATE_MODEL_VALUE';
+      if (kind === 'IMAGE_IDS') malformed.images[0].id = 'image-private-model-id';
+      let attempts = 0;
+      const mock = transport(candidate, wire => preflight(wire) && ++attempts === 1 ? completion(kind === 'JSON_PARSE' ? 'PRIVATE_RAW_INVALID_JSON' : malformed) : undefined);
+      const events: AnalysisProgress[] = [];
+      const result = await runAgent(material, dual, mock.fetcher, { onProgress: event => events.push(event) });
+      assert.equal(attempts, 2); assert.equal(mock.sent.length, 6);
+      assert.equal(result.study?.bodyPart, '四肢骨关节');
+      assert.deepEqual(mock.sent[1].messages.slice(0, 2), mock.sent[0].messages);
+      assert.equal(mock.sent[1].messages.length, 3);
+      assert.match(String(mock.sent[1].messages[2].content), /唯一一次格式纠正/);
+      assert.doesNotMatch(JSON.stringify(mock.sent[1]), /PRIVATE_MODEL_VALUE|PRIVATE_RAW_INVALID_JSON|image-private-model-id/);
+      const preflightEvents = events.filter(event => event.stage === 'study-review');
+      assert.deepEqual(preflightEvents.map(event => event.status), ['running', 'done', 'running', 'done']);
+      assert.match(preflightEvents[2].detail, /唯一一次格式纠正/);
+      assert.equal(diagnostics.length, 1); assert.match(JSON.stringify(diagnostics), new RegExp(kind));
+      if (kind === 'SCHEMA') assert.match(JSON.stringify(diagnostics), /\$\.images\[0\]\.laterality/);
+      assert.doesNotMatch(JSON.stringify(diagnostics), /PRIVATE_|private-test-|image-|base64|iVBOR/);
+    }
+  } finally { console.warn = savedWarn; }
+});
+
+test('two invalid preflights stop with one retryable terminal error and separate JSON/schema diagnostics', async () => {
+  const savedWarn = console.warn; const diagnostics: unknown[][] = []; console.warn = (...args: unknown[]) => { diagnostics.push(args); };
+  try {
+    let attempts = 0;
+    const mock = transport(undefined, wire => preflight(wire) ? completion(++attempts === 1 ? 'PRIVATE_BROKEN_JSON' : { PRIVATE_UNKNOWN_KEY: 'PRIVATE_VALUE' }) : undefined);
+    const events = await streamed(input, mock.fetcher);
+    assert.equal(attempts, 2); assert.equal(mock.sent.length, 2);
+    const terminal = events.at(-1)!; assert.equal(terminal.type, 'error');
+    if (terminal.type === 'error') {
+      assert.match(terminal.error, /未完整返回图像核对格式.*请重试/);
+      assert.equal(terminal.code, undefined); assert.equal(terminal.studyReview, undefined);
+    }
+    assert.equal(events.filter(event => event.type !== 'progress').length, 1);
+    assert.equal(diagnostics.length, 1);
+    assert.match(JSON.stringify(diagnostics), /JSON_PARSE/); assert.match(JSON.stringify(diagnostics), /SCHEMA/);
+    assert.doesNotMatch(JSON.stringify(diagnostics), /PRIVATE_|image-|base64/);
+  } finally { console.warn = savedWarn; }
+});
+
+test('actual unsupported, unreadable, conflict and uncertain decisions are never format-retried', async () => {
+  for (const variant of ['unsupported', 'unreadable', 'conflict', 'uncertain']) {
+    const candidate = checks();
+    if (variant === 'unsupported') candidate.images[0].ordinaryRadiograph = false;
+    if (variant === 'unreadable') candidate.images[0].readable = false;
+    if (variant === 'conflict') candidate.images[0].regionMatch = 'mismatch';
+    if (variant === 'uncertain') { candidate.images[0].identification = 'uncertain'; candidate.images[0].needsConfirmation = true; }
+    const mock = transport(candidate);
+    await assert.rejects(runAgent({ ...input, studyConfirmed: true }, dual, mock.fetcher), expectCode(variant === 'unsupported' ? 'IMAGE_NOT_SUPPORTED' : variant === 'unreadable' ? 'IMAGE_UNREADABLE' : variant === 'conflict' ? 'STUDY_MISMATCH' : 'STUDY_CONFIRMATION_REQUIRED'));
+    assert.equal(mock.sent.length, 1, variant);
+  }
+});
+
+test('a malformed result containing a refusal or uncertainty cannot use format correction to reverse it', async () => {
+  const savedWarn = console.warn; console.warn = () => {};
+  try {
+    for (const variant of ['unsupported', 'unreadable', 'conflict', 'uncertain']) {
+      const candidate = checks(); Reflect.deleteProperty(candidate.images[0], 'reason');
+      if (variant === 'unsupported') candidate.images[0].ordinaryRadiograph = false;
+      if (variant === 'unreadable') candidate.images[0].readable = false;
+      if (variant === 'conflict') candidate.images[0].regionMatch = 'mismatch';
+      if (variant === 'uncertain') candidate.images[0].identification = 'uncertain';
+      const mock = transport(candidate);
+      await assert.rejects(runAgent(input, dual, mock.fetcher), /未完整返回图像核对格式/);
+      assert.equal(mock.sent.length, 1, variant);
+    }
+  } finally { console.warn = savedWarn; }
+});
+
+test('cancellation after an invalid preflight prevents the correction fetch', async () => {
+  const savedWarn = console.warn; console.warn = () => {};
+  try {
+    const controller = new AbortController(); const mock = transport(null);
+    await assert.rejects(runAgent(input, dual, mock.fetcher, { signal: controller.signal, onProgress: event => {
+      if (event.stage === 'study-review' && event.status === 'done') controller.abort();
+    } }), (error: unknown) => error instanceof Error && error.name === 'AbortError');
+    assert.equal(mock.sent.length, 1);
+  } finally { console.warn = savedWarn; }
 });
 
 test('rejected preflight shows Qwen response before one terminal error; review not reached', async () => {

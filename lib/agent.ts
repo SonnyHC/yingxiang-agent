@@ -2,7 +2,7 @@ import type { Analysis, AnalysisProgress, AnalyzeInput, ChatInput, Collaboration
 import { TOOL_DEFINITIONS, executeTool, referencesForBodyPart } from './knowledge';
 import { analyzeSchema, chatSchema, imageReplySchema, inputImages, observationSchema, reportSchema, reviewedReportSchema, studyContext, validateEvidenceGate, validateLiveInput } from './validation';
 import { BODY_PARTS, getRadiographyProfile } from './radiography';
-import { resolveStudyReview, userStudy, incompleteStudyReview, STUDY_REVIEW_FORMAT } from './study-review';
+import { resolveStudyReview, userStudy, hasStudyReviewStopSignal, studyReviewFormatProblem, studyReviewCorrection, STUDY_REVIEW_FORMAT, type StudyFormatProblem } from './study-review';
 import { officialBaseUrl, resolveConfig, type PipelineConfig, type ProviderConfig } from './providers';
 import { abortable, abortError, operation } from './analysis-operation';
 
@@ -11,7 +11,7 @@ type ToolCall = { id: string; type: string; function: { name: string; arguments:
 export type ModelConfig = PipelineConfig | { apiKey: string; model: string };
 type Fetcher = typeof fetch;
 export type AgentRunOptions = { signal?: AbortSignal; onProgress?: (progress: AnalysisProgress) => void; timeoutMs?: number };
-type Progress = (stage: AnalysisProgress['stage'], status: AnalysisProgress['status'], model?: string) => void;
+type Progress = (stage: AnalysisProgress['stage'], status: AnalysisProgress['status'], model?: string, detail?: string) => void;
 const stageText: Record<AnalysisProgress['stage'], [string, string, string]> = {
   input: ['核对输入', '正在核对输入格式与材料确认。', '已完成输入格式与材料确认。'],
   'study-review': ['核对图像材料', '影像模型已开始核对逐图类别、可读性与部位。', '影像模型已返回材料核对；是否可继续仍由检查结果决定。'],
@@ -22,9 +22,9 @@ const stageText: Record<AnalysisProgress['stage'], [string, string, string]> = {
 };
 function progressReporter(options: AgentRunOptions): Progress {
   const started = performance.now();
-  return (stage, status, model) => {
+  return (stage, status, model, detail) => {
     const [label, running, done] = stageText[stage];
-    options.onProgress?.({ stage, status, label, detail: status === 'running' ? running : done, ...(model ? { model } : {}), elapsedMs: Math.max(0, Math.floor(performance.now() - started)) });
+    options.onProgress?.({ stage, status, label, detail: detail || (status === 'running' ? running : done), ...(model ? { model } : {}), elapsedMs: Math.max(0, Math.floor(performance.now() - started)) });
   };
 }
 function resolvedInput<T extends AnalyzeInput>(input: T, study: ResolvedStudy): T {
@@ -199,14 +199,33 @@ async function preflightStudy(input: AnalyzeInput, vision: ProviderConfig, fetch
   });
   // No studyConfirmed flag, old report, prior assistant message or preflight
   // result goes into this independent check. Every retry reads all current images.
-  const message = await callModel(vision, [
+  const messages: Message[] = [
     { role: 'system', content: STUDY_REVIEW_FORMAT + '\n候选分组与合法具体部位：' + JSON.stringify(candidates) + '\n其他部位允许简短具体名称；部位不明的 anatomy 必须为不明。laterality 为 false 的组仅用不适用/不明。' },
     inputMessage(input, true),
-  ], { response_format: { type: 'json_object' } }, fetcher, signal, () => progress?.('study-review', 'running', vision.model));
-  progress?.('study-review', 'done', vision.model);
-  let parsed: unknown;
-  try { parsed = parseJson(message); } catch { throw incompleteStudyReview(images); }
-  return resolveStudyReview(parsed, images, studyContext(input), input.studyConfirmed === true, { autoDetectStudy: input.autoDetectStudy, projection: input.projection });
+  ];
+  const diagnostics: { attempt: number; problem: StudyFormatProblem }[] = [];
+  let correction: string | undefined;
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const message = await callModel(vision, correction ? [...messages, { role: 'user', content: correction }] : messages,
+        { response_format: { type: 'json_object' } }, fetcher, signal,
+        () => progress?.('study-review', 'running', vision.model, attempt ? '上次核对格式不完整，正在进行唯一一次格式纠正核对。' : undefined));
+      progress?.('study-review', 'done', vision.model, attempt ? '影像模型已返回格式纠正核对；仍须通过全部材料门禁。' : undefined);
+      let parsed: unknown;
+      let problem: StudyFormatProblem | undefined;
+      try { parsed = parseJson(message); } catch { problem = { kind: 'JSON_PARSE', issues: [{ path: '$', code: 'invalid_json' }] }; }
+      problem ||= studyReviewFormatProblem(parsed, images);
+      if (!problem) return resolveStudyReview(parsed, images, studyContext(input), input.studyConfirmed === true, { autoDetectStudy: input.autoDetectStudy, projection: input.projection });
+      diagnostics.push({ attempt: attempt + 1, problem });
+      if (attempt || hasStudyReviewStopSignal(parsed, studyContext(input))) break;
+      correction = studyReviewCorrection(problem);
+    }
+    throw new Error('模型未完整返回图像核对格式，本次未生成报告。请重试。');
+  } finally {
+    // One fixed diagnostic event per affected request, with no model content,
+    // unknown field names, image IDs, pixels, clinical text or credentials.
+    if (diagnostics.length) console.warn('STUDY_REVIEW_FORMAT_DIAGNOSTIC', JSON.stringify({ attempts: diagnostics }));
+  }
 }
 
 export async function runAgent(input: AnalyzeInput, rawConfig: ModelConfig, fetcher: Fetcher = fetch, options: AgentRunOptions = {}): Promise<Analysis> {
