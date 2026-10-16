@@ -23,7 +23,7 @@ const PROTECTED_CONTENT = [
   "details", "summary", "[tabindex]", "[contenteditable]", "[autofocus]",
   "img", "picture", "canvas", "video", "iframe", '[role="dialog"]',
   "[aria-live]", '[role="status"]', '[role="alert"]',
-  ".tab-indicator", ".processing-track",
+  ".tab-indicator", ".processing-track", ".ambient-field", ".ambient-orb", ".upload-arrival-glow",
 ].join(",");
 
 // A tabpanel is a focus target. Traverse its static contents instead of moving
@@ -50,16 +50,16 @@ function staticChildren(container: HTMLElement) {
   return [...targets];
 }
 
-function reveal(timeline: gsap.core.Timeline, targets: HTMLElement[], position: number, duration = 0.3, distance = 12) {
+function reveal(timeline: gsap.core.Timeline, targets: HTMLElement[], position: number, duration = 0.36, distance = 16, opacity = 0.38) {
   if (!targets.length) return;
-  timeline.fromTo(targets, { opacity: 0.45, y: distance }, {
+  timeline.fromTo(targets, { opacity, ...(distance ? { y: distance } : {}) }, {
     opacity: 1,
-    y: 0,
+    ...(distance ? { y: 0 } : {}),
     duration,
-    stagger: { amount: Math.min(0.09, targets.length * 0.018) },
+    stagger: { amount: Math.min(0.14, targets.length * 0.025) },
     ease: "power3.out",
     overwrite: "auto",
-    clearProps: "opacity,transform",
+    clearProps: distance ? "opacity,transform" : "opacity",
   }, position);
 }
 
@@ -69,6 +69,39 @@ export function useWorkbenchMotion(
 ) {
   const previousState = useRef({ resultKey, tab, helpOpen, zoomed, uploadedKey });
   const indicatorPose = useRef<{ element: HTMLElement; pose: IndicatorPose } | null>(null);
+
+  // Only the aria-hidden ambient layers drift. Keep their loops separate from
+  // request-driven timelines so uploading or switching tabs never restarts them.
+  useGSAP(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const media = gsap.matchMedia();
+    media.add(MOTION_QUERY, () => {
+      const ambient = root.querySelector<HTMLElement>('.ambient-field[aria-hidden="true"]');
+      if (!ambient) return;
+      const ownerDocument = root.ownerDocument;
+      const movements = [
+        { selector: ".ambient-orb-a", xPercent: 12, yPercent: 8, scale: 1.06, duration: 14 },
+        { selector: ".ambient-orb-b", xPercent: -10, yPercent: 12, scale: 1.08, duration: 18 },
+        { selector: ".ambient-orb-c", xPercent: 8, yPercent: -10, scale: 1.05, duration: 22 },
+      ];
+      const drifts: gsap.core.Tween[] = [];
+      for (const { selector, ...movement } of movements) {
+        const orb = ambient.querySelector<HTMLElement>(selector);
+        if (!orb) continue;
+        drifts.push(gsap.to(orb, {
+          ...movement, repeat: -1, yoyo: true, ease: "sine.inOut",
+          paused: ownerDocument.hidden,
+        }));
+      }
+      const syncVisibility = () => {
+        for (const drift of drifts) drift.paused(ownerDocument.hidden);
+      };
+      ownerDocument.addEventListener("visibilitychange", syncVisibility);
+      return () => ownerDocument.removeEventListener("visibilitychange", syncVisibility);
+    }, root);
+    return () => media.revert();
+  }, { scope: rootRef });
 
   // Entry motion only visits presentation nodes. Form controls, their wrappers,
   // live regions and the focusable result heading retain their exact positions.
@@ -88,6 +121,16 @@ export function useWorkbenchMotion(
           for (const text of region.querySelectorAll<HTMLElement>(":scope > summary > span")) {
             collectStaticContent(text, targets);
           }
+        } else if (stage === "input") {
+          // The independent scroller is focusable. Select presentation nodes
+          // explicitly without moving the pane, its controls or medical image.
+          for (const content of region.querySelectorAll<HTMLElement>(".section-heading > h2, .section-heading > .section-context, .image-empty")) {
+            collectStaticContent(content, targets);
+          }
+        } else if (stage === "result") {
+          for (const content of region.querySelectorAll<HTMLElement>(".section-heading > .section-context, .result-ready, .empty-result-symbol, .empty-result-content > h3")) {
+            collectStaticContent(content, targets);
+          }
         } else {
           collectStaticContent(region, targets);
           if (stage === "header") {
@@ -96,7 +139,7 @@ export function useWorkbenchMotion(
             }
           }
         }
-        reveal(timeline, [...targets], index * 0.035, 0.44, 16);
+        reveal(timeline, [...targets], index * 0.06, 0.58, 24);
       });
     }, root);
     return () => media.revert();
@@ -117,7 +160,13 @@ export function useWorkbenchMotion(
       const timeline = gsap.timeline();
       if (resultChanged && resultKey && !loading && !helpOpen && !zoomed) {
         for (const panel of root.querySelectorAll<HTMLElement>("[data-result-motion]")) {
-          reveal(timeline, staticChildren(panel), 0, 0.3, 12);
+          // Reading text stays fixed while only labels and headings introduce
+          // the new view. Never translate a report, draft or chat message.
+          const headings = new Set<HTMLElement>();
+          for (const heading of panel.querySelectorAll<HTMLElement>(".summary-box > span, .draft-notice strong, .chat-intro strong, .report-section > h4, .review-priorities > h4")) {
+            collectStaticContent(heading, headings);
+          }
+          reveal(timeline, [...headings], 0, 0.34, 12, 0.5);
         }
       }
 
@@ -127,8 +176,16 @@ export function useWorkbenchMotion(
         if (image) timeline.fromTo(image, { opacity: 0.2 }, {
           opacity: 1, duration: 0.46, ease: "power2.out", clearProps: "opacity",
         }, 0);
+        const glow = root.querySelector<HTMLElement>('.image-card .upload-arrival-glow[aria-hidden="true"]');
+        if (glow) {
+          timeline.fromTo(glow, { opacity: 0 }, {
+            opacity: 1, duration: 0.18, ease: "power2.out",
+          }, 0).to(glow, {
+            opacity: 0, duration: 0.7, ease: "power2.inOut", clearProps: "opacity",
+          }, 0.18);
+        }
         const toolbarText = [...root.querySelectorAll<HTMLElement>(".viewer-tools > p, .viewer-tools label > span")];
-        reveal(timeline, toolbarText, 0.08, 0.3, 8);
+        reveal(timeline, toolbarText, 0.08, 0.34, 10);
       }
 
       if (helpOpened && !zoomed) {
@@ -159,6 +216,40 @@ export function useWorkbenchMotion(
     dependencies: [resultKey, tab, helpOpen, zoomed, uploadedKey, loading],
     revertOnUpdate: true,
   });
+
+  // Native details owns open/close and focus. Delegated capture also covers
+  // details mounted by later results, without replacing any interaction logic.
+  useGSAP(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const media = gsap.matchMedia();
+    media.add(MOTION_QUERY, (_mediaContext, mediaContextSafe) => {
+      let active = true;
+      const reveals = new Map<HTMLDetailsElement, gsap.core.Timeline>();
+      // Use this matchMedia context, never the outer React context: crossing
+      // those contexts here would recreate the former recursive cleanup cycle.
+      const onToggle = mediaContextSafe!((event: Event) => {
+        const details = event.target;
+        if (!active || !(details instanceof HTMLDetailsElement) || !root.contains(details)) return;
+        reveals.get(details)?.revert();
+        reveals.delete(details);
+        if (!details.open || root.ownerDocument.hidden) return;
+        const targets = staticChildren(details);
+        if (!targets.length) return;
+        const timeline = gsap.timeline();
+        reveals.set(details, timeline);
+        reveal(timeline, targets, 0, 0.24, 0, 0.65);
+      });
+      const handleToggle = (event: Event) => { onToggle(event); };
+      root.addEventListener("toggle", handleToggle, true);
+      return () => {
+        active = false;
+        root.removeEventListener("toggle", handleToggle, true);
+        reveals.clear();
+      };
+    }, root);
+    return () => media.revert();
+  }, { scope: rootRef, dependencies: [resultKey, tab], revertOnUpdate: true });
 
   useGSAP(() => {
     const root = rootRef.current;

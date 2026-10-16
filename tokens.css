@@ -1,4 +1,4 @@
-/* Shared visual tokens · v10 Swiss typography and localized glass surfaces. */
+/* Shared visual tokens · Swiss typography and v12 translucent workbench. */
 :root {
   --color-canvas: oklch(97% 0.003 180);
   --color-paper: oklch(100% 0 0);
@@ -37,6 +37,18 @@
   --color-glass-dark-edge: oklch(100% 0 0 / 18%);
   --color-light-band: oklch(92% 0.014 170);
   --color-light-clear: oklch(100% 0 0 / 0%);
+  --color-workbench-canvas: oklch(93.5% 0.018 170);
+  --color-glass-pane: oklch(100% 0.003 170 / 47%);
+  --color-glass-chrome: oklch(100% 0.003 170 / 64%);
+  --color-glass-reading: oklch(100% 0.002 170 / 94%);
+  --color-glass-line: oklch(61% 0.028 170 / 24%);
+  --color-glass-depth: oklch(33% 0.055 180 / 12%);
+  --color-ambient-jade: oklch(78% 0.09 166 / 72%);
+  --color-ambient-blue: oklch(80% 0.065 228 / 70%);
+  --color-ambient-sand: oklch(89% 0.065 85 / 70%);
+  --color-upload-glow: oklch(84% 0.12 167 / 78%);
+  --radius-workbench: 20px;
+  --blur-workbench: 24px;
   --font-display: "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-body: "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif;
   --space-2xs: 4px;

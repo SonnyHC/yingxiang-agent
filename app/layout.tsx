@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./workbench-v9.css";
 import "./workbench-v10.css";
+import "./workbench-v12.css";
 
 export const metadata: Metadata = {
   title: "阅片搭子 | 胸部影像工作台",

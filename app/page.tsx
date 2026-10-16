@@ -43,6 +43,8 @@ const CHAT_SUGGESTIONS = ["请解释主要影像观察与鉴别思路之间的�
 
 function bytes(value: number) { return value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB` : `${Math.round(value / 1024)} KB`; }
 function displayTime(value: string) { const d = new Date(value); return Number.isNaN(d.getTime()) ? value : d.toLocaleString("zh-CN", { hour12: false }); }
+function scrollBehavior(): ScrollBehavior { return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"; }
+function isDesktopWorkbench() { return window.matchMedia("(min-width: 1024px) and (min-height: 600px)").matches; }
 function collectReviewPriorities(analysis: Analysis) {
   const items: { topics: string[]; text: string }[] = [];
   const byText = new Map<string, (typeof items)[number]>();
@@ -119,6 +121,8 @@ export default function Home() {
   const requestVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
   const chatBottom = useRef<HTMLDivElement>(null);
+  const chatScroll = useRef<HTMLDivElement>(null);
+  const inputScroll = useRef<HTMLDivElement>(null);
   const helpModal = useRef<HTMLElement>(null);
   const imageModal = useRef<HTMLDivElement>(null);
   const clinicalInput = useRef<HTMLTextAreaElement>(null);
@@ -153,10 +157,33 @@ export default function Home() {
     }).catch(() => { if (!cancelled) setStatusError("模型配置状态读取失败，可重试。"); }).finally(() => { if (!cancelled) setStatusLoading(false); });
     return () => { cancelled = true; activeController.current?.abort(); };
   }, []);
-  useEffect(() => { if (tab === "chat") chatBottom.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, tab]);
+  useEffect(() => {
+    if (tab !== "chat") return;
+    if (isDesktopWorkbench()) chatScroll.current?.scrollTo({ top: chatScroll.current.scrollHeight, behavior: scrollBehavior() });
+    else if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+  }, [messages, tab]);
   useEffect(() => {
     if (analysis) resultHeading.current?.focus({ preventScroll: true });
   }, [analysis]);
+  useEffect(() => {
+    const closeWorkflow = (event: PointerEvent | KeyboardEvent | FocusEvent) => {
+      const workflow = workbenchRoot.current?.querySelector<HTMLDetailsElement>(".model-workflow[open]");
+      if (!workflow) return;
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        if (workflow.contains(document.activeElement)) workflow.querySelector("summary")?.focus();
+      } else if (!isDesktopWorkbench() || workflow.contains(event.target as Node)) return;
+      workflow.open = false;
+    };
+    document.addEventListener("pointerdown", closeWorkflow);
+    document.addEventListener("focusin", closeWorkflow);
+    document.addEventListener("keydown", closeWorkflow);
+    return () => {
+      document.removeEventListener("pointerdown", closeWorkflow);
+      document.removeEventListener("focusin", closeWorkflow);
+      document.removeEventListener("keydown", closeWorkflow);
+    };
+  }, []);
   useEffect(() => {
     if (!helpOpen && !zoomed) return;
     const previousOverflow = document.body.style.overflow;
@@ -211,7 +238,13 @@ export default function Home() {
   function dropImage(event: DragEvent<HTMLDivElement>) { event.preventDefault(); setDragOver(false); if (!busy) void upload(event.dataTransfer.files[0]); }
   function editInput(setter: (value: string) => void, value: string) { clearResult(); setter(value); }
   function supplementInputs() {
-    document.getElementById("clinical-information")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const information = document.getElementById("clinical-information");
+    if (isDesktopWorkbench() && inputScroll.current && clinicalInput.current) {
+      const container = inputScroll.current;
+      const target = clinicalInput.current;
+      const offset = Math.max(16, (container.clientHeight - target.offsetHeight) / 2);
+      container.scrollTo({ top: container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - offset, behavior: scrollBehavior() });
+    } else information?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
     clinicalInput.current?.focus({ preventScroll: true });
   }
   function payload() {
@@ -268,6 +301,7 @@ export default function Home() {
 
   return (
     <div className="app-shell" ref={workbenchRoot}>
+      <div className="ambient-field" aria-hidden="true"><span className="ambient-orb ambient-orb-a"/><span className="ambient-orb ambient-orb-b"/><span className="ambient-orb ambient-orb-c"/></div>
       <WorkbenchMotion rootRef={workbenchRoot} state={{ resultKey: analysis?.generatedAt ?? "", uploadedKey: uploaded?.data ?? "", loading, tab, helpOpen, zoomed }}/>
       <div className="main-shell" inert={helpOpen || zoomed}>
         <header className="topbar" data-entry="header">
@@ -284,16 +318,19 @@ export default function Home() {
             </button>
           </div>
           <p className="visually-hidden" role="status">{loading ? "正在生成判读结果。" : analysis ? "结果已生成，可查看判读结果、编辑报告草稿或继续追问。" : ""}</p>
-          <div className="workspace-status">
+          <div className="workspace-meta"><div className="workspace-status">
             <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : status.configured ? `提交后，授权脱敏资料将按模型分工发送至 ${recipients || "已配置的模型服务"}。` : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>
             <div className={`connection-status ${!statusLoading && !statusError && status.configured ? "configured" : ""}`}><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : status.configured ? "模型已配置" : "模型未配置"}<button title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>
           </div>
-          {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <ModelWorkflow models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason}/>
+          </div>
+          {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <div className="workspace-grid">
             <section className="input-section" data-entry="input" aria-labelledby="input-heading">
-              <div className="section-heading"><h2 id="input-heading">输入资料</h2><span className="section-context">影像与临床信息</span></div>
+              <div className="section-heading"><h2 id="input-heading">输入资料</h2><button className="input-jump" onClick={supplementInputs} disabled={busy}>临床信息<ChevronDown size={14}/></button></div>
+              <div className="pane-scroll input-scroll" ref={inputScroll} tabIndex={0} role="region" aria-label="输入资料滚动区域">
               <div className="card image-card">
+                <span className="upload-arrival-glow" aria-hidden="true"/>
                 <div className="card-toolbar"><span><FileImage size={16}/>{uploaded ? "影像预览" : "影像上传"}</span><span className="image-type">胸部 X 光片</span></div>
                 <div className={`image-stage ${dragOver ? "drag-over" : ""}`} onDragOver={(event) => { event.preventDefault(); if (!busy) setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={dropImage}>
                   {processing ? <div className="image-empty"><LoaderCircle size={36} className="spin"/><strong>正在本地处理图片</strong><p>移除文件元数据并调整尺寸</p></div> : uploaded ? <><img className="uploaded-image" data-upload-motion style={imageStyle} src={uploaded.data} alt="用户上传的脱敏胸部 X 光片，待人工核对"/><div className="image-overlay-label"><span/>本地预览</div><button className="zoom-button" onClick={() => setZoomed(true)} aria-label="放大影像"><ZoomIn size={17}/></button></> : <div className="image-empty"><span className="upload-icon"><ImagePlus size={31} strokeWidth={1.5}/></span><strong>拖入一张脱敏 X 光片</strong><p>或点击下方按钮选择图片</p><small>PNG / JPEG / WebP · 最大 8 MB</small></div>}
@@ -311,9 +348,12 @@ export default function Home() {
               </div>
               <div className="input-completeness"><div><ClipboardCheck size={14}/><strong>输入检查</strong><span>仅检查是否填写，不评价医学质量</span></div><ul>{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12}/> : <span className="presence-dot"/>}{item.label}<small>{item.present ? "已提供" : "未提供"}</small></li>)}</ul></div>
               <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>我确认仅使用获授权、已脱敏的教学影像，同意将资料按上述分工发送至 {recipients || "配置后显示的模型服务"} 处理，并由医师复核结果。</span></label>
+              </div>
+              <div className="input-action-bar">
               {error && <div role="alert" className="error-message"><Info size={17}/><span>{error}</span></div>}
               <button className="analyze-button" onClick={() => void analyze()} disabled={!canAnalyze}>{loading ? <LoaderCircle size={18} className="spin"/> : <ScanLine size={18}/>}<span>{analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
               <p className="input-footnote"><LockKeyhole size={12}/>本站不持久保存病例；服务提供方按其政策处理输入。</p>
+              </div>
             </section>
 
             <section className="result-section" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">辅助判读</h2>{analysis ? <span className="result-ready"><Check size={12}/>已生成</span> : <span className="section-context">所见、复核与报告</span>}</div>
@@ -361,6 +401,7 @@ export default function Home() {
                   </div>}
                   {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><div className="draft-notice"><FileText size={18}/><div><strong>编辑与复核报告</strong><p>请对照原始影像修改草稿。修改后需重新勾选复核。</p></div></div><label className="draft-label" htmlFor="draft-editor">报告草稿<span>可直接编辑</span></label><textarea id="draft-editor" className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setReviewed(false); }} rows={17}/><label className={`review-checkbox ${reviewed ? "is-reviewed" : ""}`}><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)}/><span>我已对照原始资料复核本草稿，并理解其仅供教学科研使用，不代表正式医师签署。</span></label><button className="export-button" onClick={exportReport}><ArrowDownToLine size={17}/>导出完整记录<span>.TXT</span></button><p className="export-note">包含当前草稿、模型与初读复核记录（如有）、待核实事项、局限与参考资料及人工复核状态，不包含追问对话。</p></div>}
                   {tab === "chat" && <div data-result-motion role="tabpanel" tabIndex={0} id="chat-panel" aria-labelledby="chat-tab" className="result-body chat-body">
+                    <div className="chat-thread-scroll" ref={chatScroll} tabIndex={0} role="region" aria-label="追问对话滚动区域">
                     <div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>每轮回复会注明是否读取影像，内容需人工复核。</p></div></div>
                     <div className="suggestion-chips">{CHAT_SUGGESTIONS.map((item, index) => <button key={index} disabled={chatLoading} onClick={() => void sendChat(undefined, item)}>{item}<ArrowRight size={12}/></button>)}</div>
                     <div className="chat-messages" aria-live="polite">
@@ -371,6 +412,7 @@ export default function Home() {
                         {message.role === "assistant" && message.model && <details className="chat-response-details"><summary className="result-details-summary">回复详情<ChevronDown size={13}/></summary><dl><dt>模型</dt><dd>{message.model}</dd></dl></details>}
                       </div></div>)}
                       {chatLoading && <div className="chat-wait"><LoaderCircle className="spin" size={15}/>正在生成回复…</div>}<div ref={chatBottom}/>
+                    </div>
                     </div>
                     {chatError && <div role="alert" className="error-message"><Info size={16}/>{chatError}</div>}
                     <form className="chat-form" onSubmit={(event) => void sendChat(event)}><input aria-label="输入追问内容" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={2000} disabled={chatLoading} placeholder="例如：这个判断还缺少哪些依据？"/><button type="submit" disabled={!chatInput.trim() || chatLoading} aria-label="发送追问"><Send size={17}/></button></form>
@@ -407,7 +449,7 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason }: { models: 
       <span className="workflow-mode">{pipeline === "dual" ? "双模型流程" : "单模型模式"}</span>
       <ChevronDown size={15}/>
     </summary>
-    <div className="model-workflow-grid">
+    <div className="workflow-popover" tabIndex={0} role="region" aria-label="模型分工详情"><div className="model-workflow-grid">
       {cards.map(({ role, icon: Icon, title, model, enabled, detail }) => <div key={role} className={`model-role-card ${!enabled ? "inactive" : ""}`}>
         <div className="model-role-title">
           <span className="model-role-icon"><Icon size={17}/></span><h3>{title}</h3>
@@ -421,6 +463,7 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason }: { models: 
     </div>
     <div className="workflow-caption"><Info size={12}/><span>{loading ? "配置状态正在读取，尚未调用模型。" : failed ? "配置检查失败，请刷新后再提交。" : "“已配置”表示参数已填写；连接与输出质量仍需实际调用确认。"}</span></div>
     {!loading && !failed && reason && <p className="configuration-reason">{reason}</p>}
+    </div>
   </details>;
 }
 
