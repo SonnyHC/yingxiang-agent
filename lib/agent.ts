@@ -49,12 +49,18 @@ async function callModel(config: ProviderConfig, messages: Message[], options: R
   let response: Response;
   try {
     response = await fetcher(endpoint, {
-      method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, redirect: 'error',
+      // Workers does not support redirect: 'error'. Keep credentials on the
+      // configured endpoint by returning redirects without following them.
+      method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' }, redirect: 'manual',
       body: JSON.stringify({ model: config.model, messages, max_tokens: config.thinking ? 12000 : 4500, ...(config.thinking ? {} : { temperature: 0.2 }), ...providerOptions, stream: false, ...options }), signal,
     });
   } catch {
     if (signal.aborted) throw new DOMException('模型请求超时', 'TimeoutError');
     throw new Error('模型连接失败，本次未生成结果，请检查服务商配置或稍后重试。');
+  }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    throw new Error('模型接口返回了重定向，本次已停止，请核对官方 API 地址。');
   }
   if (!response.ok) {
     const errors: Record<number, string> = { 401: '模型密钥无效或已失效，请联系团队配置。', 403: '模型账户没有访问权限，请联系团队处理。', 402: '模型账户余额不足，请联系团队处理。', 429: '模型服务繁忙或达到限额，请稍后再试。', 400: '模型服务未接受输入，请核对模型权限和图像格式。' };

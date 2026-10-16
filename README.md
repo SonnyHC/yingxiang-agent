@@ -61,6 +61,7 @@
 ```sh
 npm run dev
 node scripts/test-agent.mjs
+node scripts/test-agent-worker.mjs
 npx tsc --noEmit
 ```
 

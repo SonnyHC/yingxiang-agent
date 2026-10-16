@@ -99,7 +99,7 @@ test('dual pipeline routes distinct secrets and images to the correct official v
   const sent: any[] = [];
   const result = await runAgent(pixelInput, dualConfig(), async (url, init) => {
     const body = JSON.parse(String(init?.body)); sent.push(body);
-    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.redirect, 'manual');
     const first = sent.length === 1;
     assert.equal(String(url), first ? 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' : 'https://api.deepseek.com/chat/completions');
     assert.equal((init?.headers as Record<string, string>).Authorization, first ? 'Bearer fixture-vision-key' : 'Bearer fixture-review-key');
@@ -266,6 +266,28 @@ test('upstream failures never silently replace live analysis with teaching conte
   await assert.rejects(() => runAgent(input, config, async () => new Response('secret upstream diagnostic ' + config.apiKey, { status: 401 })), e => {
     assert.match(String(e), /密钥无效/); assert.ok(!String(e).includes(config.apiKey)); return true;
   });
+});
+
+test('model redirects stop without a second request or exposing upstream data', async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    let calls = 0;
+    let cancelled = false;
+    const response = new Response(new ReadableStream({ cancel() { cancelled = true; } }), {
+      status, headers: { Location: 'https://blocked.invalid/private-target?key=' + config.apiKey },
+    });
+    await assert.rejects(() => runAgent(input, config, async (_url, init) => {
+      calls++;
+      assert.equal(init?.redirect, 'manual');
+      return response;
+    }), error => {
+      assert.match(String(error), /重定向/);
+      assert.ok(!String(error).includes('blocked.invalid'));
+      assert.ok(!String(error).includes(config.apiKey));
+      return true;
+    });
+    assert.equal(calls, 1);
+    assert.equal(cancelled, true);
+  }
 });
 
 test('truncated output is rejected instead of passing an incomplete medical report', async () => {
