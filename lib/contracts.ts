@@ -24,9 +24,19 @@ export type ServiceStatus = { configured: boolean; model: string; provider: stri
 // records remain available in collaboration for detail views and full exports.
 export type Analysis = { mode: Mode; model: string; generatedAt: string; outputStyle?: 'concise'; steps: Step[]; report: Report; collaboration?: Collaboration };
 export type RadiographInput = { id: string; data: string; projection: string };
+export type StudySelection = { bodyPart: string; anatomy: string; laterality: string };
+export type StudyImageReview = {
+  id: string; bodyPart: string; anatomy: string; projection: string; laterality: string;
+  ordinaryRadiograph: boolean | null; readable: boolean | null;
+  needsConfirmation: boolean; reason: string;
+};
+export type StudyReview = {
+  status: 'needs_confirmation' | 'rejected'; reason: string;
+  images: StudyImageReview[]; suggestedStudy?: StudySelection;
+};
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
   bodyPart: string; projection: string; question: string; consent: boolean;
-  anatomy?: string; laterality?: string; images?: RadiographInput[];
+  anatomy?: string; laterality?: string; images?: RadiographInput[]; studyConfirmed?: boolean;
 };
 export type ChatInput = AnalyzeInput & { reportContext?: string; messages: { role: 'user' | 'assistant'; content: string }[] };

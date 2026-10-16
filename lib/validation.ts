@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AnalyzeInput, RadiographInput } from './contracts';
 import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, MAX_RADIOGRAPH_IMAGES, getRadiographyProfile } from './radiography';
+import { incompleteStudyReview, requireKnownTextStudy, StudyReviewError } from './study-review';
 
 const MAX_IMAGE_DATA_LENGTH = Math.ceil(MAX_RADIOGRAPH_BYTES / 3) * 4 + 32;
 const imageId = z.string().regex(/^image-[A-Za-z0-9_-]{1,48}$/);
@@ -13,9 +14,11 @@ type ImageSelection = Partial<Pick<AnalyzeInput, 'imageData' | 'images' | 'proje
 
 export function studyContext(input: StudyContext) {
   const profile = getRadiographyProfile(input.bodyPart);
-  if (!profile) throw new Error('仅支持胸部、四肢骨关节、脊柱、骨盆和腹部的普通 X 光摄影。');
+  if (!profile) throw new Error('不支持该检查部位选项；请从普通 X 光部位中选择，或选择“其他部位”填写。');
   const anatomy = input.anatomy?.trim() || (profile.anatomies.length === 1 ? profile.anatomies[0] : '不明');
-  if (anatomy !== '不明' && !profile.anatomies.includes(anatomy)) throw new Error('具体部位与所选检查部位不匹配，请重新选择。');
+  if (profile.allowCustomAnatomy) {
+    if (['不明', '未知', '部位不明', '其他部位', '其他'].includes(anatomy) || anatomy.length > 40) throw new Error('选择其他部位时，请填写具体部位（最多 40 字），不能留为不明。');
+  } else if (anatomy !== '不明' && !profile.anatomies.includes(anatomy)) throw new Error('具体部位与所选检查部位不匹配，请重新选择。');
   const laterality = input.laterality ?? '不明';
   if (!(LATERALITY_OPTIONS as readonly string[]).includes(laterality)
     || (profile.laterality ? laterality === '不适用' : !['不适用', '不明'].includes(laterality))) {
@@ -36,10 +39,11 @@ const analyzeFields = z.object({
   mode: z.enum(['demo', 'live']), caseId: z.string().max(40).optional(),
   imageData: z.string().max(MAX_IMAGE_DATA_LENGTH).optional(), images: imagesSchema.optional(),
   clinicalContext: z.string().max(4000).default(''), observations: z.string().max(4000).default(''),
-  bodyPart: z.enum(BODY_PARTS).default('胸部'), anatomy: z.string().trim().min(1).max(40).optional(),
+  bodyPart: z.enum(BODY_PARTS).default('部位不明'), anatomy: z.string().trim().min(1).max(40).optional(),
   laterality: z.enum(LATERALITY_OPTIONS).default('不明'),
   projection: z.string().max(40).default('未知'), question: z.string().max(2000).default(''),
   consent: z.boolean().default(false),
+  studyConfirmed: z.boolean().default(false),
   // Accept and discard the obsolete field from tabs opened before the public-access update.
   accessCode: z.string().max(256).optional().transform(() => undefined),
 }).strict();
@@ -79,14 +83,22 @@ export const imageReplySchema = z.object({ reply: text, evidenceGate: evidenceGa
 
 export function validateEvidenceGate(value: unknown, images: RadiographInput[], stage: string) {
   const parsed = evidenceGateSchema.safeParse(value);
-  if (!parsed.success) throw new Error(`${stage}未完整核对材料类别与图像部位，本次已停止，请重试。`);
+  if (!parsed.success) throw images.length ? incompleteStudyReview(images, stage) : new Error(`${stage}未完整核对材料类别与图像部位，本次已停止，请重试。`);
   const gate = parsed.data;
   const ids = new Set(gate.imageChecks.map(check => check.id));
   if (gate.imageChecks.length !== images.length || ids.size !== images.length || images.some(image => !ids.has(image.id))) {
-    throw new Error(`${stage}未逐一核对所有实际接收的图像，本次已停止，请重试。`);
+    throw images.length ? incompleteStudyReview(images, stage) : new Error(`${stage}未逐一核对所有实际接收的图像，本次已停止，请重试。`);
   }
   if (!gate.textApplicable || gate.imageChecks.some(check => !check.ordinaryRadiograph || !check.matchesRequestedRegion || !check.readable)) {
-    throw new Error(`${stage}无法确认所有材料适合所选部位的普通 X 光分析，本次已停止。请核实图像类别、部位与可判读内容。`);
+    const reason = `${stage}无法确认所有材料适合所选部位的普通 X 光分析，本次已停止。请核实图像类别、部位与可判读内容。`;
+    if (!images.length) throw new Error(reason);
+    const code = gate.imageChecks.some(check => !check.ordinaryRadiograph) ? 'IMAGE_NOT_SUPPORTED'
+      : gate.imageChecks.some(check => !check.readable) ? 'IMAGE_UNREADABLE' : 'STUDY_MISMATCH';
+    throw new StudyReviewError(code, { status: 'rejected', reason, images: images.map(image => {
+      const check = gate.imageChecks.find(check => check.id === image.id)!;
+      const detail = !check.ordinaryRadiograph ? '本轮未确认属于支持的普通平片。' : !check.readable ? '本轮未确认存在可判读内容。' : !check.matchesRequestedRegion ? '本轮未确认与所选部位相符。' : !gate.textApplicable ? '本轮文字材料与当前检查范围不符。' : '本图通过本轮核对，但同次检查的其他材料未通过。';
+      return { id: image.id, bodyPart: '部位不明', anatomy: '不明', projection: image.projection, laterality: '不明', ordinaryRadiograph: check.ordinaryRadiograph, readable: check.readable, needsConfirmation: false, reason: `${stage}：${detail}` };
+    }) });
   }
 }
 
@@ -106,10 +118,11 @@ export function assertImage(data: string): number {
 
 export function validateLiveInput(input: StudyContext & ImageSelection & Pick<AnalyzeInput, 'consent' | 'observations'>) {
   if (!input.consent) throw new Error('请先确认材料已脱敏且获准用于演示，并同意发送至页面列出的模型服务商处理。');
-  studyContext(input);
+  const selection = studyContext(input);
   validateImageSelection(input);
   const images = inputImages(input);
   if (!images.length && !input.observations.trim()) throw new Error('请上传所选部位的普通 X 光片，或填写需要梳理的人工观察。');
+  if (!images.length) requireKnownTextStudy(selection);
   let total = 0;
   for (const image of images) {
     total += assertImage(image.data);

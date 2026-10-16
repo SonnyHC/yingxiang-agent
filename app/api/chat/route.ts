@@ -2,6 +2,7 @@ import { chatSchema, validateDemoInput, validateLiveInput } from '@/lib/validati
 import { demoReply } from '@/lib/demo';
 import { runChat } from '@/lib/agent';
 import { acquire, config, json, readBody, safeError } from '@/lib/server';
+import { StudyReviewError } from '@/lib/study-review';
 export async function POST(request: Request) {
   let release: (() => void) | undefined;
   try {
@@ -18,5 +19,5 @@ export async function POST(request: Request) {
     if (!c.configured) return json({ error: c.reason }, 503);
     release = acquire(request);
     return json(await runChat(input, c));
-  } catch (e) { return json({ error: safeError(e) }, 400); } finally { release?.(); }
+  } catch (e) { return e instanceof StudyReviewError ? json(e.response(), e.status) : json({ error: safeError(e) }, 400); } finally { release?.(); }
 }

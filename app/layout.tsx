@@ -6,7 +6,7 @@ import "./workbench-v12.css";
 
 export const metadata: Metadata = {
   title: "阅片搭子 | 多部位 X 光辅助阅片 Agent",
-  description: "面向胸部、四肢骨关节、脊柱、骨盆和腹部普通 X 光的教学科研工作台，支持同次检查多图、辅助判读、人工复核与报告导出。",
+  description: "面向各部位普通 X 光平片的教学科研工作台，支持部位选择与自定义、同次检查多图核对、辅助判读、人工复核与报告导出。",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

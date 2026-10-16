@@ -2,6 +2,7 @@ import { analyzeSchema, validateDemoInput, validateLiveInput } from '@/lib/valid
 import { demoAnalysis } from '@/lib/demo';
 import { runAgent } from '@/lib/agent';
 import { acquire, config, json, readBody, safeError } from '@/lib/server';
+import { StudyReviewError } from '@/lib/study-review';
 export async function POST(request: Request) {
   let release: (() => void) | undefined;
   try {
@@ -17,5 +18,5 @@ export async function POST(request: Request) {
     if (!c.configured) return json({ error: c.reason }, 503);
     release = acquire(request);
     return json(await runAgent(input, c));
-  } catch (e) { return json({ error: safeError(e) }, 400); } finally { release?.(); }
+  } catch (e) { return e instanceof StudyReviewError ? json(e.response(), e.status) : json({ error: safeError(e) }, 400); } finally { release?.(); }
 }

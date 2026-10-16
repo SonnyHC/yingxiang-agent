@@ -1,10 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { demoAnalysis, demoReply } from '../lib/demo';
-import { runAgent, runChat } from '../lib/agent';
+import { runAgent as runAgentWithPreflight, runChat as runChatWithPreflight } from '../lib/agent';
 import { analyzeSchema, assertImage, validateLiveInput, reportSchema } from '../lib/validation';
 import type { AnalyzeInput } from '../lib/contracts';
 import { officialBaseUrl, publicStatus, resolveConfig, type Environment } from '../lib/providers';
+import { getRadiographyProfile } from '../lib/radiography';
+
+// These existing regressions isolate the report/review stages behind a successful
+// preflight fixture. study-review.test.ts tests the real preflight ordering,
+// call counts, failures, confirmation retries and HTTP contract without this shim.
+function acceptStudy(material: AnalyzeInput, fetcher?: typeof fetch): typeof fetch {
+  return async (url, init) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.messages[0]?.content?.includes('STUDY_REVIEW_V1')) {
+      const profile = getRadiographyProfile(material.bodyPart)!;
+      const images = material.images?.length ? material.images : material.imageData ? [{ id: 'image-1', projection: material.projection }] : [];
+      return completion({ content: JSON.stringify({ images: images.map(image => ({
+        id: image.id, bodyPart: material.bodyPart, anatomy: material.anatomy && material.anatomy !== '不明' ? material.anatomy : profile.anatomies[0],
+        projection: image.projection, laterality: material.laterality || '不明',
+        ordinaryRadiograph: true, readable: true, regionMatch: 'match', needsConfirmation: false, reason: '合成材料核对通过。',
+      })) }) });
+    }
+    if (!fetcher) throw new Error('A fixture fetcher is required; network access is disabled.');
+    return fetcher(url, init);
+  };
+}
+const runAgent: typeof runAgentWithPreflight = (input, config, fetcher) => runAgentWithPreflight(input, config, acceptStudy(input, fetcher));
+const runChat: typeof runChatWithPreflight = (input, config, fetcher) => runChatWithPreflight(input, config, acceptStudy(input, fetcher));
 
 const input: AnalyzeInput = { mode: 'live', clinicalContext: '教学材料', observations: '人工观察待复核', bodyPart: '胸部', projection: 'PA', question: '', consent: true };
 const config = { apiKey: 'unit-test-secret-never-a-real-key', model: 'deepseek-flash' };
@@ -430,7 +453,8 @@ test('all five plain-radiograph groups accept valid anatomy and side combination
     assert.doesNotThrow(() => validateRequest({ ...input, bodyPart, anatomy: '不明' }));
   }
   const { bodyPart: _removedBodyPart, ...legacy } = input;
-  assert.equal(validateRequest(legacy).bodyPart, '胸部');
+  assert.equal(analyzeSchema.parse(legacy).bodyPart, '部位不明');
+  assert.throws(() => validateRequest(legacy), /选择检查部位/);
   assert.doesNotThrow(() => validateRequest(pixelInput));
 });
 
@@ -441,7 +465,7 @@ test('anatomy, side and unsupported group mismatches are rejected before model u
     if (material.bodyPart !== '四肢骨关节') assert.throws(() => validateRequest({ ...material, laterality: '左侧' }));
   }
   assert.throws(() => validateRequest({ ...validGroups[1], laterality: '不适用' }));
-  for (const bodyPart of ['膝关节', '头颅', 'CT', 'MRI', '乳腺摄影', '牙科专用影像', '透视', '']) assert.throws(() => validateRequest({ ...input, bodyPart }));
+  for (const bodyPart of ['膝关节', 'CT', 'MRI', '乳腺摄影', '牙科专用影像', '透视', '']) assert.throws(() => validateRequest({ ...input, bodyPart }));
 });
 
 test('new image records enforce IDs, per-image projection, exclusivity and four-image cap', () => {

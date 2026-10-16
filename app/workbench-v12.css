@@ -224,3 +224,16 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
   .ambient-orb, .upload-arrival-glow { will-change: auto; }
   .result-details-summary > svg:last-child, .limitations-details > summary > svg:last-child { transition: none; }
 }
+
+/* v15: keep review details in the result pane, outside the fixed action bar. */
+.study-review-scroll { min-width: 0; padding: 20px; overflow-wrap: anywhere; }
+.study-request-error { width: 100%; text-align: left; padding: 14px; margin-bottom: 16px; border: 1px solid #c6aaa3; border-radius: 10px; color: #713f35; background: #fff8f5; overflow-wrap: anywhere; }
+.study-request-error p { margin: 6px 0 0; color: inherit; }
+.input-error-summary { color: var(--color-error, #713f35); }
+.exam-fields input { min-height: 44px; min-width: 0; width: 100%; }
+@media (min-width: 1024px) and (min-height: 600px) {
+  .study-review-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+}
+@media (max-width: 600px) {
+  .study-review-scroll { padding: 12px; }
+}

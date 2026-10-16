@@ -1,0 +1,58 @@
+.study-review-panel { min-width: 0; margin-block: 16px; padding: 16px; border: 1px solid var(--color-glass-edge); border-radius: 12px; background: var(--color-glass-reading); color: var(--color-ink); box-shadow: 0 8px 24px -16px var(--color-glass-depth); }
+.study-review-panel .srp-heading { display: flex; align-items: flex-start; gap: 10px; }
+.study-review-panel .srp-heading > svg { margin-top: 3px; flex-shrink: 0; color: var(--color-accent); }
+.study-review-panel .srp-heading h3 { margin: 0; font-size: 16px; line-height: 1.5; font-weight: 600; }
+.study-review-panel .srp-heading p { margin: 4px 0 0; color: var(--color-ink-secondary); font-size: 12px; line-height: 1.65; }
+.study-review-panel .srp-reason { margin: 12px 0 16px; padding: 10px 12px; border-radius: 8px; background: var(--color-warning-soft); color: var(--color-warning); font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; white-space: pre-line; }
+.study-review-panel .srp-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.study-review-panel .srp-fields legend { padding: 0; margin-bottom: 10px; font-size: 13px; font-weight: 550; }
+.study-review-panel .srp-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.study-review-panel .srp-field-grid label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--color-ink-secondary); font-size: 12px; }
+.study-review-panel select, .study-review-panel input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--color-input-rule); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font-family: inherit; font-size: 14px; line-height: 1.5; }
+.study-review-panel input::placeholder { color: var(--color-muted); opacity: 1; }
+.study-review-panel select:disabled, .study-review-panel input:disabled { background: var(--color-paper-inset); color: var(--color-disabled-ink); cursor: not-allowed; }
+.study-review-panel select:focus-visible, .study-review-panel input:focus-visible, .study-review-panel button:focus-visible, .study-review-panel .srp-image-scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+.study-review-panel .srp-field-hint { align-self: end; margin: 0; min-height: 44px; display: flex; align-items: center; color: var(--color-ink-secondary); font-size: 12px; line-height: 1.65; }
+.study-review-panel .srp-images-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; }
+.study-review-panel .srp-images-heading h4 { margin: 0; font-size: 13px; font-weight: 550; }
+.study-review-panel .srp-images-heading > span { color: var(--color-ink-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.study-review-panel .srp-image-scroll { max-height: 264px; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--color-glass-line); border-radius: 8px; background: var(--color-glass-chrome); }
+.study-review-panel .srp-images { margin: 0; padding: 0; list-style: none; }
+.study-review-panel .srp-images > li { min-width: 0; padding: 12px; }
+.study-review-panel .srp-images > li + li { border-top: 1px solid var(--color-glass-line); }
+.study-review-panel .srp-image-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.study-review-panel .srp-image-title strong { font-weight: 550; font-variant-numeric: tabular-nums; }
+.study-review-panel .srp-image-title > span { color: var(--color-muted); font-size: 11px; }
+.study-review-panel .srp-model-summary { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; font-size: 12px; line-height: 1.6; }
+.study-review-panel .srp-model-summary > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
+.study-review-panel .srp-model-summary dt { color: var(--color-muted); }
+.study-review-panel .srp-model-summary dd { margin: 0; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+.study-review-panel .srp-model-summary .srp-unresolved { color: var(--color-error); }
+.study-review-panel .srp-image-reason { margin: 8px 0 0; color: var(--color-ink-secondary); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-line; }
+.study-review-panel .srp-projection { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--color-ink-secondary); }
+.study-review-panel .srp-projection select { flex: 1; width: 0; }
+.study-review-panel .srp-missing { margin: 0; padding: 12px; font-size: 12px; color: var(--color-error); }
+.study-review-panel .srp-boundary { display: flex; align-items: flex-start; gap: 6px; margin: 12px 0 8px; color: var(--color-ink-secondary); font-size: 12px; line-height: 1.7; }
+.study-review-panel .srp-boundary > svg { flex-shrink: 0; margin-top: 3px; }
+.study-review-panel .srp-blocker { margin: 8px 0 0; color: var(--color-warning); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.study-review-panel .srp-submit-error { margin: 8px 0 0; color: var(--color-error); font-size: 12px; }
+.study-review-panel .srp-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.study-review-panel .srp-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-input-rule); border-radius: 8px; font-family: inherit; font-size: 13px; line-height: 1.5; cursor: pointer; }
+.study-review-panel .srp-dismiss { background: var(--color-paper); color: var(--color-ink-secondary); }
+.study-review-panel .srp-dismiss:hover:not(:disabled) { background: var(--color-paper-inset); }
+.study-review-panel .srp-actions .srp-confirm { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.study-review-panel .srp-confirm:hover:not(:disabled) { background: var(--color-accent-hover); }
+.study-review-panel .srp-actions button:disabled { border-color: transparent; background: var(--color-disabled); color: var(--color-disabled-ink); cursor: not-allowed; }
+.study-review-panel--rejected .srp-heading > svg { color: var(--color-error); }
+.study-review-panel--rejected .srp-reason { background: var(--color-error-soft); color: var(--color-error); }
+@media (max-width: 480px) {
+  .study-review-panel { padding: 12px; }
+  .study-review-panel .srp-field-grid { gap: 10px; }
+  .study-review-panel select, .study-review-panel input { font-size: 16px; padding-inline: 8px; }
+  .study-review-panel .srp-images-heading { gap: 8px; }
+  .study-review-panel .srp-model-summary > div { grid-template-columns: 68px minmax(0, 1fr); }
+  .study-review-panel .srp-actions .srp-confirm { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-review-panel button { transition: none; }
+}
