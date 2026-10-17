@@ -285,12 +285,12 @@ export default function RadiographUploader({ value, onChange, projections, disab
         {active ? <button ref={previewRef} type="button" className="ru-preview" aria-label={`放大预览第 ${value.indexOf(active) + 1} 张影像，${projectionLabel(active.projection)}`} onClick={() => { setZoom(1); setZoomed(true); }}>
           <img src={active.data} alt={`第 ${value.indexOf(active) + 1} 张 X 光影像，${projectionLabel(active.projection)}`} style={displayStyle}/>
           <span className="ru-preview-action"><ZoomIn size={16} aria-hidden="true"/>放大预览</span>
-        </button> : <div className="ru-empty">
+        </button> : <button type="button" className="ru-empty" aria-label="选择同次检查影像" disabled={disabled || processing} onClick={() => inputRef.current?.click()}>
           <ImagePlus size={36} strokeWidth={1.25} aria-hidden="true"/>
           <strong>添加同一次检查的 X 光片</strong>
-          <p>拖入图片，或使用下方按钮选择</p>
+          <p>点击此处选择，或拖入图片</p>
           <span>最多 {MAX_RADIOGRAPH_IMAGES} 张 · PNG / JPEG / WebP / DICOM</span>
-        </div>}
+        </button>}
         {dragging && <div className="ru-drag-hint"><Upload size={24} aria-hidden="true"/><span>松开以添加到本次检查</span></div>}
       </div>
 

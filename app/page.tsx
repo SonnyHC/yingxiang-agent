@@ -137,6 +137,8 @@ export default function Home() {
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState("");
   const [consent, setConsent] = useState(false);
+  const [consentNotice, setConsentNotice] = useState("");
+  const [supplementaryOpen, setSupplementaryOpen] = useState(true);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [studyConfirmed, setStudyConfirmed] = useState(false);
   const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number } | null>(null);
@@ -165,8 +167,11 @@ export default function Home() {
   const chatBottom = useRef<HTMLDivElement>(null);
   const chatScroll = useRef<HTMLDivElement>(null);
   const inputScroll = useRef<HTMLDivElement>(null);
+  const supplementaryDetails = useRef<HTMLDetailsElement>(null);
+  const consentInput = useRef<HTMLInputElement>(null);
+  const configurationButton = useRef<HTMLButtonElement>(null);
+  const studyReviewRegion = useRef<HTMLDivElement>(null);
   const helpModal = useRef<HTMLElement>(null);
-  const clinicalInput = useRef<HTMLTextAreaElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const busy = loading || chatLoading || processing || exampleLoading || Boolean(pendingExampleFile);
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
@@ -206,6 +211,8 @@ export default function Home() {
 
   async function loadExample(example: ExampleCase) {
     if (busy) return;
+    if (consent) setConsentNotice("示例资料已替换，原授权已撤销。");
+    setSupplementaryOpen(true);
     clearResult(); setConsent(false); setImages([]); setInputNotice("已选择公开影像示例。请核对示例资料与来源，确认授权后再提交。");
     const group = BODY_PARTS.includes(example.bodyPart as BodyPart) ? example.bodyPart as BodyPart : "部位不明";
     const exampleProfile = RADIOGRAPHY_PROFILES[group];
@@ -238,6 +245,7 @@ export default function Home() {
   }
 
   async function fetchStatus() {
+    if (consent) setConsentNotice("模型配置已重新检查，请核对接收方并重新授权。");
     clearResult(); setConsent(false);
     setStatusLoading(true); setStatusError("");
     try {
@@ -330,6 +338,7 @@ export default function Home() {
     setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setTab("findings");
   }
   function invalidateInput() {
+    if (consent) setConsentNotice("检查资料已更改，原授权已撤销。");
     if (analysis || pendingReview || loading || chatLoading) setInputNotice("检查资料已变更，原结果与追问已清除。请重新确认授权并提交。");
     clearResult(); setConsent(false);
   }
@@ -343,20 +352,33 @@ export default function Home() {
     setLaterality("不明"); setProjection("体位不明");
     setImages((current) => current.map((image) => ({ ...image, projection: "体位不明" })));
   }
-  function changeImages(next: UploadedRadiograph[]) { invalidateInput(); setImages(next); }
+  function changeImages(next: UploadedRadiograph[]) {
+    invalidateInput();
+    if (!images.length && next.length) setSupplementaryOpen(false);
+    else if (images.length && !next.length) setSupplementaryOpen(true);
+    setImages(next);
+  }
   function changeProcessing(next: boolean) {
     if (next) invalidateInput();
     setProcessing(next);
   }
-  function supplementInputs() {
-    const information = document.getElementById("clinical-information");
-    if (isDesktopWorkbench() && inputScroll.current && clinicalInput.current) {
+  function focusInput(target: HTMLElement | null) {
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (isDesktopWorkbench() && inputScroll.current?.contains(target)) {
       const container = inputScroll.current;
-      const target = clinicalInput.current;
       const offset = Math.max(16, (container.clientHeight - target.offsetHeight) / 2);
       container.scrollTo({ top: container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - offset, behavior: scrollBehavior() });
-    } else information?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-    clinicalInput.current?.focus({ preventScroll: true });
+    } else target.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+  }
+  function revealSupplementary(id: string) {
+    setSupplementaryOpen(true);
+    // Open before measuring or focusing: controls inside closed details cannot receive focus.
+    if (supplementaryDetails.current) supplementaryDetails.current.open = true;
+    window.requestAnimationFrame(() => focusInput(document.getElementById(id)));
+  }
+  function supplementInputs() {
+    revealSupplementary("clinical-context");
   }
   function payload(): AnalyzeInput {
     return {
@@ -478,6 +500,16 @@ export default function Home() {
     setInputNotice("本次分析已取消，未生成报告。可核实资料后重新提交。");
   }
   async function analyze() {
+    if (busy || statusLoading) return;
+    if (actionBlocker) {
+      if (actionBlocker.target === "review") {
+        const region = studyReviewRegion.current;
+        focusInput(region?.querySelector<HTMLElement>("select:not(:disabled), input:not(:disabled), button:not(:disabled)") ?? region);
+      } else if (actionBlocker.target === "configuration") focusInput(configurationButton.current);
+      else if (actionBlocker.target === "consent") focusInput(consentInput.current);
+      else revealSupplementary(actionBlocker.target);
+      return;
+    }
     if (canAnalyze) await submitAnalysis(payload());
   }
   function confirmStudy(selection: StudySelection, projections: { id: string; projection: string }[]) {
@@ -506,8 +538,9 @@ export default function Home() {
   }
   function dismissStudyReview() {
     clearResult(); setConsent(false);
+    setConsentNotice("已返回修改检查资料，请重新确认授权。");
     setInputNotice("请核实并修改检查资料，重新确认授权后提交。");
-    document.getElementById("body-part")?.focus();
+    revealSupplementary("body-part");
   }
   async function sendChat(event?: React.FormEvent, suggested?: string) {
     event?.preventDefault();
@@ -552,7 +585,23 @@ export default function Home() {
   const selectionRequired = bodyPart === "部位不明" && !hasImages;
   const customAnatomyRequired = Boolean(profile.allowCustomAnatomy) && (!anatomy.trim() || ["不明", "未知", "部位不明", "其他", "其他部位"].includes(anatomy.trim()));
   const canAnalyze = !pendingReview && !selectionRequired && !customAnatomyRequired && !busy && !statusLoading && !statusError && status.configured && (hasImages || Boolean(observations.trim())) && consent;
-  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "请核对检查资料" : "请修改检查资料") : selectionRequired ? "请选择检查部位或上传影像" : customAnatomyRequired ? "请填写具体部位" : loading ? "正在生成结果…" : statusLoading ? "读取模型配置中" : statusError ? "请重试配置检查" : !status.configured ? "等待配置模型" : hasImages ? "开始判读" : "整理文字观察";
+  const actionBlocker = pendingReview
+    ? { target: "review", message: pendingReview.review.status === "needs_confirmation" ? "请先在结果栏核对检查资料，再确认继续。" : "本次资料未通过核对，请在结果栏查看原因并返回修改。" }
+    : statusError ? { target: "configuration", message: "无法读取模型配置，请点击上方刷新按钮重试。" }
+    : !status.configured ? { target: "configuration", message: "模型尚未配置，请联系管理员；配置后可刷新状态。" }
+    : selectionRequired ? { target: "body-part", message: "请上传影像；仅整理文字时，须先选择检查部位并填写人工观察。" }
+    : customAnatomyRequired ? { target: "anatomy", message: "已选择其他部位，请填写具体解剖部位。" }
+    : !hasImages && !observations.trim() ? { target: "observations", message: "未上传影像，请填写需要整理的人工观察。" }
+    : !consent ? { target: "consent", message: "请先勾选上方授权，确认本次资料可以发送给模型服务。" }
+    : null;
+  const actionReadiness = loading ? "正在分析，可随时取消本次请求。"
+    : chatLoading ? "正在生成追问回复，请等待完成后再提交。"
+    : processing ? "正在本地处理影像，完成后即可继续。"
+    : exampleLoading || pendingExampleFile ? "正在载入公开示例，请等待图片处理完成。"
+    : statusLoading ? "正在读取模型配置，请稍候。"
+    : actionBlocker ? `${!consent && consentNotice ? `${consentNotice} ` : ""}${actionBlocker.message}`
+    : hasImages ? "资料已就绪，可开始判读；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
+  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始判读" : "整理文字观察";
 
   return (
     <div className="app-shell" ref={workbenchRoot}>
@@ -571,7 +620,7 @@ export default function Home() {
           <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看判读结果、编辑报告草稿或继续追问。" : ""}</p>
           <div className="workspace-meta"><div className="workspace-status">
             {(statusLoading || statusError || !status.configured) && <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>}
-            <div className={`connection-status ${!statusLoading && !statusError && status.configured ? "configured" : ""}`}><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : status.configured ? "模型已配置" : "模型未配置"}<button title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>
+            <div className={`connection-status ${!statusLoading && !statusError && status.configured ? "configured" : ""}`}><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : status.configured ? "模型已配置" : "模型未配置"}<button ref={configurationButton} title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>
           </div>
           <ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/>
           </div>
@@ -583,6 +632,8 @@ export default function Home() {
               <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
               <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>
               {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
+              <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
+                <summary className="supplementary-summary"><span><strong>补充信息{hasImages ? "（选填）" : "与文字观察"}</strong><small>{hasImages ? "上传影像后可自动识别；已有检查资料与临床背景可在此补充。" : "仅整理文字时，请选择检查部位并填写人工观察。"}</small></span><ChevronDown size={16} aria-hidden="true"/></summary>
               <fieldset className="exam-fields" aria-describedby="exam-fields-hint">
                 <legend>检查资料</legend>
                 {images.some((image) => image.studyHints) && <div className="dicom-study-hints" role="note"><strong>DICOM 文件中的检查提示</strong>{images.map((image, index) => image.studyHints && <p key={image.id}>影像 {index + 1}：{[image.studyHints.bodyPart, image.studyHints.anatomy, image.studyHints.laterality, image.studyHints.projection].filter(Boolean).join(" · ") || "未提供可用提示"}</p>)}<small>提示仅供核实，不自动视为已确认部位；仍以本次影像核对为准。</small></div>}
@@ -600,24 +651,28 @@ export default function Home() {
               <div className="card clinical-card" id="clinical-information">
                 <div className="card-toolbar"><span><ClipboardCheck size={16}/>临床信息</span><span className="muted-small">按已知资料填写</span></div>
                 <div className="clinical-fields">
-                  <label className="field-label">临床背景<span className="field-hint">症状、病程与相关病史</span><textarea ref={clinicalInput} value={clinicalContext} rows={3} maxLength={3000} onChange={(event) => editInput(setClinicalContext, event.target.value)} placeholder="按原始资料填写症状、病程与检查原因。请勿填写姓名、住院号等个人信息。"/></label>
-                  <label className="field-label">影像观察<span className="field-hint">医师已观察到的征象</span><textarea value={observations} rows={4} maxLength={4000} onChange={(event) => editInput(setObservations, event.target.value)} placeholder={hasImages ? "记录您已注意到的位置、范围、形态、密度变化等征象，可留空。" : "未上传影像时，请填写需要整理的人工观察；模型不会自行读取或补全影像征象。"}/></label>
+                  <label className="field-label" htmlFor="clinical-context">临床背景<span className="field-hint">症状、病程与相关病史</span><textarea id="clinical-context" value={clinicalContext} rows={3} maxLength={3000} onChange={(event) => editInput(setClinicalContext, event.target.value)} placeholder="按原始资料填写症状、病程与检查原因。请勿填写姓名、住院号等个人信息。"/></label>
+                  <label className="field-label" htmlFor="observations">影像观察<span className="field-hint">医师已观察到的征象</span><textarea id="observations" value={observations} rows={4} maxLength={4000} onChange={(event) => editInput(setObservations, event.target.value)} placeholder={hasImages ? "记录您已注意到的位置、范围、形态、密度变化等征象，可留空。" : "未上传影像时，请填写需要整理的人工观察；模型不会自行读取或补全影像征象。"}/></label>
                   {!hasImages && <p className="text-only-notice"><Info size={15} aria-hidden="true"/><span>未上传影像：仅整理人工观察，不读取影像像素。</span></p>}
                   <label className="field-label">重点复核问题<span className="optional">选填</span><input value={question} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/></label>
                 </div>
               </div>
               <div className="input-completeness"><div><ClipboardCheck size={14}/><strong>输入检查</strong><span>仅检查是否填写，不评价医学质量</span></div><ul>{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12}/> : <span className="presence-dot"/>}{item.label}<small>{item.present ? "已提供" : "未提供"}</small></li>)}</ul></div>
-              <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {recipients || "配置后显示的模型服务"} 处理，并由医师复核结果。</span></label>
+              </details>
               </div>
               <div className="input-action-bar">
-              <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && !canAnalyze}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
+              <label className="consent-box"><input ref={consentInput} type="checkbox" checked={consent} aria-describedby="analysis-readiness" onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); setConsentNotice(""); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {recipients || "配置后显示的模型服务"} 处理，并由医师复核结果。</span></label>
+              <div className="input-action-row">
+              <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
+              <p id="analysis-readiness" className="action-readiness" role="status" aria-live="polite" aria-atomic="true">{canAnalyze ? <Check size={14} aria-hidden="true"/> : <Info size={14} aria-hidden="true"/>}<span>{actionReadiness}</span></p>
+              </div>
               <p className={`input-footnote${error || uploadError ? " input-error-summary" : ""}`} role={error || uploadError ? "alert" : undefined}>{error || uploadError ? <Info size={12}/> : <LockKeyhole size={12}/>}<span>{error ? "提交未完成，请在结果栏查看原因。" : uploadError ? "部分图片未添加，请在影像区查看原因。" : "本站不持久保存病例；服务提供方按其政策处理输入。"}</span></p>
               </div>
             </section>
 
             <section className="result-section" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">辅助判读</h2>{analysis ? <span className="result-ready"><Check size={12}/>已生成</span> : <span className="section-context">所见、复核与报告</span>}</div>
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
-                {pendingReview ? <div className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
+                {pendingReview ? <div ref={studyReviewRegion} className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
                   <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                   <StudyReviewPanel review={pendingReview.review} selection={{ bodyPart: pendingReview.input.bodyPart, anatomy: pendingReview.input.anatomy || "不明", laterality: pendingReview.input.laterality || "不明" }} onConfirm={confirmStudy} onDismiss={dismissStudyReview} disabled={busy}/>
