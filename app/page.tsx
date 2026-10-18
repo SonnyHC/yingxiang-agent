@@ -740,7 +740,28 @@ export default function Home() {
           
         </main>
       </div>
-      {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button><div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div><ol className="help-steps" data-help-motion><li><strong>上传与判读</strong><p>支持胸部、四肢骨关节、脊柱、骨盆、腹部、头颅、颌面与鼻窦、颈部软组织的普通平片；列表之外选择“其他部位”并填写具体位置。默认自动识别，上传后无需先选择部位即可提交；无图文字整理须先明确部位。可手动填写已知的部位、左右侧和体位；识别不明确时仍需核实，不自动假定正位或侧别。同次检查最多 4 张 PNG、JPEG、WebP 或受支持的普通摄影 DICOM，DICOM 仅支持单帧 CR/DX 原生未压缩格式，压缩、多帧和其他类别会明确拒绝；具体限额见上传区。DICOM 在本地解码为当前显示的图像后提交，不上传原文件或元数据。普通图片单文件不超过 8 MiB，DICOM 原文件不超过 64 MiB；处理后图片合计不超过 8 MiB。确认授权后提交；没有影像时只能整理已填写的人工观察。</p></li><li><strong>核对检查资料</strong><p>有图时先逐图核对类别、可读性与部位。核对可能出错，遇到不确定部位时请对照原始资料确认并核实逐图体位；确认前不生成报告。类别不支持、不可读或部位明确冲突时需修改资料，不能强行继续。普通颌面骨平片与牙科专用影像不同，后者不在支持范围内。</p></li><li><strong>复核与导出</strong><p>对照原始资料核对影像所见、鉴别依据及缺失信息。修改草稿后需重新确认复核。导出文本保留检查资料、模型信息和局限，不构成正式医疗报告。更改影像、部位、侧别、体位或文字资料后，旧结果与追问失效，需重新确认并提交。</p></li></ol><div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p><strong>关于数据</strong>选择图片时，文件仅在浏览器内处理。提交实时请求后，资料按模型分工发送至 {recipients || "配置后显示的模型服务"}。初读模型接收所提交的影像（如有）和文字；复核模型接收的资料见“模型分工”。本站不持久保存病例，也不将病例写入浏览器本地存储。模型服务按各自政策处理请求。浏览器处理会移除文件元数据，画面内的个人信息仍须自行遮除。</p></div><p className="help-limit" data-help-motion>当前版本尚未进行临床验证，不能用于真实患者的诊断、分诊或治疗决策。当前范围仅限上述普通摄影，不支持 CT、MRI、乳腺摄影、牙科专用影像、透视等专用影像；DICOM 仅支持上传区列明的普通摄影格式。</p><p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p><button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button></section></div>}
+      {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
+        <section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+          <button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button>
+          <div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div>
+          <ol className="help-steps" data-help-motion>
+            <li><strong>上传影像</strong><p>您可添加同次检查的 X 光片（最多 4 张），也可选择教学示例。部位由系统自动识别，补充信息可选。</p></li>
+            <li><strong>开始分析</strong><p>您勾选按钮上方的资料使用授权后，点击“开始 AI 辅助分析”。页面若提示缺项或待核对，您可点击主按钮前往处理。</p></li>
+            <li><strong>核对与导出</strong><p>医师需在“报告草稿”中核对、修改并确认复核。您可点击“导出完整记录”保存 TXT 文件。</p></li>
+          </ol>
+          <details className="help-details">
+            <summary>文件要求与其他说明</summary>
+            <p>普通图片支持 PNG、JPEG、WebP，每张不超过 8 MiB。DICOM 原文件不超过 64 MiB，仅支持单帧 CR/DX 原生未压缩灰度片，其中 DX 限 For Presentation 类型。处理后的图片合计不超过 8 MiB。</p>
+            <p>工作台仅支持普通 X 光，不支持 CT、MRI、乳腺摄影、牙科专用影像或透视。类别不支持、不可读或部位冲突的影像需更换或补正；资料待确认时，您需对照原图核实后继续。</p>
+            <p>无影像时，您需选择检查部位、填写人工观察并确认授权，系统仅整理文字。资料更改后，旧结果与追问会清除，您需重新授权并分析。草稿修改后，原复核勾选会清除；导出文件保留当前复核状态，不含追问对话。</p>
+            <p>图片在提交前仅由浏览器处理，原 DICOM 和文件元数据不会提交；画面内的个人信息需您自行遮除。各模型接收的内容见右上角“AI 分析流程”。</p>
+            <p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p>
+          </details>
+          <div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p>您需先遮除姓名等个人信息。提交后，资料会发送至 {recipients || "配置后显示的模型服务"}；本站不持久保存病例，模型服务按各自政策处理。</p></div>
+          <p className="help-limit" data-help-motion>当前版本仅供教学科研，未经临床验证，不能用于真实患者的诊断、分诊或治疗决策。</p>
+          <button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button>
+        </section>
+      </div>}
     </div>
   );
 }
