@@ -187,8 +187,8 @@ export default function Home() {
   const completeness = [
     { label: "影像", present: hasImages },
     { label: "体位", present: projection !== "体位不明" || (hasImages && images.every((image) => image.projection && image.projection !== "体位不明")) },
-    { label: "临床背景", present: Boolean(clinicalContext.trim()) },
-    { label: "医师观察", present: Boolean(observations.trim()) },
+    { label: "症状与病史", present: Boolean(clinicalContext.trim()) },
+    { label: "医师初步所见", present: Boolean(observations.trim()) },
   ];
 
   useEffect(() => {
@@ -213,7 +213,7 @@ export default function Home() {
     if (busy) return;
     if (consent) setConsentNotice("示例资料已替换，原授权已撤销。");
     setSupplementaryOpen(true);
-    clearResult(); setConsent(false); setImages([]); setInputNotice("已选择公开影像示例。请核对示例资料与来源，确认授权后再提交。");
+    clearResult(); setConsent(false); setImages([]); setInputNotice("");
     const group = BODY_PARTS.includes(example.bodyPart as BodyPart) ? example.bodyPart as BodyPart : "部位不明";
     const exampleProfile = RADIOGRAPHY_PROFILES[group];
     setBodyPart(group); setAnatomy(exampleProfile.anatomies.includes(example.anatomy) ? example.anatomy : exampleProfile.allowCustomAnatomy ? example.anatomy.slice(0, 40) : "");
@@ -339,7 +339,7 @@ export default function Home() {
   }
   function invalidateInput() {
     if (consent) setConsentNotice("检查资料已更改，原授权已撤销。");
-    if (analysis || pendingReview || loading || chatLoading) setInputNotice("检查资料已变更，原结果与追问已清除。请重新确认授权并提交。");
+    if (analysis || pendingReview || loading || chatLoading) setInputNotice("检查资料已修改，请重新分析。原结果与追问已清除，请重新确认资料使用授权后提交。");
     clearResult(); setConsent(false);
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
@@ -354,7 +354,7 @@ export default function Home() {
   }
   function changeImages(next: UploadedRadiograph[]) {
     invalidateInput();
-    if (!images.length && next.length) setSupplementaryOpen(false);
+    if (!images.length && next.length) setSupplementaryOpen(true);
     else if (images.length && !next.length) setSupplementaryOpen(true);
     setImages(next);
   }
@@ -592,7 +592,7 @@ export default function Home() {
     : selectionRequired ? { target: "body-part", message: "请上传影像；仅整理文字时，须先选择检查部位并填写人工观察。" }
     : customAnatomyRequired ? { target: "anatomy", message: "已选择其他部位，请填写具体解剖部位。" }
     : !hasImages && !observations.trim() ? { target: "observations", message: "未上传影像，请填写需要整理的人工观察。" }
-    : !consent ? { target: "consent", message: "请先勾选上方授权，确认本次资料可以发送给模型服务。" }
+    : !consent ? { target: "consent", message: "请勾选资料使用授权，再开始分析或整理医师所见。" }
     : null;
   const actionReadiness = loading ? "正在分析，可随时取消本次请求。"
     : chatLoading ? "正在生成追问回复，请等待完成后再提交。"
@@ -600,8 +600,8 @@ export default function Home() {
     : exampleLoading || pendingExampleFile ? "正在载入公开示例，请等待图片处理完成。"
     : statusLoading ? "正在读取模型配置，请稍候。"
     : actionBlocker ? `${!consent && consentNotice ? `${consentNotice} ` : ""}${actionBlocker.message}`
-    : hasImages ? "资料已就绪，可开始判读；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
-  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始判读" : "整理文字观察";
+    : hasImages ? "资料已就绪，可开始 AI 辅助分析；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
+  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
 
   return (
     <div className="app-shell" ref={workbenchRoot}>
@@ -610,34 +610,30 @@ export default function Home() {
       <div className="main-shell" inert={helpOpen}>
         <header className="topbar" data-entry="header">
           <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
-          <span className="product-context">多部位 X 光辅助阅片 Agent</span>
-          <div className="topbar-right"><span className="prototype-pill">教学科研原型</span><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18}/>使用说明</button></div>
+          <span className="product-context">多部位 X 线影像辅助分析工作台</span>
+          <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18}/>使用说明</button></div>
         </header>
         <main id="workspace" className="main-content">
-          <div className="page-heading">
-            <div className="heading-copy" data-entry="heading"><h1>多部位阅片工作台</h1><p className="heading-description">普通 X 光 · 同次检查 · 人工复核</p></div>
-          </div>
-          <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看判读结果、编辑报告草稿或继续追问。" : ""}</p>
-          <div className="workspace-meta"><div className="workspace-status">
+          <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看AI 分析结果、编辑报告草稿或继续追问。" : ""}</p>
+          {(statusLoading || statusError || !status.configured) && <div className="workspace-meta"><div className="workspace-status">
             {(statusLoading || statusError || !status.configured) && <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>}
-            <div className={`connection-status ${!statusLoading && !statusError && status.configured ? "configured" : ""}`}><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : status.configured ? "模型已配置" : "模型未配置"}<button ref={configurationButton} title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>
+            {(statusLoading || statusError || !status.configured) && <div className="connection-status"><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : "模型未配置"}<button ref={configurationButton} title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>}
           </div>
-          <ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/>
-          </div>
+          </div>}
           {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <div className="workspace-grid">
             <section className="input-section" data-entry="input" aria-labelledby="input-heading">
-              <div className="section-heading"><h2 id="input-heading">输入资料</h2></div>
-              <div className="pane-scroll input-scroll" ref={inputScroll} tabIndex={0} role="region" aria-label="输入资料滚动区域">
+              <div className="section-heading"><h2 id="input-heading">检查资料</h2></div>
+              <div className="pane-scroll input-scroll" ref={inputScroll} tabIndex={0} role="region" aria-label="检查资料滚动区域">
               <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
               <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>
               {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
               <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
-                <summary className="supplementary-summary"><span><strong>补充信息{hasImages ? "（选填）" : "与文字观察"}</strong><small>{hasImages ? "上传影像后可自动识别；已有检查资料与临床背景可在此补充。" : "仅整理文字时，请选择检查部位并填写人工观察。"}</small></span><ChevronDown size={16} aria-hidden="true"/></summary>
-              <fieldset className="exam-fields" aria-describedby="exam-fields-hint">
-                <legend>检查资料</legend>
+                <summary className="supplementary-summary"><span><strong>补充信息{hasImages ? "（选填）" : ""}</strong></span><ChevronDown size={16} aria-hidden="true"/></summary>
+              <fieldset className="exam-fields">
+                <legend>检查部位与体位</legend>
                 {images.some((image) => image.studyHints) && <div className="dicom-study-hints" role="note"><strong>DICOM 文件中的检查提示</strong>{images.map((image, index) => image.studyHints && <p key={image.id}>影像 {index + 1}：{[image.studyHints.bodyPart, image.studyHints.anatomy, image.studyHints.laterality, image.studyHints.projection].filter(Boolean).join(" · ") || "未提供可用提示"}</p>)}<small>提示仅供核实，不自动视为已确认部位；仍以本次影像核对为准。</small></div>}
-                <p id="exam-fields-hint">上传后可直接分析，系统先识别检查部位与体位。也可按已知资料手动指定；无法确认的信息不会自动补全。</p>
+                
                 <div className="field-row">
                   <label className="field-label" htmlFor="body-part">检查部位<div className="select-wrap"><select id="body-part" value={bodyPart} disabled={processing} onChange={(event) => changeBodyPart(event.target.value as BodyPart)}>{BODY_PARTS.map((item) => <option key={item} value={item}>{item === "部位不明" ? "自动识别（上传影像后）" : item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
                   <label className="field-label" htmlFor="anatomy">具体部位{profile.allowCustomAnatomy ? <input id="anatomy" value={anatomy} disabled={processing} maxLength={40} placeholder="填写具体解剖部位，最多 40 字" onChange={(event) => editInput(setAnatomy, event.target.value)}/> : <div className="select-wrap"><select id="anatomy" value={anatomy} disabled={processing || bodyPart === "部位不明"} onChange={(event) => editInput(setAnatomy, event.target.value)}><option value="">{bodyPart === "部位不明" ? "随影像识别" : "待核实"}</option>{profile.anatomies.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div>}</label>
@@ -646,18 +642,17 @@ export default function Home() {
                   <label className="field-label" htmlFor="laterality">左右侧<div className="select-wrap"><select id="laterality" value={laterality} disabled={processing} onChange={(event) => { invalidateInput(); setLaterality(event.target.value as (typeof LATERALITY_OPTIONS)[number]); }}>{lateralities.map((item) => <option key={item} value={item}>{item === "不明" ? "自动识别 / 未提供" : item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
                   <label className="field-label" htmlFor="exam-projection">检查整体体位<div className="select-wrap"><select id="exam-projection" value={projection} disabled={processing} onChange={(event) => editInput(setProjection, event.target.value)}>{profile.projections.map((item) => <option key={item} value={item}>{projectionLabel(item, true)}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
                 </div>
-                <p className="exam-view-hint">未手动标注的体位将尝试自动识别；无法确定时会保留待核实状态。有歧义、不可读或类别不支持时，系统仍会暂停并要求核实。</p>
+                
               </fieldset>
               <div className="card clinical-card" id="clinical-information">
-                <div className="card-toolbar"><span><ClipboardCheck size={16}/>临床信息</span><span className="muted-small">按已知资料填写</span></div>
+                <div className="card-toolbar"><span><ClipboardCheck size={16}/>临床资料</span></div>
                 <div className="clinical-fields">
-                  <label className="field-label" htmlFor="clinical-context">临床背景<span className="field-hint">症状、病程与相关病史</span><textarea id="clinical-context" value={clinicalContext} rows={3} maxLength={3000} onChange={(event) => editInput(setClinicalContext, event.target.value)} placeholder="按原始资料填写症状、病程与检查原因。请勿填写姓名、住院号等个人信息。"/></label>
-                  <label className="field-label" htmlFor="observations">影像观察<span className="field-hint">医师已观察到的征象</span><textarea id="observations" value={observations} rows={4} maxLength={4000} onChange={(event) => editInput(setObservations, event.target.value)} placeholder={hasImages ? "记录您已注意到的位置、范围、形态、密度变化等征象，可留空。" : "未上传影像时，请填写需要整理的人工观察；模型不会自行读取或补全影像征象。"}/></label>
-                  {!hasImages && <p className="text-only-notice"><Info size={15} aria-hidden="true"/><span>未上传影像：仅整理人工观察，不读取影像像素。</span></p>}
-                  <label className="field-label">重点复核问题<span className="optional">选填</span><input value={question} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/></label>
+                  <label className="field-label" htmlFor="clinical-context">症状与病史<textarea id="clinical-context" value={clinicalContext} rows={3} maxLength={3000} onChange={(event) => editInput(setClinicalContext, event.target.value)} placeholder="填写症状、病程、相关病史及检查目的。请勿填写姓名、住院号等个人信息。"/></label>
+                  <label className="field-label" htmlFor="observations">医师初步所见<textarea id="observations" value={observations} rows={4} maxLength={4000} onChange={(event) => editInput(setObservations, event.target.value)} placeholder={hasImages ? "记录您已注意到的位置、范围、形态、密度变化等征象，可留空。" : "未上传影像时，请填写需要整理的人工观察；模型不会自行读取或补全影像征象。"}/></label>
+                  <label className="field-label"><span className="clinical-section-title">需重点关注的问题</span><span className="optional">选填</span><input value={question} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/></label>
                 </div>
               </div>
-              <div className="input-completeness"><div><ClipboardCheck size={14}/><strong>输入检查</strong><span>仅检查是否填写，不评价医学质量</span></div><ul>{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12}/> : <span className="presence-dot"/>}{item.label}<small>{item.present ? "已提供" : "未提供"}</small></li>)}</ul></div>
+              <div className="input-completeness"><div><ClipboardCheck size={14}/><strong>资料填写情况</strong></div><ul>{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12}/> : <span className="presence-dot"/>}{item.label}<small>{item.present ? "已提供" : "未提供"}</small></li>)}</ul></div>
               </details>
               </div>
               <div className="input-action-bar">
@@ -666,11 +661,11 @@ export default function Home() {
               <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
               <p id="analysis-readiness" className="action-readiness" role="status" aria-live="polite" aria-atomic="true">{canAnalyze ? <Check size={14} aria-hidden="true"/> : <Info size={14} aria-hidden="true"/>}<span>{actionReadiness}</span></p>
               </div>
-              <p className={`input-footnote${error || uploadError ? " input-error-summary" : ""}`} role={error || uploadError ? "alert" : undefined}>{error || uploadError ? <Info size={12}/> : <LockKeyhole size={12}/>}<span>{error ? "提交未完成，请在结果栏查看原因。" : uploadError ? "部分图片未添加，请在影像区查看原因。" : "本站不持久保存病例；服务提供方按其政策处理输入。"}</span></p>
+              {(error || uploadError) && <p className="input-footnote input-error-summary" role="alert"><Info size={12}/><span>{error ? "提交未完成，请在结果栏查看原因。" : "部分图片未添加，请在影像区查看原因。"}</span></p>}
               </div>
             </section>
 
-            <section className="result-section" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">辅助判读</h2>{analysis ? <span className="result-ready"><Check size={12}/>已生成</span> : <span className="section-context">所见、复核与报告</span>}</div>
+            <section className="result-section" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">AI 辅助分析结果</h2>{analysis && <span className="result-ready"><Check size={12}/>已生成</span>}</div>
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
                 {pendingReview ? <div ref={studyReviewRegion} className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
@@ -678,21 +673,21 @@ export default function Home() {
                   <StudyReviewPanel review={pendingReview.review} selection={{ bodyPart: pendingReview.input.bodyPart, anatomy: pendingReview.input.anatomy || "不明", laterality: pendingReview.input.laterality || "不明" }} onConfirm={confirmStudy} onDismiss={dismissStudyReview} disabled={busy}/>
                 </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/><div className="study-request-error" role="alert"><strong>本次提交未完成</strong><p>{error}</p></div><p>请核实资料或稍后重新提交。</p></div> : loading || runOutcome === "cancelled" ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="empty-result-content">
                   <span className="empty-result-symbol" aria-hidden="true">{loading ? <LoaderCircle size={25} className="spin"/> : <FileText size={25} strokeWidth={1.5}/>}</span>
-                  <h3>{inputNotice ? "请重新提交检查资料" : "尚无判读结果"}</h3>
-                  <p>{inputNotice || (!status.configured ? "配置模型后，上传获授权的脱敏影像，或填写人工观察。" : "上传同次检查影像，确认授权后即可开始自动识别与判读。也可手动指定检查资料，或仅整理人工观察。")}</p>
+                  <h3>{inputNotice ? "等待开始分析" : "尚无分析结果"}</h3>
+                  {inputNotice && <p>{inputNotice}</p>}
                   <dl className="result-content-guide" aria-label="结果内容说明">
-                    <div><dt>判读结果</dt><dd>查看主要观察与需要核实的问题。</dd></div>
+                    <div><dt>AI 分析结果</dt><dd>查看影像描述及待医师确认的问题。</dd></div>
                     <div><dt>报告草稿</dt><dd>编辑并复核草稿，导出完整记录。</dd></div>
-                    <div><dt>追问讨论</dt><dd>围绕当前结果补充提问。</dd></div>
+                    <div><dt>补充提问</dt><dd>围绕当前结果补充提问。</dd></div>
                   </dl>
                 </div> : <>
                   <div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : hasImages ? "待医师复核" : "仅整理文字 · 未读取影像"}</span></div>
                   <div className="result-exam-context"><strong>{examLabel}</strong><span>{hasImages ? `${images.length} 张影像` : "无影像输入"} · {projectionLabel(displayStudy.projection)}{resolvedStudy?.source === "model" ? " · 自动识别，待核实" : ""}</span></div>
-                  <div className="result-tabs" role="tablist" aria-label="辅助判读内容" onKeyDown={navigateResultTabs}>
+                  <div className="result-tabs" role="tablist" aria-label="AI 辅助分析结果内容" onKeyDown={navigateResultTabs}>
                     <span className="tab-indicator" aria-hidden="true"/>
-                    <button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>判读结果</button>
+                    <button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>AI 分析结果</button>
                     <button id="draft-tab" role="tab" tabIndex={tab === "draft" ? 0 : -1} aria-selected={tab === "draft"} aria-controls="draft-panel" className={tab === "draft" ? "selected" : ""} onClick={() => setTab("draft")}><FileText size={15}/>报告草稿</button>
-                    <button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>追问讨论</button>
+                    <button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>补充提问</button>
                   </div>
                   {tab === "findings" && <div data-result-motion role="tabpanel" tabIndex={0} id="findings-panel" aria-labelledby="findings-tab" className="result-body">
                     <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
@@ -706,7 +701,7 @@ export default function Home() {
                       <details className="finding-evidence"><summary className="result-details-summary">查看判断依据<ChevronDown size={14}/></summary><dl><dt>依据</dt><dd>{finding.basis}</dd></dl></details>
                     </div>)}</div></ReportSection>
                     {analysis.report.differentials.length > 0 && <ReportSection title="鉴别思路"><div className="differentials">{analysis.report.differentials.map((item, index) => <details key={index}><summary className="result-details-summary"><span>{String(index + 1).padStart(2, "0")}</span><strong>{item.name}</strong><ChevronDown size={14}/></summary><dl><dt>支持依据</dt><dd>{item.support}</dd><dt>反对或缺失依据</dt><dd>{item.against}</dd><dt>下一步核实</dt><dd>{item.nextCheck}</dd></dl></details>)}</div></ReportSection>}
-                    {analysis.report.questions.length > 0 && <div className="missing-information"><div className="missing-heading"><CircleHelp size={16}/><h4>待补充的信息</h4><span>由使用者核实</span></div><p>请查阅原始资料后补充。不确定时保留未知，不要让模型代答。</p><ul>{analysis.report.questions.map((item, index) => <li key={index}><span>{String(index + 1).padStart(2, "0")}</span>{item}</li>)}</ul><button className="secondary-button" onClick={supplementInputs}><ClipboardCheck size={14}/>返回补充临床信息<ArrowRight size={13}/></button><small>修改输入后需重新运行，原结果与复核状态将清除。</small></div>}
+                    {analysis.report.questions.length > 0 && <div className="missing-information"><div className="missing-heading"><CircleHelp size={16}/><h4>待补充的信息</h4><span>由使用者核实</span></div><p>请查阅原始资料后补充。不确定时保留未知，不要让模型代答。</p><ul>{analysis.report.questions.map((item, index) => <li key={index}><span>{String(index + 1).padStart(2, "0")}</span>{item}</li>)}</ul><button className="secondary-button" onClick={supplementInputs}><ClipboardCheck size={14}/>返回补充临床资料<ArrowRight size={13}/></button><small>修改输入后需重新运行，原结果与复核状态将清除。</small></div>}
                     <details className="limitations-details"><summary><Info size={14}/>局限与参考资料<ChevronDown size={14}/></summary><ul className="plain-list">{analysis.report.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul><p className="reference-context">以下资料用于背景核查，不能单独证明本例影像结论。</p><div className="references">{analysis.report.references.filter((reference) => /^https?:\/\//i.test(reference.url)).map((reference, index) => <a key={index} href={reference.url} target="_blank" rel="noreferrer"><BookOpen size={14}/><span>{reference.title}<small>{reference.note}</small></span><ArrowRight size={13}/></a>)}</div></details>
                     <details className="technical-details">
                       <summary className="result-details-summary"><Info size={15}/><span>技术详情</span><ChevronDown size={14}/></summary>
@@ -737,22 +732,22 @@ export default function Home() {
                     {chatError && <div role="alert" className="error-message"><Info size={16}/>{chatError}</div>}
                     <form className="chat-form" onSubmit={(event) => void sendChat(event)}><input aria-label="输入追问内容" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={2000} disabled={chatLoading} placeholder="例如：这个判断还缺少哪些依据？"/><button type="submit" disabled={!chatInput.trim() || chatLoading} aria-label="发送追问"><Send size={17}/></button></form>
                   </div>}
-                  <div className="result-footer"><ShieldCheck size={13}/><span>供医师复核 · 不作为独立诊断依据</span><span>{displayTime(analysis.generatedAt)}</span></div></>}
+                  <div className="result-footer"><span>{displayTime(analysis.generatedAt)}</span></div></>}
               </div>
-              <div className="principle-note"><p>结果须由医师复核。本原型未经临床验证，不生成病灶标注或未经校准的置信度。</p></div>
+              
             </section>
           </div>
-          <footer className="page-footer"><span>仅供医师参考，不能作为诊断证明</span></footer>
+          
         </main>
       </div>
-      {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2><p className="modal-subtitle" data-help-motion>多部位普通 X 光辅助阅片，用于教学与科研。</p><ol className="help-steps" data-help-motion><li><strong>上传与判读</strong><p>支持胸部、四肢骨关节、脊柱、骨盆、腹部、头颅、颌面与鼻窦、颈部软组织的普通平片；列表之外选择“其他部位”并填写具体位置。默认自动识别，上传后无需先选择部位即可提交；无图文字整理须先明确部位。可手动填写已知的部位、左右侧和体位；识别不明确时仍需核实，不自动假定正位或侧别。同次检查最多 4 张 PNG、JPEG、WebP 或受支持的普通摄影 DICOM，DICOM 仅支持单帧 CR/DX 原生未压缩格式，压缩、多帧和其他类别会明确拒绝；具体限额见上传区。DICOM 在本地解码为当前显示的图像后提交，不上传原文件或元数据。普通图片单文件不超过 8 MiB，DICOM 原文件不超过 64 MiB；处理后图片合计不超过 8 MiB。确认授权后提交；没有影像时只能整理已填写的人工观察。</p></li><li><strong>核对检查资料</strong><p>有图时先逐图核对类别、可读性与部位。核对可能出错，遇到不确定部位时请对照原始资料确认并核实逐图体位；确认前不生成报告。类别不支持、不可读或部位明确冲突时需修改资料，不能强行继续。普通颌面骨平片与牙科专用影像不同，后者不在支持范围内。</p></li><li><strong>复核与导出</strong><p>对照原始资料核对影像所见、鉴别依据及缺失信息。修改草稿后需重新确认复核。导出文本保留检查资料、模型信息和局限，不构成正式医疗报告。更改影像、部位、侧别、体位或文字资料后，旧结果与追问失效，需重新确认并提交。</p></li></ol><div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p><strong>关于数据</strong>选择图片时，文件仅在浏览器内处理。提交实时请求后，资料按模型分工发送至 {recipients || "配置后显示的模型服务"}。初读模型接收所提交的影像（如有）和文字；复核模型接收的资料见“模型分工”。本站不持久保存病例，也不将病例写入浏览器本地存储。模型服务按各自政策处理请求。浏览器处理会移除文件元数据，画面内的个人信息仍须自行遮除。</p></div><p className="help-limit" data-help-motion>当前版本尚未进行临床验证，不能用于真实患者的诊断、分诊或治疗决策。当前范围仅限上述普通摄影，不支持 CT、MRI、乳腺摄影、牙科专用影像、透视等专用影像；DICOM 仅支持上传区列明的普通摄影格式。</p><p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p><button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button></section></div>}
+      {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}><section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button><div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div><ol className="help-steps" data-help-motion><li><strong>上传与判读</strong><p>支持胸部、四肢骨关节、脊柱、骨盆、腹部、头颅、颌面与鼻窦、颈部软组织的普通平片；列表之外选择“其他部位”并填写具体位置。默认自动识别，上传后无需先选择部位即可提交；无图文字整理须先明确部位。可手动填写已知的部位、左右侧和体位；识别不明确时仍需核实，不自动假定正位或侧别。同次检查最多 4 张 PNG、JPEG、WebP 或受支持的普通摄影 DICOM，DICOM 仅支持单帧 CR/DX 原生未压缩格式，压缩、多帧和其他类别会明确拒绝；具体限额见上传区。DICOM 在本地解码为当前显示的图像后提交，不上传原文件或元数据。普通图片单文件不超过 8 MiB，DICOM 原文件不超过 64 MiB；处理后图片合计不超过 8 MiB。确认授权后提交；没有影像时只能整理已填写的人工观察。</p></li><li><strong>核对检查资料</strong><p>有图时先逐图核对类别、可读性与部位。核对可能出错，遇到不确定部位时请对照原始资料确认并核实逐图体位；确认前不生成报告。类别不支持、不可读或部位明确冲突时需修改资料，不能强行继续。普通颌面骨平片与牙科专用影像不同，后者不在支持范围内。</p></li><li><strong>复核与导出</strong><p>对照原始资料核对影像所见、鉴别依据及缺失信息。修改草稿后需重新确认复核。导出文本保留检查资料、模型信息和局限，不构成正式医疗报告。更改影像、部位、侧别、体位或文字资料后，旧结果与追问失效，需重新确认并提交。</p></li></ol><div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p><strong>关于数据</strong>选择图片时，文件仅在浏览器内处理。提交实时请求后，资料按模型分工发送至 {recipients || "配置后显示的模型服务"}。初读模型接收所提交的影像（如有）和文字；复核模型接收的资料见“模型分工”。本站不持久保存病例，也不将病例写入浏览器本地存储。模型服务按各自政策处理请求。浏览器处理会移除文件元数据，画面内的个人信息仍须自行遮除。</p></div><p className="help-limit" data-help-motion>当前版本尚未进行临床验证，不能用于真实患者的诊断、分诊或治疗决策。当前范围仅限上述普通摄影，不支持 CT、MRI、乳腺摄影、牙科专用影像、透视等专用影像；DICOM 仅支持上传区列明的普通摄影格式。</p><p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p><button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button></section></div>}
     </div>
   );
 }
 
 function modelCallLabel(role: "vision" | "review", progress: AnalysisProgress[], outcome: RunOutcome, pipeline: "single" | "dual") {
   const calls = progress.filter((item) => item.model && (pipeline === "single" ? role === "vision" : role === "vision" ? item.stage === "study-review" || item.stage === "vision" : ["checklist", "reference", "review"].includes(item.stage)));
-  if (!calls.length) return outcome === "idle" ? "尚未调用" : outcome === "running" ? "尚未进入此阶段" : "未收到此阶段的调用记录";
+  if (!calls.length) return outcome === "idle" ? "尚未开始" : outcome === "running" ? "尚未进入此阶段" : "未收到此阶段的调用记录";
   return calls.map((item) => `${item.stage === "study-review" ? "材料核对" : item.stage === "vision" ? "初读" : item.stage === "checklist" ? "清单核对" : item.stage === "reference" ? "参考资料" : "复核"} · ${item.model} · ${item.status === "done" ? "已完成调用" : outcome === "running" ? "正在调用" : "调用已开始，未收到完成记录"}`).join("；");
 }
 function RunProgress({ progress, outcome, elapsedMs, compact = false }: { progress: AnalysisProgress[]; outcome: RunOutcome; elapsedMs: number; compact?: boolean }) {
@@ -781,12 +776,12 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, p
   const reviewInputKnown = configurationKnown && review?.configured;
   const cards = [
     { role: "vision" as const, icon: ScanLine, model: vision, enabled: true,
-      title: !visionInputKnown ? "模型分析" : pipeline === "single" ? vision.imageInput ? "影像分析与报告" : "文字分析与报告" : vision.imageInput ? "首轮影像分析" : "首轮文字整理",
-      detail: !visionInputKnown ? "模型分工与支持的输入需在配置确认后显示。" : vision.imageInput ? "结合本次影像与临床资料，描述观察、质量限制和不确定性。" : "整理人工观察与临床文字，不读取影像。",
+      title: !visionInputKnown ? "模型分析" : pipeline === "single" ? vision.imageInput ? "影像分析与报告" : "文字分析与报告" : vision.imageInput ? "AI 初步分析" : "首轮文字整理",
+      detail: !visionInputKnown ? "模型分工与支持的输入需在配置确认后显示。" : vision.imageInput ? "根据本次影像及临床资料生成初步影像描述，并提示图像质量限制和不确定内容。" : "整理人工观察与临床文字，不读取影像。",
       inputKind: !visionInputKnown ? "待配置确认" : vision.imageInput ? "影像与临床文字" : "仅人工观察与临床文字" },
     { role: "review" as const, icon: Layers3, model: review, enabled: !configurationKnown || pipeline === "dual",
-      title: !reviewInputKnown ? "第二轮复核" : review.imageInput ? "第二轮图像复核" : "第二轮文字复核",
-      detail: !reviewInputKnown ? "模型分工与支持的输入需在配置确认后显示。" : review.imageInput ? "结合与首轮相同的一组影像、首轮候选观察及临床资料，复核一致、分歧和未解决事项。" : "仅复核首轮候选观察与临床文字，不读取原始影像。",
+      title: !reviewInputKnown ? "AI 二次核查" : review.imageInput ? "AI 二次核查" : "AI 二次核查（仅文字）",
+      detail: !reviewInputKnown ? "模型分工与支持的输入需在配置确认后显示。" : review.imageInput ? "根据同一组影像、初步分析及临床资料，核查分析结果，列出一致结论、差异和待确认事项。此步骤不代表医师复核。" : "仅复核首轮候选观察与临床文字，不读取原始影像。",
       inputKind: !reviewInputKnown ? "待配置确认" : review.imageInput ? "同一组影像、首轮候选观察与临床文字" : "仅首轮候选观察与临床文字" },
   ];
   const materialNotice = outcome !== "idle"
@@ -800,9 +795,9 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, p
           : "当前材料：尚未上传影像；当前分析模型仅支持文字，上传后也不能进行图像分析；仅提交文字时，整理人工观察与临床资料。";
   return <details className="model-workflow" data-entry="workflow">
     <summary className="model-workflow-summary">
-      <span>模型分工</span>
+      <span>AI 分析流程</span>
       <span className="workflow-summary-text">{configurationKnown ? `${cards[0].title}${pipeline === "dual" ? ` → ${cards[1].title}` : ""} → 医师确认` : "模型分工待配置确认"}</span>
-      <span className="workflow-mode">{loading ? "读取配置中" : failed ? "配置状态未知" : pipeline === "dual" ? "双模型流程" : "单模型模式"}</span>
+      <span className="workflow-mode">{loading ? "读取配置中" : failed ? "配置状态未知" : pipeline === "dual" ? "两阶段分析" : "单模型模式"}</span>
       <ChevronDown size={15}/>
     </summary>
     <div className="workflow-popover" tabIndex={0} role="region" aria-label="模型分工详情"><div className="model-workflow-grid">
@@ -814,9 +809,9 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, p
         <p>{!enabled ? "本次不调用复核模型" : detail}</p>
         <div className="model-role-meta">{loading ? "正在读取配置" : failed ? "无法确认当前模型" : !enabled ? "需配置复核模型后启用" : <><span>{model?.provider || "服务待配置"}</span><span>{model?.model || "模型待配置"}</span></>}</div>
         {enabled && <span className="model-input-kind">支持输入：{inputKind}</span>}
-        {enabled && <p className="model-call-status">本次分析调用：{modelCallLabel(role, progress, outcome, pipeline)}</p>}
+        {enabled && <p className="model-call-status">本次分析：{modelCallLabel(role, progress, outcome, pipeline)}</p>}
       </div>)}
-      <div className="model-role-card human-role"><div className="model-role-title"><span className="model-role-icon"><ClipboardCheck size={17}/></span><h3>人工复核</h3></div><p>核对原始资料，处理分歧，编辑报告</p><div className="model-role-meta"><ShieldCheck size={11}/>最终判断由医师完成</div></div>
+      <div className="model-role-card human-role"><div className="model-role-title"><span className="model-role-icon"><ClipboardCheck size={17}/></span><h3>医师复核</h3></div><p>对照原始影像及临床资料核对结果，处理差异并修改报告草稿。</p><div className="model-role-meta"><ShieldCheck size={11}/>最终判断由医师完成</div></div>
     </div>
     <div className="workflow-caption"><Info size={12}/><span>{materialNotice}</span></div>
     <div className="workflow-caption"><Info size={12}/><span>{loading ? "配置状态正在读取，尚未调用模型。" : failed ? "配置检查失败，请刷新后再提交。" : "“已配置”表示参数已填写；连接与输出质量仍需实际调用确认。"}</span></div>
@@ -826,5 +821,5 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, p
 }
 
 function CollaborationPanel({ trace, hasImages }: { hasImages: boolean; trace: NonNullable<Analysis["collaboration"]> }) {
-  return <div className="collaboration-panel"><div className="collaboration-notice"><Info size={15}/><p>{trace.isDemo ? "以下初读与复核记录均为预设文本，未调用模型或分析影像。" : "保留两阶段输出供逐项核查。模型之间意见一致并不等于事实已证实，分歧也不能通过简单投票解决。"}</p></div><div className="collaboration-stage"><div className="collaboration-stage-heading"><span>01</span><div><h3>初读记录</h3><p>{trace.initial.model}</p></div><span className="input-kind-tag">{trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.initial.usesImage)}</span></div><p className="initial-summary">{trace.initial.summary}</p><details className="collaboration-details"><summary>查看初读观察与质量限制<ChevronDown size={13}/></summary><ul className="plain-list">{trace.initial.quality.map((item, index) => <li key={index}>{item}</li>)}</ul><div className="findings-list">{trace.initial.findings.map((item, index) => <div className="finding-item" key={index}><span className="region-tag">{item.region}</span><p>{item.observation}</p><dl><dt>依据</dt><dd>{item.basis}</dd><dt>待核实</dt><dd>{item.uncertainty}</dd></dl></div>)}</div><div className="initial-limitations"><strong>初读局限</strong><ul className="plain-list">{trace.initial.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></div></details></div><div className="collaboration-stage"><div className="collaboration-stage-heading"><span>02</span><div><h3>复核记录</h3><p>{trace.review.model}</p></div><span className="input-kind-tag">{trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.review.usesImage)}</span></div>{!trace.isDemo && (!hasImages || trace.review.usesImage === false) && <p className="text-review-note">复核模型未读取影像，只核对初读文字与临床资料，不能视为第二次独立读片。</p>}<div className="agreement-block"><h4><CheckCheck size={15}/>一致意见<span>仍需核实</span></h4>{trace.review.agreements.length ? <ul className="plain-list">{trace.review.agreements.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="trace-empty">本次未列出明确一致意见。</p>}</div><div className="disagreement-block"><h4><Focus size={15}/>需处理的分歧<span>{trace.review.disagreements.length} 项</span></h4>{trace.review.disagreements.length ? <div className="disagreement-list">{trace.review.disagreements.map((item, index) => <article key={index} className="disagreement-item"><h5>{item.topic}</h5><dl><dt>初读</dt><dd>{item.initial}</dd><dt>复核</dt><dd>{item.review}</dd></dl><p><ClipboardCheck size={13}/><span><strong>人工核实</strong>{item.action}</span></p></article>)}</div> : <p className="trace-empty">未列出分歧，不代表两阶段结论已被证实。</p>}</div><div className="unresolved-block"><h4><CircleHelp size={15}/>仍无法确定</h4>{trace.review.unresolved.length ? <ul className="plain-list">{trace.review.unresolved.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="trace-empty">本次未单列待确认事项，仍需核对影像质量与缺失信息。</p>}</div></div><div className="trace-boundary"><ShieldCheck size={15}/><p>查看“判读结果”中的信息缺口和参考资料，再对照原始资料完成报告复核。外部参考资料不构成本例诊断证据。</p></div></div>;
+  return <div className="collaboration-panel"><div className="collaboration-notice"><Info size={15}/><p>{trace.isDemo ? "以下初读与复核记录均为预设文本，未调用模型或分析影像。" : "保留两阶段输出供逐项核查。模型之间意见一致并不等于事实已证实，分歧也不能通过简单投票解决。"}</p></div><div className="collaboration-stage"><div className="collaboration-stage-heading"><span>01</span><div><h3>初读记录</h3><p>{trace.initial.model}</p></div><span className="input-kind-tag">{trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.initial.usesImage)}</span></div><p className="initial-summary">{trace.initial.summary}</p><details className="collaboration-details"><summary>查看初读观察与质量限制<ChevronDown size={13}/></summary><ul className="plain-list">{trace.initial.quality.map((item, index) => <li key={index}>{item}</li>)}</ul><div className="findings-list">{trace.initial.findings.map((item, index) => <div className="finding-item" key={index}><span className="region-tag">{item.region}</span><p>{item.observation}</p><dl><dt>依据</dt><dd>{item.basis}</dd><dt>待核实</dt><dd>{item.uncertainty}</dd></dl></div>)}</div><div className="initial-limitations"><strong>初读局限</strong><ul className="plain-list">{trace.initial.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></div></details></div><div className="collaboration-stage"><div className="collaboration-stage-heading"><span>02</span><div><h3>复核记录</h3><p>{trace.review.model}</p></div><span className="input-kind-tag">{trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.review.usesImage)}</span></div>{!trace.isDemo && (!hasImages || trace.review.usesImage === false) && <p className="text-review-note">复核模型未读取影像，只核对初读文字与临床资料，不能视为第二次独立读片。</p>}<div className="agreement-block"><h4><CheckCheck size={15}/>一致意见<span>仍需核实</span></h4>{trace.review.agreements.length ? <ul className="plain-list">{trace.review.agreements.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="trace-empty">本次未列出明确一致意见。</p>}</div><div className="disagreement-block"><h4><Focus size={15}/>需处理的分歧<span>{trace.review.disagreements.length} 项</span></h4>{trace.review.disagreements.length ? <div className="disagreement-list">{trace.review.disagreements.map((item, index) => <article key={index} className="disagreement-item"><h5>{item.topic}</h5><dl><dt>初读</dt><dd>{item.initial}</dd><dt>复核</dt><dd>{item.review}</dd></dl><p><ClipboardCheck size={13}/><span><strong>人工核实</strong>{item.action}</span></p></article>)}</div> : <p className="trace-empty">未列出分歧，不代表两阶段结论已被证实。</p>}</div><div className="unresolved-block"><h4><CircleHelp size={15}/>仍无法确定</h4>{trace.review.unresolved.length ? <ul className="plain-list">{trace.review.unresolved.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="trace-empty">本次未单列待确认事项，仍需核对影像质量与缺失信息。</p>}</div></div><div className="trace-boundary"><ShieldCheck size={15}/><p>查看“AI 分析结果”中的信息缺口和参考资料，再对照原始资料完成报告复核。外部参考资料不构成本例诊断证据。</p></div></div>;
 }

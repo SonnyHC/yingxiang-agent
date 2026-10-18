@@ -93,6 +93,8 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
 .input-completeness > div { flex-wrap: wrap; row-gap: 4px; }
 .input-completeness > div > span { color: var(--color-ink-secondary); }
 .input-completeness ul { margin-top: 12px; }
+.input-completeness li.present small { color: var(--color-accent); }
+.input-completeness li.missing small { color: var(--color-muted); }
 .supplementary-details { min-width: 0; margin-top: 16px; border: 1px solid var(--color-glass-line); border-radius: 12px; background: var(--color-glass-chrome); }
 .supplementary-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 12px 14px; border-radius: 11px; cursor: pointer; list-style: none; }
 .supplementary-summary::-webkit-details-marker { display: none; }
@@ -311,3 +313,46 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
 .dicom-study-hints small { display: block; color: var(--color-muted); line-height: 1.7; margin-top: 8px; }
 
 .run-call-summary { display: block; color: var(--color-accent); font-size: 12px; margin: 3px 0 8px; }
+
+/* Align the workbench title and analysis workflow control. */
+.page-heading { position: relative; z-index: 6; align-items: center; justify-content: space-between; }
+@media (min-width: 1024px) and (min-height: 600px) {
+  .page-heading { flex-wrap: nowrap; }
+  .page-heading .heading-copy { flex: 1; flex-wrap: wrap; }
+}
+@media (max-width: 1023px), (max-height: 599px) {
+  .page-heading { flex-wrap: wrap; }
+  .page-heading .heading-copy { flex-basis: 100%; }
+}
+
+.page-heading > .model-workflow:only-child { margin-left: auto; }
+
+/* Keep the workflow control immediately before the help action. */
+.topbar-right > .model-workflow { width: auto; }
+.topbar-right .workflow-summary-text { display: none; }
+.topbar-right .workflow-popover { position: absolute; top: calc(100% + 8px); right: 0; width: min(760px, calc(100vw - 40px)); max-height: calc(100dvh - 110px); overflow-y: auto; border-radius: 16px; }
+@media (max-width: 600px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-right { width: 100%; justify-content: flex-end; }
+  .topbar-right > .model-workflow { position: static; }
+  .topbar-right .workflow-popover { right: 0; width: 100%; }
+}
+
+/* Match section headings to the clinical information heading. */
+.exam-fields legend,
+.clinical-card .card-toolbar > span:first-child,
+.clinical-section-title {
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+@media (max-width: 600px) {
+  .exam-fields legend,
+  .clinical-card .card-toolbar > span:first-child,
+  .clinical-section-title { font-size: 16px; }
+}
+
+.help-heading { display: flex; align-items: center; gap: 12px; padding-right: 32px; }
+.help-heading .modal-icon { margin: 0; flex-shrink: 0; align-items: center; justify-content: center; }
+.help-heading h2 { margin: 0; }

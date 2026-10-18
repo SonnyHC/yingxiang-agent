@@ -229,7 +229,7 @@ async function preflightStudy(input: AnalyzeInput, vision: ProviderConfig, fetch
 }
 
 export async function runAgent(input: AnalyzeInput, rawConfig: ModelConfig, fetcher: Fetcher = fetch, options: AgentRunOptions = {}): Promise<Analysis> {
-  const scope = operation(options.signal, options.timeoutMs ?? 120_000);
+  const scope = operation(options.signal, options.timeoutMs ?? 600_000);
   const progress = progressReporter(options);
   try {
     if (scope.signal.aborted) throw abortError(scope.signal);

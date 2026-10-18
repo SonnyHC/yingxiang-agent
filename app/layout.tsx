@@ -5,8 +5,8 @@ import "./workbench-v10.css";
 import "./workbench-v12.css";
 
 export const metadata: Metadata = {
-  title: "阅片搭子 | 多部位 X 光辅助阅片 Agent",
-  description: "面向各部位普通 X 光平片的教学科研工作台，支持部位选择与自定义、同次检查多图核对、辅助判读、人工复核与报告导出。",
+  title: "阅片搭子 | 多部位 X 线影像辅助分析",
+  description: "面向多部位普通 X 线影像的教学科研工作台，支持部位选择与自定义、同次检查多图核对、AI 辅助分析、医师复核与报告导出。",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
