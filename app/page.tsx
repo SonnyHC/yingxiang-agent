@@ -828,7 +828,7 @@ function ModelWorkflow({ models, pipeline, loading, failed, reason, hasImages, p
           <span className={`model-config-pill ${!loading && !failed && enabled && model?.configured ? "ready" : ""}`}>{loading ? "读取中" : failed ? "状态未知" : !enabled ? "未启用" : model?.configured ? "已配置" : "待配置"}</span>
         </div>
         <p>{!enabled ? "本次不调用复核模型" : detail}</p>
-        <div className="model-role-meta">{loading ? "正在读取配置" : failed ? "无法确认当前模型" : !enabled ? "需配置复核模型后启用" : <><span>{model?.provider || "服务待配置"}</span><span>{model?.model || "模型待配置"}</span></>}</div>
+        <div className="model-role-meta">{loading ? "正在读取配置" : failed ? "无法确认当前模型" : !enabled ? "需配置复核模型后启用" : <><span>{model?.provider || "服务待配置"}</span><span>{model?.model === "deepseek-flash" ? "DeepSeek-v4.1 flash-1017" : model?.model || "模型待配置"}</span></>}</div>
         {enabled && <span className="model-input-kind">支持输入：{inputKind}</span>}
         {enabled && <p className="model-call-status">本次分析：{modelCallLabel(role, progress, outcome, pipeline)}</p>}
       </div>)}
