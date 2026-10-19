@@ -14,7 +14,7 @@ type LandingMotionProps = {
   launching: boolean;
 };
 
-type AmbientParticle = {
+type FlowParticle = {
   x: number;
   y: number;
   vx: number;
@@ -22,18 +22,23 @@ type AmbientParticle = {
   radius: number;
   baseAlpha: number;
   phase: number;
-  depth: 0 | 1 | 2; // 0: far-deep, 1: far-mid, 2: near-bokeh
+  depth: 0 | 1 | 2; // 0: far-deep, 1: mid-constellation, 2: near-bokeh
   color: string;
 };
 
 type ScanMote = {
-  normX: number; // -1 to 1 relative to core radius
-  normY: number; // 0 to 1 relative to core height
+  normX: number;
+  normY: number;
   radius: number;
   develop: number;
-  driftX: number;
-  driftY: number;
+  phase: number;
   color: string;
+};
+
+type ScanRipple = {
+  radius: number;
+  maxRadius: number;
+  alpha: number;
 };
 
 type CursorSpark = {
@@ -47,11 +52,12 @@ type CursorSpark = {
   color: string;
 };
 
+// Refined PACS darkroom palette: radiograph silver-white, glacial ice-blue, sky blue, soft mineral celadon
 const PALETTE = [
-  "45, 212, 191",  // brand cyan-teal
-  "94, 234, 212",  // bright aqua
-  "56, 189, 248",  // sky cyan-blue
-  "230, 255, 251", // cold white highlight
+  "241, 245, 249", // silver white
+  "186, 230, 253", // glacial ice blue
+  "125, 211, 252", // soft sky cyan
+  "94, 234, 212",  // mineral celadon
 ];
 
 export default function LandingMotion({
@@ -91,23 +97,14 @@ export default function LandingMotion({
       media.add("(prefers-reduced-motion: reduce)", () => {
         slices.forEach((slice, idx) => {
           slice.style.setProperty("--slice-develop", idx === 2 ? "0.62" : "0.42");
+          slice.style.setProperty("--slice-wave-y", "0px");
+          slice.style.setProperty("--slice-wave-z", "0px");
+          slice.style.setProperty("--slice-wave-rot", "0deg");
         });
       });
 
       media.add("(prefers-reduced-motion: no-preference)", () => {
-        const sliceCenters = [0.2, 0.35, 0.5, 0.65, 0.8];
-        const updateSliceDevelopment = (beamNorm: number) => {
-          stateRef.current.scanNormY = beamNorm;
-          slices.forEach((slice, index) => {
-            const center = sliceCenters[index] ?? 0.5;
-            const dist = (beamNorm - center) / 0.22;
-            const intensity = Math.exp(-(dist * dist));
-            const clamped = Math.max(0, Math.min(1, intensity));
-            slice.style.setProperty("--slice-develop", clamped.toFixed(3));
-          });
-        };
-
-        // Opening timeline (~1.25s total, overlapping stages, START remains interactive throughout)
+        // Opening timeline (~1.2s total, overlapping stages, START remains interactive throughout)
         const introTl = gsap.timeline({
           paused: stateRef.current.paused || document.hidden,
         });
@@ -115,7 +112,7 @@ export default function LandingMotion({
         if (bgLayer) {
           introTl.fromTo(
             bgLayer,
-            { opacity: 0.18, scale: 1.04 },
+            { opacity: 0.2, scale: 1.04 },
             {
               opacity: 1,
               scale: 1,
@@ -132,13 +129,13 @@ export default function LandingMotion({
             orbitLayer,
             { opacity: 0, scale: 0.92 },
             {
-              opacity: 0.84,
+              opacity: 0.78,
               scale: 1,
               duration: 0.72,
               ease: "power3.out",
               clearProps: "transform,opacity",
             },
-            0.12
+            0.1
           );
         }
 
@@ -148,12 +145,12 @@ export default function LandingMotion({
             { opacity: 0.08 },
             {
               opacity: 1,
-              duration: 0.68,
+              duration: 0.7,
               stagger: 0.07,
               ease: "power2.out",
               clearProps: "opacity",
             },
-            0.18
+            0.16
           );
         }
 
@@ -169,15 +166,15 @@ export default function LandingMotion({
               ease: "power3.out",
               clearProps: "transform,opacity",
             },
-            0.28
+            0.26
           );
         }
 
-        // Periodic scan loop
+        // Periodic scan sweep loop
         const scanProxy = { progress: -0.15 };
         const scanLoop = gsap.timeline({
           repeat: -1,
-          repeatDelay: 0.85,
+          repeatDelay: 0.55,
           paused: stateRef.current.paused || document.hidden,
         });
 
@@ -187,18 +184,18 @@ export default function LandingMotion({
             { progress: -0.15 },
             {
               progress: 1.15,
-              duration: 3.4,
+              duration: 3.2,
               ease: "sine.inOut",
               onUpdate: () => {
                 const p = scanProxy.progress;
+                stateRef.current.scanNormY = p;
                 gsap.set(scanBeam, {
                   y: `${(p * 100).toFixed(2)}%`,
                   opacity: p < 0 || p > 1 ? 0 : Math.sin(Math.min(1, Math.max(0, p)) * Math.PI),
                 });
-                updateSliceDevelopment(p);
               },
               onComplete: () => {
-                updateSliceDevelopment(-0.3);
+                stateRef.current.scanNormY = -0.25;
               },
             }
           );
@@ -207,11 +204,6 @@ export default function LandingMotion({
         const syncPlayback = () => {
           const shouldPause = stateRef.current.paused || document.hidden;
           scanLoop.paused(shouldPause);
-          if (shouldPause) {
-            slices.forEach((slice, idx) => {
-              slice.style.setProperty("--slice-develop", idx === 2 ? "0.52" : "0.34");
-            });
-          }
         };
 
         document.addEventListener("visibilitychange", syncPlayback);
@@ -227,19 +219,7 @@ export default function LandingMotion({
     { scope: rootRef }
   );
 
-  // 2. React to `paused` toggle in real time
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const slices = root.querySelectorAll<HTMLElement>("[data-slice-plane]");
-    if (paused) {
-      slices.forEach((slice, idx) => {
-        slice.style.setProperty("--slice-develop", idx === 2 ? "0.52" : "0.34");
-      });
-    }
-  }, [paused, rootRef]);
-
-  // 3. Launch transition when START is clicked (~580ms spatial advance + convergence)
+  // 2. Launch transition when START is clicked (~560ms spatial advance + convergence)
   useGSAP(
     () => {
       if (!launching) return;
@@ -255,7 +235,7 @@ export default function LandingMotion({
         const centerStage = root.querySelector<HTMLElement>("[data-center-stage]");
 
         slices.forEach((slice) => {
-          slice.style.setProperty("--slice-develop", "0.92");
+          slice.style.setProperty("--slice-develop", "0.95");
         });
 
         const exitTl = gsap.timeline();
@@ -263,9 +243,9 @@ export default function LandingMotion({
           exitTl.to(
             orbit,
             {
-              scale: 0.78,
-              opacity: 0.95,
-              duration: 0.26,
+              scale: 0.84,
+              opacity: 0.92,
+              duration: 0.24,
               ease: "power2.in",
             },
             0
@@ -273,12 +253,12 @@ export default function LandingMotion({
           exitTl.to(
             orbit,
             {
-              scale: 1.24,
+              scale: 1.22,
               opacity: 0,
               duration: 0.34,
               ease: "power3.out",
             },
-            0.24
+            0.22
           );
         }
 
@@ -286,9 +266,9 @@ export default function LandingMotion({
           exitTl.to(
             core,
             {
-              scale: 1.16,
+              scale: 1.15,
               opacity: 0,
-              duration: 0.56,
+              duration: 0.54,
               ease: "power2.inOut",
             },
             0.04
@@ -299,9 +279,9 @@ export default function LandingMotion({
           exitTl.to(
             centerStage,
             {
-              scale: 1.04,
+              scale: 1.03,
               opacity: 0,
-              duration: 0.44,
+              duration: 0.42,
               ease: "power2.in",
             },
             0.12
@@ -314,7 +294,7 @@ export default function LandingMotion({
     { scope: rootRef, dependencies: [launching] }
   );
 
-  // 4. Multi-depth Canvas particle system & pointer parallax
+  // 3. Autonomous 3D slice wave choreography + Flow-Field Canvas + Topological Filaments + Parallax
   useEffect(() => {
     const root = rootRef.current;
     const canvas = canvasRef.current;
@@ -323,6 +303,9 @@ export default function LandingMotion({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const slices = Array.from(root.querySelectorAll<HTMLElement>("[data-slice-plane]"));
+    const sliceCenters = [0.18, 0.34, 0.5, 0.66, 0.82];
+
     const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -330,44 +313,45 @@ export default function LandingMotion({
 
     const isMobile = () => width < 768;
 
-    const ambientParticles: AmbientParticle[] = [];
+    const flowParticles: FlowParticle[] = [];
     const scanMotes: ScanMote[] = [];
+    const ripples: ScanRipple[] = [];
     const cursorSparks: CursorSpark[] = [];
 
-    // Deterministic pseudo-random helper so particles are well-distributed
-    let seed = 4219;
+    let seed = 7331;
     const nextRand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
-    const initParticles = () => {
-      ambientParticles.length = 0;
+    const initScene = () => {
+      flowParticles.length = 0;
       scanMotes.length = 0;
+      ripples.length = 0;
 
-      const count = isMobile() ? 22 : 56;
+      const count = isMobile() ? 28 : 64;
       for (let i = 0; i < count; i++) {
-        const tierRoll = nextRand();
-        const depth: 0 | 1 | 2 = tierRoll < 0.52 ? 0 : tierRoll < 0.88 ? 1 : 2;
-        const speedMult = depth === 0 ? 0.14 : depth === 1 ? 0.28 : 0.44;
+        const roll = nextRand();
+        const depth: 0 | 1 | 2 = roll < 0.42 ? 0 : roll < 0.86 ? 1 : 2;
+        const speedMult = depth === 0 ? 0.28 : depth === 1 ? 0.48 : 0.68;
         const radius =
           depth === 0
-            ? 0.7 + nextRand() * 0.6
+            ? 0.8 + nextRand() * 0.7
             : depth === 1
-              ? 1.1 + nextRand() * 0.85
-              : 2.2 + nextRand() * 1.6;
+              ? 1.3 + nextRand() * 1.1
+              : 2.6 + nextRand() * 1.8;
         const baseAlpha =
           depth === 0
-            ? 0.14 + nextRand() * 0.18
+            ? 0.16 + nextRand() * 0.2
             : depth === 1
-              ? 0.22 + nextRand() * 0.24
-              : 0.12 + nextRand() * 0.14;
+              ? 0.28 + nextRand() * 0.28
+              : 0.14 + nextRand() * 0.16;
 
-        ambientParticles.push({
+        flowParticles.push({
           x: nextRand() * width,
           y: nextRand() * height,
           vx: (nextRand() - 0.5) * speedMult,
-          vy: (nextRand() - 0.5) * speedMult - 0.05 * speedMult,
+          vy: -0.18 * speedMult + (nextRand() - 0.5) * speedMult * 0.6,
           radius,
           baseAlpha,
           phase: nextRand() * Math.PI * 2,
@@ -376,17 +360,16 @@ export default function LandingMotion({
         });
       }
 
-      const moteCount = isMobile() ? 14 : 30;
+      const moteCount = isMobile() ? 16 : 34;
       for (let i = 0; i < moteCount; i++) {
         const angle = nextRand() * Math.PI * 2;
-        const dist = 0.22 + nextRand() * 0.72;
+        const dist = 0.18 + nextRand() * 0.76;
         scanMotes.push({
           normX: Math.cos(angle) * dist,
-          normY: 0.12 + nextRand() * 0.76,
-          radius: 1.0 + nextRand() * 1.3,
-          develop: 0,
-          driftX: (nextRand() - 0.5) * 6,
-          driftY: (nextRand() - 0.5) * 6,
+          normY: 0.1 + nextRand() * 0.8,
+          radius: 1.1 + nextRand() * 1.4,
+          develop: 0.2,
+          phase: nextRand() * Math.PI * 2,
           color: PALETTE[(i + 1) % PALETTE.length],
         });
       }
@@ -399,12 +382,11 @@ export default function LandingMotion({
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      initParticles();
+      initScene();
     };
 
     resize();
 
-    // Pointer tracking for parallax & subtle cursor particles
     const pointer = {
       targetNormX: 0,
       targetNormY: 0,
@@ -430,21 +412,20 @@ export default function LandingMotion({
       root.style.setProperty("--cursor-y", `${py.toFixed(1)}px`);
       root.style.setProperty("--cursor-alpha", "1");
 
-      // Spawn a subtle ephemeral particle when cursor moves a threshold distance
       const dx = px - pointer.lastSpawnX;
       const dy = py - pointer.lastSpawnY;
-      if (dx * dx + dy * dy > 320 && !isMobile()) {
+      if (dx * dx + dy * dy > 360 && !isMobile()) {
         pointer.lastSpawnX = px;
         pointer.lastSpawnY = py;
-        if (cursorSparks.length >= 26) cursorSparks.shift();
+        if (cursorSparks.length >= 24) cursorSparks.shift();
         cursorSparks.push({
           x: px + (nextRand() - 0.5) * 14,
           y: py + (nextRand() - 0.5) * 14,
-          vx: dx * 0.025 + (nextRand() - 0.5) * 0.4,
-          vy: dy * 0.025 - 0.25,
-          radius: 1.0 + nextRand() * 1.2,
-          alpha: 0.52,
-          decay: 0.014 + nextRand() * 0.01,
+          vx: dx * 0.022 + (nextRand() - 0.5) * 0.35,
+          vy: dy * 0.022 - 0.22,
+          radius: 1.0 + nextRand() * 1.1,
+          alpha: 0.46,
+          decay: 0.015 + nextRand() * 0.01,
           color: PALETTE[cursorSparks.length % PALETTE.length],
         });
       }
@@ -458,59 +439,159 @@ export default function LandingMotion({
 
     let rafId = 0;
     let tick = 0;
+    let lastRippleTime = 0;
+
+    // Draw autonomous volumetric light ribbons in background
+    const drawVolumetricWaves = (t: number) => {
+      const ribbons = isMobile() ? 2 : 3;
+      for (let r = 0; r < ribbons; r++) {
+        ctx.beginPath();
+        const baseY = height * (0.32 + r * 0.18);
+        const amp = (28 + r * 14) * (isMobile() ? 0.65 : 1);
+        const freq = 0.0022 + r * 0.0006;
+        const speed = t * (0.55 + r * 0.18) + r * 2.1;
+
+        for (let x = 0; x <= width; x += 24) {
+          const y =
+            baseY +
+            Math.sin(x * freq + speed) * amp +
+            Math.cos(x * freq * 0.55 - speed * 0.7) * (amp * 0.45);
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+
+        const alpha = r === 1 ? 0.065 : 0.042;
+        ctx.strokeStyle =
+          r % 2 === 0
+            ? `rgba(186, 230, 253, ${alpha})`
+            : `rgba(94, 234, 212, ${alpha})`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    };
 
     const renderFrame = (staticOnly = false) => {
       ctx.clearRect(0, 0, width, height);
       tick += 0.016;
 
-      // Smoothly damp parallax variables
-      if (!staticOnly) {
-        pointer.curNormX += (pointer.targetNormX - pointer.curNormX) * 0.065;
-        pointer.curNormY += (pointer.targetNormY - pointer.curNormY) * 0.065;
+      const centerX = width * 0.5;
+      const centerY = height * 0.5;
+      const beamNorm = stateRef.current.scanNormY;
 
-        const nx = pointer.curNormX;
-        const ny = pointer.curNormY;
-        root.style.setProperty("--parallax-far-x", `${(-nx * 8).toFixed(2)}px`);
-        root.style.setProperty("--parallax-far-y", `${(-ny * 6).toFixed(2)}px`);
-        root.style.setProperty("--parallax-mid-x", `${(-nx * 18).toFixed(2)}px`);
-        root.style.setProperty("--parallax-mid-y", `${(-ny * 14).toFixed(2)}px`);
-        root.style.setProperty("--parallax-near-x", `${(-nx * 30).toFixed(2)}px`);
-        root.style.setProperty("--parallax-near-y", `${(-ny * 22).toFixed(2)}px`);
-        root.style.setProperty("--tilt-x", `${(ny * 4.2).toFixed(2)}deg`);
-        root.style.setProperty("--tilt-y", `${(-nx * 5.2).toFixed(2)}deg`);
+      // 1. Autonomous 3D slice wave undulation + scan development + figure-8 orbital sway
+      if (!staticOnly) {
+        pointer.curNormX += (pointer.targetNormX - pointer.curNormX) * 0.06;
+        pointer.curNormY += (pointer.targetNormY - pointer.curNormY) * 0.06;
+
+        // Autonomous gentle figure-8 camera breath even when mouse is completely still
+        const autoSwayX = Math.sin(tick * 0.52) * 0.36;
+        const autoSwayY = Math.cos(tick * 0.38) * 0.32;
+        const combinedX = pointer.curNormX + autoSwayX;
+        const combinedY = pointer.curNormY + autoSwayY;
+
+        root.style.setProperty("--parallax-far-x", `${(-combinedX * 8).toFixed(2)}px`);
+        root.style.setProperty("--parallax-far-y", `${(-combinedY * 6).toFixed(2)}px`);
+        root.style.setProperty("--parallax-mid-x", `${(-combinedX * 16).toFixed(2)}px`);
+        root.style.setProperty("--parallax-mid-y", `${(-combinedY * 12).toFixed(2)}px`);
+        root.style.setProperty("--parallax-near-x", `${(-combinedX * 26).toFixed(2)}px`);
+        root.style.setProperty("--parallax-near-y", `${(-combinedY * 18).toFixed(2)}px`);
+        root.style.setProperty("--tilt-x", `${(combinedY * 4.8).toFixed(2)}deg`);
+        root.style.setProperty("--tilt-y", `${(-combinedX * 5.8).toFixed(2)}deg`);
+
+        // Continuous 3D wave across the 5 radiograph glass slices
+        slices.forEach((slice, idx) => {
+          const center = sliceCenters[idx] ?? 0.5;
+          const dist = (beamNorm - center) / 0.24;
+          const scanPulse = Math.exp(-(dist * dist));
+          const harmonicBreath = 0.22 + 0.14 * Math.sin(tick * 1.3 - idx * 0.85);
+          const develop = Math.max(0.18, Math.min(1, harmonicBreath + scanPulse * 0.78));
+
+          const waveY = Math.sin(tick * 1.15 - idx * 0.75) * 11;
+          const waveZ = Math.cos(tick * 0.95 - idx * 0.65) * 16 + scanPulse * 18;
+          const waveRot = Math.sin(tick * 0.72 + idx * 0.9) * 2.2;
+
+          slice.style.setProperty("--slice-develop", develop.toFixed(3));
+          slice.style.setProperty("--slice-wave-y", `${waveY.toFixed(2)}px`);
+          slice.style.setProperty("--slice-wave-z", `${waveZ.toFixed(2)}px`);
+          slice.style.setProperty("--slice-wave-rot", `${waveRot.toFixed(2)}deg`);
+        });
+
+        // Periodically emit an autonomous radial imaging ripple from the core
+        if (tick - lastRippleTime > 3.2 && ripples.length < 3) {
+          lastRippleTime = tick;
+          ripples.push({
+            radius: 36,
+            maxRadius: Math.min(width, height) * 0.44,
+            alpha: 0.24,
+          });
+        }
+      } else {
+        slices.forEach((slice, idx) => {
+          slice.style.setProperty("--slice-develop", idx === 2 ? "0.55" : "0.35");
+          slice.style.setProperty("--slice-wave-y", "0px");
+          slice.style.setProperty("--slice-wave-z", "0px");
+          slice.style.setProperty("--slice-wave-rot", "0deg");
+        });
       }
 
-      const centerX = width * 0.5;
-      const centerY = height * 0.52;
+      // 2. Draw autonomous background volumetric waves
+      drawVolumetricWaves(tick);
+
+      // 3. Draw expanding radial scan ripples
+      if (!staticOnly) {
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.radius += 1.85;
+          const progress = rp.radius / rp.maxRadius;
+          rp.alpha = Math.max(0, (1 - progress) * 0.18);
+          if (progress >= 1) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          ctx.beginPath();
+          ctx.arc(centerX, centerY, rp.radius, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(186, 230, 253, ${rp.alpha.toFixed(3)})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+
+      // 4. Update & render autonomous flow-field particles + constellation filaments
       const attractActive = stateRef.current.startHovered || stateRef.current.launching;
-      const attractStrength = stateRef.current.launching ? 0.048 : stateRef.current.startHovered ? 0.012 : 0;
+      const attractStrength = stateRef.current.launching ? 0.045 : stateRef.current.startHovered ? 0.01 : 0;
+      const midParticles: FlowParticle[] = [];
 
-      // 1. Render multi-tier ambient particles
-      for (let i = 0; i < ambientParticles.length; i++) {
-        const p = ambientParticles[i];
+      for (let i = 0; i < flowParticles.length; i++) {
+        const p = flowParticles[i];
         if (!staticOnly) {
-          p.x += p.vx;
-          p.y += p.vy;
+          // Organic curl/flow field so particles glide gracefully on their own
+          const flowAngle =
+            Math.sin(p.x * 0.0035 + tick * 0.45) +
+            Math.cos(p.y * 0.0035 - tick * 0.38);
+          const flowPush = p.depth === 0 ? 0.06 : p.depth === 1 ? 0.12 : 0.16;
+          p.x += p.vx + Math.cos(flowAngle) * flowPush;
+          p.y += p.vy + Math.sin(flowAngle) * flowPush;
 
-          // Gentle convergence around START when hovered/focused or launching
           if (attractActive) {
             const dx = centerX - p.x;
             const dy = centerY - p.y;
             const distSq = dx * dx + dy * dy;
-            const maxRadius = stateRef.current.launching ? 520 : 280;
-            if (distSq < maxRadius * maxRadius && distSq > 144) {
+            const maxR = stateRef.current.launching ? 520 : 260;
+            if (distSq < maxR * maxR && distSq > 100) {
               p.x += dx * attractStrength;
               p.y += dy * attractStrength;
             }
           }
 
-          if (p.x < -10) p.x = width + 10;
-          else if (p.x > width + 10) p.x = -10;
-          if (p.y < -10) p.y = height + 10;
-          else if (p.y > height + 10) p.y = -10;
+          if (p.x < -16) p.x = width + 16;
+          else if (p.x > width + 16) p.x = -16;
+          if (p.y < -16) p.y = height + 16;
+          else if (p.y > height + 16) p.y = -16;
         }
 
-        const pulse = staticOnly ? 1 : 0.78 + 0.22 * Math.sin(tick * 1.6 + p.phase);
+        if (p.depth === 1) midParticles.push(p);
+
+        const pulse = staticOnly ? 1 : 0.72 + 0.28 * Math.sin(tick * 1.8 + p.phase);
         const alpha = p.baseAlpha * pulse;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
@@ -518,37 +599,58 @@ export default function LandingMotion({
         ctx.fill();
       }
 
-      // 2. Render mid-field scan-developed contour motes
-      const coreRadius = Math.min(width * 0.36, 320);
-      const coreTop = height * 0.16;
-      const coreHeight = height * 0.68;
-      const beamNorm = stateRef.current.scanNormY;
+      // Draw fine optical constellation filaments between nearby mid-field particles
+      const maxConnectDist = isMobile() ? 88 : 112;
+      const maxConnectSq = maxConnectDist * maxConnectDist;
+      for (let i = 0; i < midParticles.length; i++) {
+        const a = midParticles[i];
+        for (let j = i + 1; j < midParticles.length; j++) {
+          const b = midParticles[j];
+          const dx = a.x - b.x;
+          const dy = a.y - b.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < maxConnectSq) {
+            const ratio = 1 - Math.sqrt(dSq) / maxConnectDist;
+            const lineAlpha = ratio * 0.11;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.strokeStyle = `rgba(186, 230, 253, ${lineAlpha.toFixed(3)})`;
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 5. Render mid-field scan-developed contour motes
+      const coreRadius = Math.min(width * 0.36, 330);
+      const coreTop = height * 0.15;
+      const coreHeight = height * 0.7;
 
       for (let i = 0; i < scanMotes.length; i++) {
         const m = scanMotes[i];
         if (!staticOnly) {
           const dist = Math.abs(beamNorm - m.normY);
-          if (dist < 0.09) {
-            m.develop = Math.min(1, m.develop + 0.22);
+          if (dist < 0.1) {
+            m.develop = Math.min(1, m.develop + 0.2);
           } else {
-            m.develop *= 0.962;
+            const ambientGlow = 0.18 + 0.1 * Math.sin(tick * 1.4 + m.phase);
+            m.develop = Math.max(ambientGlow, m.develop * 0.965);
           }
         } else {
-          m.develop = 0.35;
+          m.develop = 0.32;
         }
 
-        if (m.develop > 0.03) {
-          const mx = centerX + m.normX * coreRadius + Math.sin(tick + i) * m.driftX;
-          const my = coreTop + m.normY * coreHeight + Math.cos(tick + i) * m.driftY;
-          const alpha = m.develop * 0.78;
-          ctx.beginPath();
-          ctx.arc(mx, my, m.radius + m.develop * 0.8, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(${m.color}, ${alpha.toFixed(3)})`;
-          ctx.fill();
-        }
+        const mx = centerX + m.normX * coreRadius + Math.sin(tick * 0.9 + m.phase) * 9;
+        const my = coreTop + m.normY * coreHeight + Math.cos(tick * 0.85 + m.phase) * 9;
+        const alpha = m.develop * 0.72;
+        ctx.beginPath();
+        ctx.arc(mx, my, m.radius + m.develop * 0.7, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${m.color}, ${alpha.toFixed(3)})`;
+        ctx.fill();
       }
 
-      // 3. Render cursor-local ephemeral particles
+      // 6. Render cursor-local ephemeral particles
       if (!staticOnly) {
         for (let i = cursorSparks.length - 1; i >= 0; i--) {
           const s = cursorSparks[i];

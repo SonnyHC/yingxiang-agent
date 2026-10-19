@@ -1,20 +1,19 @@
-/* 阅片搭子 · 全屏科幻医学影像动态首页样式（独立 CSS Module 作用域） */
+/* 阅片搭子 · 全屏动态医学影像空间首页（独立 CSS Module 作用域）
+ * 视觉基调：深曜石暗室观片台（Obsidian Slate Darkroom）+ 银白/冰蓝 X 线透光显影 + 温润青瓷点缀
+ */
 
 .landingRoot {
-  --bg-void: #030908;
-  --bg-deep: #051210;
-  --bg-chamber: #081e1b;
-  --brand-teal: #176c61;
-  --brand-jade: #249988;
-  --glow-cyan: #2dd4bf;
-  --glow-aqua: #5eead4;
-  --glow-blue: #38bdf8;
-  --glow-ice: #e6fffb;
-  --text-primary: #f0fdfa;
-  --text-secondary: rgba(208, 240, 234, 0.78);
-  --text-muted: rgba(148, 196, 188, 0.56);
-  --line-subtle: rgba(45, 212, 191, 0.14);
-  --line-bright: rgba(94, 234, 212, 0.48);
+  --bg-obsidian: #070a0f;
+  --bg-slate: #0c1219;
+  --bg-chamber: #111a24;
+  --film-silver: #f1f5f9;
+  --film-ice: #bae6fd;
+  --film-sky: #7dd3fc;
+  --film-celadon: #5eead4;
+  --brand-teal: #1d7a6e;
+  --text-primary: #f8fafc;
+  --text-secondary: rgba(226, 236, 245, 0.78);
+  --text-muted: rgba(163, 184, 204, 0.56);
   --parallax-far-x: 0px;
   --parallax-far-y: 0px;
   --parallax-mid-x: 0px;
@@ -38,20 +37,20 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  padding: max(22px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left));
   background:
-    radial-gradient(circle at 50% 46%, rgba(16, 68, 60, 0.36) 0%, rgba(7, 27, 24, 0.65) 45%, #030908 100%),
-    linear-gradient(180deg, #040d0b 0%, #061513 52%, #030807 100%);
+    radial-gradient(ellipse 78% 64% at 50% 46%, rgba(26, 48, 68, 0.48) 0%, rgba(13, 23, 34, 0.72) 52%, #070a0f 100%),
+    linear-gradient(180deg, #080c12 0%, #0d1520 48%, #06090e 100%);
   color: var(--text-primary);
   font-family: var(--font-body, "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif);
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }
 
-/* ==================== 1. 远景层：动态环境 ==================== */
+/* ==================== 1. 远景层：流动光场、透视空间与胶片质感 ==================== */
 .farLayer {
   position: absolute;
-  inset: -4%;
+  inset: -5%;
   z-index: 1;
   pointer-events: none;
   transform: translate3d(var(--parallax-far-x), var(--parallax-far-y), 0);
@@ -72,102 +71,93 @@
 }
 
 .auroraA {
-  width: 68vw;
-  height: 56vw;
-  max-width: 980px;
-  max-height: 820px;
-  left: -14%;
-  top: -18%;
-  background: radial-gradient(ellipse at center, rgba(23, 108, 97, 0.34) 0%, rgba(15, 76, 82, 0.14) 46%, transparent 72%);
-  animation: auroraDriftA 22s ease-in-out infinite alternate;
+  width: 72vw;
+  height: 58vw;
+  max-width: 1080px;
+  max-height: 860px;
+  left: -12%;
+  top: -22%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(56, 189, 248, 0.16) 0%,
+    rgba(29, 122, 110, 0.11) 42%,
+    transparent 70%
+  );
+  animation: auroraFlowA 16s ease-in-out infinite alternate;
 }
 
 .auroraB {
-  width: 64vw;
-  height: 54vw;
-  max-width: 920px;
-  max-height: 780px;
-  right: -16%;
-  bottom: -18%;
-  background: radial-gradient(ellipse at center, rgba(14, 116, 144, 0.26) 0%, rgba(23, 108, 97, 0.12) 48%, transparent 72%);
-  animation: auroraDriftB 26s ease-in-out infinite alternate;
+  width: 68vw;
+  height: 56vw;
+  max-width: 1020px;
+  max-height: 820px;
+  right: -14%;
+  bottom: -20%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(45, 164, 154, 0.15) 0%,
+    rgba(59, 130, 246, 0.09) 46%,
+    transparent 72%
+  );
+  animation: auroraFlowB 19s ease-in-out infinite alternate;
 }
 
 .auroraC {
-  width: 52vw;
-  height: 42vw;
-  max-width: 760px;
-  max-height: 620px;
-  left: 24%;
-  top: 22%;
-  background: radial-gradient(ellipse at center, rgba(45, 212, 191, 0.13) 0%, rgba(56, 189, 248, 0.06) 44%, transparent 70%);
-  animation: auroraDriftC 19s ease-in-out infinite alternate;
+  width: 56vw;
+  height: 44vw;
+  max-width: 860px;
+  max-height: 680px;
+  left: 22%;
+  top: 18%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(186, 230, 253, 0.11) 0%,
+    rgba(94, 234, 212, 0.06) 45%,
+    transparent 70%
+  );
+  animation: auroraFlowC 13s ease-in-out infinite alternate;
 }
 
-/* 透视空间坐标网格与纵深参考线 */
+/* 空间透视网格与医学观片台标尺线 */
 .perspectiveGrid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgba(45, 212, 191, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(45, 212, 191, 0.045) 1px, transparent 1px);
-  background-size: 64px 64px;
-  mask-image: radial-gradient(ellipse 72% 65% at 50% 50%, rgba(0, 0, 0, 0.78) 10%, rgba(0, 0, 0, 0.25) 58%, transparent 88%);
-  -webkit-mask-image: radial-gradient(ellipse 72% 65% at 50% 50%, rgba(0, 0, 0, 0.78) 10%, rgba(0, 0, 0, 0.25) 58%, transparent 88%);
+    linear-gradient(to right, rgba(186, 230, 253, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(186, 230, 253, 0.035) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse 76% 68% at 50% 50%, rgba(0, 0, 0, 0.72) 12%, rgba(0, 0, 0, 0.2) 60%, transparent 88%);
+  -webkit-mask-image: radial-gradient(ellipse 76% 68% at 50% 50%, rgba(0, 0, 0, 0.72) 12%, rgba(0, 0, 0, 0.2) 60%, transparent 88%);
 }
 
 .spatialFloor {
   position: absolute;
-  left: -10%;
-  right: -10%;
-  bottom: -24%;
-  height: 58%;
+  left: -12%;
+  right: -12%;
+  bottom: -26%;
+  height: 56%;
   background-image:
-    linear-gradient(to right, rgba(56, 189, 248, 0.065) 1px, transparent 1px),
-    linear-gradient(to top, rgba(45, 212, 191, 0.07) 1px, transparent 1px);
-  background-size: 56px 40px;
-  transform: perspective(680px) rotateX(68deg);
+    linear-gradient(to right, rgba(125, 211, 252, 0.055) 1px, transparent 1px),
+    linear-gradient(to top, rgba(94, 234, 212, 0.055) 1px, transparent 1px);
+  background-size: 64px 44px;
+  transform: perspective(760px) rotateX(68deg);
   transform-origin: 50% 100%;
-  mask-image: radial-gradient(ellipse 68% 72% at 50% 80%, rgba(0, 0, 0, 0.65) 0%, transparent 78%);
-  -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 80%, rgba(0, 0, 0, 0.65) 0%, transparent 78%);
+  animation: gridHorizonDrift 14s linear infinite;
+  mask-image: radial-gradient(ellipse 68% 72% at 50% 82%, rgba(0, 0, 0, 0.6) 0%, transparent 76%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 82%, rgba(0, 0, 0, 0.6) 0%, transparent 76%);
 }
 
-.spatialCeiling {
-  position: absolute;
-  left: -10%;
-  right: -10%;
-  top: -24%;
-  height: 50%;
-  background-image:
-    linear-gradient(to right, rgba(45, 212, 191, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
-  background-size: 56px 40px;
-  transform: perspective(680px) rotateX(-68deg);
-  transform-origin: 50% 0%;
-  mask-image: radial-gradient(ellipse 64% 68% at 50% 20%, rgba(0, 0, 0, 0.5) 0%, transparent 75%);
-  -webkit-mask-image: radial-gradient(ellipse 64% 68% at 50% 20%, rgba(0, 0, 0, 0.5) 0%, transparent 75%);
-}
-
-.coordinateAxes {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0.42;
-}
-
-/* 细腻医学胶片颗粒层 */
 .filmGrain {
   position: absolute;
   inset: 0;
-  opacity: 0.036;
-  mix-blend-mode: screen;
+  opacity: 0.028;
+  mix-blend-mode: overlay;
   pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;
 }
 
-/* ==================== 2. 中景层：核心影像切片结构 ==================== */
+/* ==================== 2. 中景层：立体透光影像胶片层与周期显影 ==================== */
 .midLayer {
   position: absolute;
   inset: 0;
@@ -176,49 +166,44 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  perspective: 1200px;
+  perspective: 1400px;
   transform: translate3d(var(--parallax-mid-x), var(--parallax-mid-y), 0);
   will-change: transform, opacity;
 }
 
 .imagingCore {
   position: relative;
-  width: min(86vw, 760px);
-  height: min(78vh, 680px);
+  width: min(90vw, 860px);
+  height: min(82vh, 720px);
   display: flex;
   align-items: center;
   justify-content: center;
   transform-style: preserve-3d;
   transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 外围断续光环、轨道与能量线 */
+/* 柔和光学轨道环（克制、优雅的光学仪器感，非杂乱霓虹） */
 .orbitalSvg {
   position: absolute;
-  inset: -6%;
-  width: 112%;
-  height: 112%;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
   overflow: visible;
-  opacity: 0.82;
+  opacity: 0.76;
 }
 
 .orbitRingSlow {
   transform-origin: 50% 50%;
-  animation: orbitSpinCw 48s linear infinite;
+  animation: spinCw 54s linear infinite;
 }
 
 .orbitRingReverse {
   transform-origin: 50% 50%;
-  animation: orbitSpinCcw 36s linear infinite;
+  animation: spinCcw 42s linear infinite;
 }
 
-.orbitRingPulse {
-  transform-origin: 50% 50%;
-  animation: orbitSpinCw 28s linear infinite;
-}
-
-/* 多层半透明抽象影像切片 */
+/* 立体多层半透明 X 线透光切片阵列 */
 .sliceStack {
   position: relative;
   width: 100%;
@@ -230,52 +215,77 @@
 }
 
 .slicePlane {
-  --slice-develop: 0;
+  --slice-develop: 0.28;
+  --slice-wave-y: 0px;
+  --slice-wave-z: 0px;
+  --slice-wave-rot: 0deg;
   position: absolute;
-  border-radius: 18px;
-  border: 1px solid rgba(45, 212, 191, calc(0.14 + var(--slice-develop) * 0.42));
+  border-radius: 24px;
+  border: 1px solid rgba(186, 230, 253, calc(0.1 + var(--slice-develop) * 0.34));
   background:
-    radial-gradient(circle at 50% 50%, rgba(23, 108, 97, calc(0.06 + var(--slice-develop) * 0.16)) 0%, rgba(5, 20, 18, 0.18) 68%, transparent 100%);
+    linear-gradient(
+      145deg,
+      rgba(224, 242, 254, calc(0.03 + var(--slice-develop) * 0.08)) 0%,
+      rgba(15, 28, 42, 0.22) 52%,
+      rgba(94, 234, 212, calc(0.02 + var(--slice-develop) * 0.07)) 100%
+    );
   box-shadow:
-    0 0 calc(18px + var(--slice-develop) * 28px) rgba(45, 212, 191, calc(0.04 + var(--slice-develop) * 0.22)),
-    inset 0 0 calc(12px + var(--slice-develop) * 20px) rgba(94, 234, 212, calc(0.03 + var(--slice-develop) * 0.16));
+    0 20px 50px -20px rgba(3, 7, 12, 0.65),
+    0 0 calc(16px + var(--slice-develop) * 32px) rgba(125, 211, 252, calc(0.03 + var(--slice-develop) * 0.18)),
+    inset 0 1px 0 rgba(248, 250, 252, calc(0.08 + var(--slice-develop) * 0.28));
   transform-style: preserve-3d;
   will-change: transform, opacity, border-color, box-shadow;
 }
 
+/* 5 层切片呈空间纵深错落扇形排布，具有真实的立体空间感 */
 .slicePlane1 {
-  width: 88%;
-  height: 82%;
-  transform: translate3d(-26px, -18px, -110px) rotateZ(-6deg) rotateX(14deg) rotateY(-10deg);
-  animation: sliceFloat1 11s ease-in-out infinite alternate;
+  width: 82%;
+  height: 76%;
+  transform:
+    translate3d(-54px, calc(-28px + var(--slice-wave-y)), calc(-140px + var(--slice-wave-z)))
+    rotateX(18deg)
+    rotateY(-16deg)
+    rotateZ(calc(-7deg + var(--slice-wave-rot)));
 }
 
 .slicePlane2 {
-  width: 78%;
-  height: 74%;
-  transform: translate3d(24px, -10px, -55px) rotateZ(5deg) rotateX(11deg) rotateY(9deg);
-  animation: sliceFloat2 9.5s ease-in-out infinite alternate;
+  width: 75%;
+  height: 70%;
+  transform:
+    translate3d(48px, calc(-14px + var(--slice-wave-y)), calc(-70px + var(--slice-wave-z)))
+    rotateX(14deg)
+    rotateY(14deg)
+    rotateZ(calc(5deg + var(--slice-wave-rot)));
 }
 
 .slicePlane3 {
-  width: 70%;
-  height: 66%;
-  transform: translate3d(0px, 4px, 0px) rotateZ(-2deg) rotateX(8deg) rotateY(-4deg);
-  animation: sliceFloat3 8.5s ease-in-out infinite alternate;
+  width: 68%;
+  height: 64%;
+  transform:
+    translate3d(0px, calc(2px + var(--slice-wave-y)), calc(0px + var(--slice-wave-z)))
+    rotateX(10deg)
+    rotateY(-4deg)
+    rotateZ(calc(-1.5deg + var(--slice-wave-rot)));
 }
 
 .slicePlane4 {
-  width: 62%;
-  height: 58%;
-  transform: translate3d(-18px, 14px, 50px) rotateZ(4deg) rotateX(6deg) rotateY(7deg);
-  animation: sliceFloat4 10.2s ease-in-out infinite alternate;
+  width: 61%;
+  height: 57%;
+  transform:
+    translate3d(-38px, calc(20px + var(--slice-wave-y)), calc(65px + var(--slice-wave-z)))
+    rotateX(8deg)
+    rotateY(11deg)
+    rotateZ(calc(4deg + var(--slice-wave-rot)));
 }
 
 .slicePlane5 {
   width: 54%;
   height: 50%;
-  transform: translate3d(16px, -12px, 95px) rotateZ(-3.5deg) rotateX(4deg) rotateY(-6deg);
-  animation: sliceFloat5 7.8s ease-in-out infinite alternate;
+  transform:
+    translate3d(34px, calc(-16px + var(--slice-wave-y)), calc(125px + var(--slice-wave-z)))
+    rotateX(6deg)
+    rotateY(-9deg)
+    rotateZ(calc(-3deg + var(--slice-wave-rot)));
 }
 
 .sliceSvg {
@@ -287,75 +297,76 @@
 
 .sliceBaseContour {
   fill: none;
-  stroke: rgba(45, 212, 191, 0.18);
-  stroke-width: 1;
-  transition: stroke 0.2s ease, opacity 0.2s ease;
+  stroke: rgba(186, 230, 253, 0.14);
+  stroke-width: 1.05;
+  stroke-linecap: round;
 }
 
-/* 扫描经过时显现的局部轮廓、边缘高光与细小光点 */
+/* 扫描经过时的显影层：银白与冰蓝/青瓷轮廓渐次浮现 */
 .sliceLatentGroup {
-  opacity: calc(0.16 + var(--slice-develop) * 0.84);
-  filter: drop-shadow(0 0 calc(var(--slice-develop) * 8px) rgba(94, 234, 212, 0.65));
+  opacity: calc(0.18 + var(--slice-develop) * 0.82);
+  filter: drop-shadow(0 0 calc(var(--slice-develop) * 9px) rgba(186, 230, 253, 0.55));
 }
 
 .sliceHighlightContour {
   fill: none;
-  stroke: rgba(230, 255, 251, calc(0.22 + var(--slice-develop) * 0.76));
-  stroke-width: 1.35;
+  stroke: rgba(241, 245, 249, calc(0.2 + var(--slice-develop) * 0.75));
+  stroke-width: 1.4;
   stroke-linecap: round;
 }
 
 .sliceCyanContour {
   fill: none;
-  stroke: rgba(56, 189, 248, calc(0.18 + var(--slice-develop) * 0.68));
+  stroke: rgba(125, 211, 252, calc(0.16 + var(--slice-develop) * 0.65));
   stroke-width: 1.15;
-  stroke-dasharray: 6 4;
+  stroke-dasharray: 8 5;
+  stroke-linecap: round;
+}
+
+.sliceJadeContour {
+  fill: none;
+  stroke: rgba(94, 234, 212, calc(0.14 + var(--slice-develop) * 0.6));
+  stroke-width: 1.1;
+  stroke-linecap: round;
 }
 
 .sliceNodeDot {
-  fill: rgba(230, 255, 251, calc(0.25 + var(--slice-develop) * 0.75));
+  fill: rgba(248, 250, 252, calc(0.26 + var(--slice-develop) * 0.74));
 }
 
 .sliceCornerMark {
   fill: none;
-  stroke: rgba(94, 234, 212, calc(0.32 + var(--slice-develop) * 0.58));
-  stroke-width: 1.5;
-  stroke-linecap: square;
+  stroke: rgba(186, 230, 253, calc(0.24 + var(--slice-develop) * 0.52));
+  stroke-width: 1.35;
+  stroke-linecap: round;
 }
 
-.sliceTag {
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  fill: rgba(148, 226, 213, calc(0.3 + var(--slice-develop) * 0.55));
-  font-family: var(--font-body, monospace);
-}
-
-/* 周期性扫描光束 */
+/* 周期性穿过结构的柔和扫描光幕 */
 .scanChamberClip {
   position: absolute;
   inset: -4%;
   border-radius: 50%;
   overflow: hidden;
   pointer-events: none;
-  mask-image: radial-gradient(circle at 50% 50%, #000 0%, rgba(0, 0, 0, 0.85) 56%, transparent 76%);
-  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0%, rgba(0, 0, 0, 0.85) 56%, transparent 76%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0%, rgba(0, 0, 0, 0.85) 58%, transparent 78%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0%, rgba(0, 0, 0, 0.85) 58%, transparent 78%);
 }
 
 .scanBeam {
   position: absolute;
-  left: -8%;
-  right: -8%;
+  left: -6%;
+  right: -6%;
   top: 0;
-  height: 110px;
+  height: 130px;
   pointer-events: none;
   transform: translate3d(0, -120%, 0);
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(45, 212, 191, 0.03) 35%,
-    rgba(56, 189, 248, 0.14) 76%,
-    rgba(230, 255, 251, 0.62) 96%,
-    rgba(45, 212, 191, 0.25) 99%,
+    rgba(125, 211, 252, 0.02) 32%,
+    rgba(186, 230, 253, 0.11) 78%,
+    rgba(248, 250, 252, 0.48) 96%,
+    rgba(94, 234, 212, 0.18) 99%,
     transparent 100%
   );
   will-change: transform, opacity;
@@ -363,39 +374,39 @@
 
 .scanBeamLine {
   position: absolute;
-  left: 6%;
-  right: 6%;
+  left: 8%;
+  right: 8%;
   bottom: 3px;
   height: 1.5px;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(56, 189, 248, 0.45) 18%,
-    rgba(230, 255, 251, 0.95) 50%,
-    rgba(56, 189, 248, 0.45) 82%,
+    rgba(125, 211, 252, 0.42) 20%,
+    rgba(248, 250, 252, 0.92) 50%,
+    rgba(94, 234, 212, 0.45) 80%,
     transparent 100%
   );
-  box-shadow: 0 0 14px rgba(94, 234, 212, 0.85), 0 0 28px rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 16px rgba(186, 230, 253, 0.75), 0 0 32px rgba(94, 234, 212, 0.35);
 }
 
-/* 中央阅读保护遮罩：保证主视觉环绕或位于后方，绝不干扰文字阅读 */
+/* 中央柔和景深暗场，保证产品名称和 START 清晰易读 */
 .centralReadabilityShield {
   position: absolute;
-  width: min(520px, 84vw);
-  height: min(390px, 56vh);
+  width: min(560px, 88vw);
+  height: min(380px, 54vh);
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,
-    rgba(3, 10, 9, 0.82) 0%,
-    rgba(4, 14, 12, 0.64) 42%,
-    rgba(5, 18, 16, 0.24) 70%,
+    rgba(7, 10, 15, 0.78) 0%,
+    rgba(9, 14, 21, 0.56) 45%,
+    rgba(11, 18, 26, 0.18) 72%,
     transparent 100%
   );
   pointer-events: none;
   z-index: 3;
 }
 
-/* ==================== 3. 近景层：景深、粒子画布与交互光晕 ==================== */
+/* ==================== 3. 近景层：自主流场粒子画布、虚化光斑与局部光晕 ==================== */
 .nearLayer {
   position: absolute;
   inset: 0;
@@ -429,58 +440,57 @@
 }
 
 .bokehOrb1 {
-  width: 180px;
-  height: 180px;
-  left: 8%;
-  top: 16%;
-  background: radial-gradient(circle, rgba(94, 234, 212, 0.13) 0%, rgba(45, 212, 191, 0.04) 48%, transparent 72%);
-  animation: bokehFloatA 16s ease-in-out infinite alternate;
+  width: 220px;
+  height: 220px;
+  left: 7%;
+  top: 14%;
+  background: radial-gradient(circle, rgba(186, 230, 253, 0.11) 0%, rgba(125, 211, 252, 0.03) 50%, transparent 72%);
+  animation: bokehDriftA 13s ease-in-out infinite alternate;
 }
 
 .bokehOrb2 {
-  width: 220px;
-  height: 220px;
-  right: 7%;
-  top: 22%;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.11) 0%, rgba(14, 165, 233, 0.03) 50%, transparent 72%);
-  animation: bokehFloatB 20s ease-in-out infinite alternate;
+  width: 250px;
+  height: 250px;
+  right: 6%;
+  top: 18%;
+  background: radial-gradient(circle, rgba(94, 234, 212, 0.09) 0%, rgba(45, 212, 191, 0.03) 50%, transparent 72%);
+  animation: bokehDriftB 16s ease-in-out infinite alternate;
 }
 
 .bokehOrb3 {
-  width: 160px;
-  height: 160px;
-  left: 16%;
-  bottom: 14%;
-  background: radial-gradient(circle, rgba(45, 212, 191, 0.11) 0%, rgba(23, 108, 97, 0.04) 50%, transparent 72%);
-  animation: bokehFloatB 18s ease-in-out infinite alternate-reverse;
+  width: 190px;
+  height: 190px;
+  left: 14%;
+  bottom: 12%;
+  background: radial-gradient(circle, rgba(125, 211, 252, 0.09) 0%, rgba(56, 189, 248, 0.025) 50%, transparent 72%);
+  animation: bokehDriftB 15s ease-in-out infinite alternate-reverse;
 }
 
 .bokehOrb4 {
-  width: 200px;
-  height: 200px;
-  right: 14%;
-  bottom: 12%;
-  background: radial-gradient(circle, rgba(230, 255, 251, 0.09) 0%, rgba(56, 189, 248, 0.03) 48%, transparent 72%);
-  animation: bokehFloatA 22s ease-in-out infinite alternate-reverse;
+  width: 210px;
+  height: 210px;
+  right: 12%;
+  bottom: 14%;
+  background: radial-gradient(circle, rgba(241, 245, 249, 0.08) 0%, rgba(186, 230, 253, 0.025) 48%, transparent 72%);
+  animation: bokehDriftA 18s ease-in-out infinite alternate-reverse;
 }
 
-/* 鼠标附近柔和局部光晕（不遮挡文字与按钮，不拦截点击） */
 .cursorGlow {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 3;
   opacity: var(--cursor-alpha);
-  transition: opacity 0.35s ease;
+  transition: opacity 0.4s ease;
   background: radial-gradient(
-    320px circle at var(--cursor-x) var(--cursor-y),
-    rgba(94, 234, 212, 0.09) 0%,
-    rgba(56, 189, 248, 0.045) 42%,
+    340px circle at var(--cursor-x) var(--cursor-y),
+    rgba(186, 230, 253, 0.075) 0%,
+    rgba(94, 234, 212, 0.035) 42%,
     transparent 72%
   );
 }
 
-/* ==================== 4. 交互与内容层（顶栏、中央主视觉、底栏） ==================== */
+/* ==================== 4. 内容与交互层 ==================== */
 .uiLayer {
   position: relative;
   z-index: 6;
@@ -508,22 +518,24 @@
   display: inline-flex;
   align-items: center;
   gap: 11px;
-  padding: 6px 12px 6px 6px;
+  padding: 6px 14px 6px 6px;
   border-radius: 12px;
   color: var(--text-primary);
   text-decoration: none;
-  background: rgba(8, 28, 25, 0.56);
-  border: 1px solid rgba(94, 234, 212, 0.16);
+  background: rgba(15, 23, 34, 0.56);
+  border: 1px solid rgba(226, 232, 240, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .brandLink:hover {
-  border-color: rgba(94, 234, 212, 0.38);
-  background: rgba(12, 40, 36, 0.72);
+  border-color: rgba(186, 230, 253, 0.32);
+  background: rgba(22, 33, 48, 0.72);
 }
 
 .brandLink:focus-visible {
-  outline: 2px solid var(--glow-aqua);
+  outline: 2px solid var(--film-ice);
   outline-offset: 3px;
 }
 
@@ -533,30 +545,31 @@
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: linear-gradient(145deg, #176c61 0%, #0f4c44 100%);
-  color: #f0fdfa;
+  background: linear-gradient(145deg, #1f7a6e 0%, #13534b 100%);
+  color: #f8fafc;
   box-shadow:
-    inset 0 1px 0 rgba(230, 255, 251, 0.28),
-    0 0 16px rgba(23, 108, 97, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 4px 12px rgba(15, 23, 34, 0.45);
 }
 
 .brandName {
   font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.01em;
-  color: #f0fdfa;
+  color: #f8fafc;
 }
 
-/* 低调、可访问的动效暂停入口 */
 .motionToggle {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 36px;
-  padding: 6px 12px;
+  padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(94, 234, 212, 0.18);
-  background: rgba(6, 22, 20, 0.62);
+  border: 1px solid rgba(226, 232, 240, 0.14);
+  background: rgba(15, 23, 34, 0.56);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
@@ -566,13 +579,13 @@
 }
 
 .motionToggle:hover {
-  border-color: rgba(94, 234, 212, 0.42);
-  color: #f0fdfa;
-  background: rgba(11, 36, 32, 0.78);
+  border-color: rgba(186, 230, 253, 0.34);
+  color: #f8fafc;
+  background: rgba(22, 33, 48, 0.75);
 }
 
 .motionToggle:focus-visible {
-  outline: 2px solid var(--glow-aqua);
+  outline: 2px solid var(--film-ice);
   outline-offset: 3px;
 }
 
@@ -580,16 +593,16 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--glow-cyan);
-  box-shadow: 0 0 8px var(--glow-cyan);
+  background: var(--film-celadon);
+  box-shadow: 0 0 8px rgba(94, 234, 212, 0.8);
 }
 
 .motionDotPaused {
-  background: rgba(148, 196, 188, 0.5);
+  background: rgba(148, 163, 184, 0.5);
   box-shadow: none;
 }
 
-/* ==================== 屏幕中央：产品名、说明与 START 启动装置 ==================== */
+/* ==================== 屏幕中央：温润克制的标题与光学胶囊 START 按钮 ==================== */
 .centerStage {
   position: relative;
   display: flex;
@@ -598,8 +611,8 @@
   justify-content: center;
   text-align: center;
   margin: auto;
-  padding: 16px 12px;
-  max-width: 640px;
+  padding: 20px 16px;
+  max-width: 660px;
   width: 100%;
   pointer-events: none;
 }
@@ -608,34 +621,34 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  margin-bottom: clamp(24px, 4.2vh, 42px);
+  gap: 12px;
+  margin-bottom: clamp(28px, 4.6vh, 44px);
   pointer-events: auto;
 }
 
 .heroTitle {
   margin: 0 !important;
-  color: #f2fffd !important;
-  font-size: clamp(36px, 5.6vw, 62px) !important;
-  font-weight: 650 !important;
-  line-height: 1.12 !important;
-  letter-spacing: 0.04em !important;
+  color: #f8fafc !important;
+  font-size: clamp(38px, 5.4vw, 60px) !important;
+  font-weight: 620 !important;
+  line-height: 1.14 !important;
+  letter-spacing: -0.02em !important;
   text-shadow:
-    0 2px 24px rgba(3, 9, 8, 0.9),
-    0 0 36px rgba(45, 212, 191, 0.24);
+    0 4px 28px rgba(5, 8, 13, 0.88),
+    0 0 40px rgba(186, 230, 253, 0.14);
 }
 
 .heroSubtitle {
   margin: 0;
-  color: rgba(212, 245, 239, 0.86);
-  font-size: clamp(14px, 1.65vw, 18px);
-  font-weight: 450;
-  letter-spacing: 0.14em;
+  color: rgba(219, 234, 246, 0.82);
+  font-size: clamp(14px, 1.55vw, 17px);
+  font-weight: 430;
+  letter-spacing: 0.12em;
   line-height: 1.5;
-  text-shadow: 0 2px 14px rgba(3, 9, 8, 0.92);
+  text-shadow: 0 2px 16px rgba(5, 8, 13, 0.9);
 }
 
-/* START 启动装置容器 */
+/* START 精致光学胶囊按钮（取代原先笨重夸张的大圆盘） */
 .startZone {
   position: relative;
   display: flex;
@@ -647,73 +660,79 @@
 
 .startApparatus {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: clamp(188px, 24vw, 232px);
-  height: clamp(188px, 24vw, 232px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
 }
 
-/* 装饰性外围光环（pointer-events: none，不改变点击热区） */
-.startHaloSvg {
+/* 按钮后方柔和呼吸背光晕 */
+.startAmbientHalo {
   position: absolute;
-  inset: -14%;
-  width: 128%;
-  height: 128%;
+  inset: -6px -14px;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(125, 211, 252, 0.2) 0%,
+    rgba(45, 212, 191, 0.12) 48%,
+    transparent 74%
+  );
+  filter: blur(12px);
   pointer-events: none;
-  overflow: visible;
+  animation: haloBreathe 4.5s ease-in-out infinite;
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
-.haloOuterRing {
-  transform-origin: 50% 50%;
-  animation: orbitSpinCw 18s linear infinite;
-  transition: stroke 0.25s ease, opacity 0.25s ease;
-}
-
-.haloInnerRing {
-  transform-origin: 50% 50%;
-  animation: orbitSpinCcw 12s linear infinite;
-  transition: stroke 0.25s ease, opacity 0.25s ease;
+/* 外层细长光学流光环（pointer-events: none） */
+.startOrbitTrack {
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(186, 230, 253, 0.16);
+  pointer-events: none;
+  transition: border-color 0.25s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 点击向外扩散的光波 */
 .shockwaveRing {
   position: absolute;
-  inset: 12%;
-  border-radius: 50%;
-  border: 1.5px solid rgba(230, 255, 251, 0.88);
-  box-shadow: 0 0 28px rgba(94, 234, 212, 0.72), inset 0 0 18px rgba(56, 189, 248, 0.48);
+  inset: 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(241, 245, 249, 0.82);
+  box-shadow: 0 0 28px rgba(186, 230, 253, 0.65);
   opacity: 0;
-  transform: scale(0.85);
+  transform: scale(0.94);
   pointer-events: none;
 }
 
 .shockwaveActive {
-  animation: shockwaveExpand 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: shockwaveExpand 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* 真正稳定的可点击链接热区 */
+/* 稳定、优雅的胶囊形启动主入口 */
 .startButton {
   position: relative;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: clamp(148px, 19vw, 176px);
-  height: clamp(148px, 19vw, 176px);
-  border-radius: 50%;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 248px;
+  height: 60px;
+  padding: 8px 10px 8px 26px;
+  border-radius: 999px;
   text-decoration: none;
-  color: #f4fffe;
+  color: #f8fafc;
   background:
-    radial-gradient(circle at 50% 38%, rgba(28, 126, 112, 0.52) 0%, rgba(11, 48, 43, 0.88) 58%, rgba(5, 22, 20, 0.96) 100%);
-  border: 1.5px solid rgba(94, 234, 212, 0.52);
+    linear-gradient(135deg, rgba(24, 38, 54, 0.84) 0%, rgba(14, 24, 36, 0.92) 100%);
+  border: 1px solid rgba(186, 230, 253, 0.32);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   box-shadow:
-    0 0 28px rgba(23, 108, 97, 0.52),
-    0 0 56px rgba(45, 212, 191, 0.16),
-    inset 0 1px 0 rgba(230, 255, 251, 0.42),
-    inset 0 0 24px rgba(45, 212, 191, 0.22);
-  animation: startBreathe 4.2s ease-in-out infinite;
+    0 12px 32px -8px rgba(3, 7, 12, 0.72),
+    0 0 24px rgba(125, 211, 252, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  overflow: hidden;
   transition:
     border-color 0.22s ease,
     box-shadow 0.22s ease,
@@ -721,99 +740,113 @@
     transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 描边流动高光环 */
+/* 胶囊表面微光扫掠流光 */
 .startButton::before {
   content: "";
   position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  padding: 1.5px;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    rgba(94, 234, 212, 0.78) 55deg,
-    rgba(230, 255, 251, 0.95) 75deg,
-    rgba(56, 189, 248, 0.65) 105deg,
-    transparent 165deg,
-    transparent 360deg
+  top: 0;
+  bottom: 0;
+  left: -120%;
+  width: 80%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.04) 35%,
+    rgba(224, 242, 254, 0.16) 50%,
+    rgba(255, 255, 255, 0.04) 65%,
+    transparent 100%
   );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  transform: skewX(-20deg);
   pointer-events: none;
-  animation: orbitSpinCw 5.6s linear infinite;
+  animation: capsuleSheen 5.5s ease-in-out infinite;
 }
 
-/* 内部精致刻度圈 */
-.startButton::after {
-  content: "";
-  position: absolute;
-  inset: 9px;
+.startTextCol {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  text-align: left;
+}
+
+.startLabel {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  color: #f8fafc;
+}
+
+.startDivider {
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
-  border: 1px dashed rgba(148, 236, 224, 0.28);
-  pointer-events: none;
-  transition: border-color 0.22s ease, transform 0.35s ease;
+  background: rgba(148, 210, 236, 0.55);
+  align-self: center;
+}
+
+.startHelper {
+  font-size: 14px;
+  font-weight: 450;
+  letter-spacing: 0.04em;
+  color: rgba(219, 234, 246, 0.86);
+}
+
+.startIconBadge {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(29, 122, 110, 0.92) 0%, rgba(20, 88, 80, 0.96) 100%);
+  color: #f8fafc;
+  border: 1px solid rgba(153, 246, 228, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 2px 10px rgba(20, 88, 80, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease, border-color 0.22s ease;
 }
 
 .startButton:hover,
 .startButton:focus-visible {
-  border-color: rgba(230, 255, 251, 0.92);
+  border-color: rgba(224, 242, 254, 0.68);
   background:
-    radial-gradient(circle at 50% 36%, rgba(36, 153, 136, 0.68) 0%, rgba(14, 62, 55, 0.92) 56%, rgba(6, 26, 23, 0.98) 100%);
+    linear-gradient(135deg, rgba(30, 48, 68, 0.92) 0%, rgba(18, 32, 46, 0.96) 100%);
   box-shadow:
-    0 0 36px rgba(45, 212, 191, 0.72),
-    0 0 76px rgba(56, 189, 248, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75),
-    inset 0 0 32px rgba(94, 234, 212, 0.38);
+    0 14px 38px -8px rgba(3, 7, 12, 0.8),
+    0 0 36px rgba(125, 211, 252, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44);
 }
 
-.startButton:hover::after,
-.startButton:focus-visible::after {
-  border-color: rgba(230, 255, 251, 0.56);
-  transform: scale(1.03);
+.startButton:hover .startIconBadge,
+.startButton:focus-visible .startIconBadge {
+  transform: translateX(2px);
+  background: linear-gradient(145deg, rgba(36, 145, 131, 0.98) 0%, rgba(23, 108, 97, 1) 100%);
+  border-color: rgba(224, 242, 254, 0.65);
+}
+
+.startApparatus:has(.startButton:hover) .startOrbitTrack,
+.startApparatus:has(.startButton:focus-visible) .startOrbitTrack {
+  border-color: rgba(186, 230, 253, 0.42);
+  transform: scale(1.025);
+}
+
+.startApparatus:has(.startButton:hover) .startAmbientHalo,
+.startApparatus:has(.startButton:focus-visible) .startAmbientHalo {
+  transform: scale(1.08);
+  opacity: 1;
 }
 
 .startButton:focus-visible {
-  outline: 3px solid #e6fffb !important;
-  outline-offset: 6px !important;
+  outline: 2.5px solid #e0f2fe !important;
+  outline-offset: 5px !important;
 }
 
 .startButton:active,
 .startButtonLaunching {
-  transform: scale(0.94) !important;
-  border-color: #e6fffb !important;
+  transform: scale(0.96) !important;
+  border-color: #f1f5f9 !important;
   box-shadow:
-    0 0 44px rgba(230, 255, 251, 0.8),
-    0 0 88px rgba(45, 212, 191, 0.52),
-    inset 0 0 38px rgba(230, 255, 251, 0.5) !important;
-}
-
-.startApparatus:has(.startButton:hover) .haloOuterRing,
-.startApparatus:has(.startButton:focus-visible) .haloOuterRing {
-  stroke: rgba(230, 255, 251, 0.78);
-}
-
-.startApparatus:has(.startButton:hover) .haloInnerRing,
-.startApparatus:has(.startButton:focus-visible) .haloInnerRing {
-  stroke: rgba(56, 189, 248, 0.82);
-}
-
-.startLabel {
-  font-size: clamp(22px, 2.5vw, 28px);
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  padding-left: 0.18em;
-  color: #f4fffe;
-  line-height: 1.1;
-  text-shadow: 0 0 18px rgba(230, 255, 251, 0.52);
-}
-
-.startHelper {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  color: rgba(204, 246, 238, 0.88);
-  line-height: 1.3;
+    0 0 36px rgba(186, 230, 253, 0.48),
+    inset 0 0 20px rgba(186, 230, 253, 0.25) !important;
 }
 
 /* ==================== 页面底部：低调合规提示 ==================== */
@@ -828,14 +861,14 @@
 
 .footerNote {
   margin: 0;
-  padding: 5px 14px;
+  padding: 5px 15px;
   border-radius: 999px;
   font-size: 12px;
   line-height: 1.5;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
-  background: rgba(4, 15, 13, 0.52);
-  border: 1px solid rgba(45, 212, 191, 0.1);
+  background: rgba(10, 16, 24, 0.52);
+  border: 1px solid rgba(226, 232, 240, 0.08);
   text-align: center;
 }
 
@@ -847,7 +880,7 @@
   pointer-events: none;
   opacity: 0;
   background:
-    radial-gradient(circle at 50% 50%, rgba(23, 108, 97, 0.28) 0%, rgba(6, 22, 20, 0.92) 64%, #030908 100%);
+    radial-gradient(circle at 50% 50%, rgba(30, 58, 82, 0.24) 0%, rgba(9, 14, 22, 0.92) 64%, #070a0f 100%);
   transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -860,11 +893,11 @@
   left: 0;
   right: 0;
   top: 50%;
-  height: 2px;
+  height: 1.5px;
   opacity: 0;
   transform: scaleX(0.15);
-  background: linear-gradient(90deg, transparent 0%, #5eead4 25%, #e6fffb 50%, #38bdf8 75%, transparent 100%);
-  box-shadow: 0 0 24px rgba(94, 234, 212, 0.9);
+  background: linear-gradient(90deg, transparent 0%, #7dd3fc 25%, #f8fafc 50%, #5eead4 75%, transparent 100%);
+  box-shadow: 0 0 20px rgba(186, 230, 253, 0.8);
 }
 
 .transitionVeilActive .transitionScanLine {
@@ -873,28 +906,22 @@
 
 /* ==================== 动画暂停与减少动态效果支持 ==================== */
 .paused .auroraPlume,
+.paused .spatialFloor,
 .paused .orbitRingSlow,
 .paused .orbitRingReverse,
-.paused .orbitRingPulse,
-.paused .slicePlane,
 .paused .bokehOrb,
-.paused .haloOuterRing,
-.paused .haloInnerRing,
-.paused .startButton,
+.paused .startAmbientHalo,
 .paused .startButton::before {
   animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .auroraPlume,
+  .spatialFloor,
   .orbitRingSlow,
   .orbitRingReverse,
-  .orbitRingPulse,
-  .slicePlane,
   .bokehOrb,
-  .haloOuterRing,
-  .haloInnerRing,
-  .startButton,
+  .startAmbientHalo,
   .startButton::before {
     animation: none !important;
   }
@@ -944,34 +971,28 @@
 
   .titleGroup {
     gap: 8px;
-    margin-bottom: 20px;
+    margin-bottom: 22px;
   }
 
   .heroTitle {
-    font-size: clamp(32px, 9vw, 44px) !important;
+    font-size: clamp(32px, 8.8vw, 44px) !important;
   }
 
   .heroSubtitle {
     font-size: 14px;
-    letter-spacing: 0.1em;
-  }
-
-  .startApparatus {
-    width: 184px;
-    height: 184px;
+    letter-spacing: 0.08em;
   }
 
   .startButton {
-    width: 146px;
-    height: 146px;
+    min-width: 228px;
+    height: 54px;
+    padding: 6px 8px 6px 22px;
+    gap: 14px;
   }
 
-  .startLabel {
-    font-size: 22px;
-  }
-
-  .startHelper {
-    font-size: 11px;
+  .startIconBadge {
+    width: 38px;
+    height: 38px;
   }
 
   .footerNote {
@@ -982,119 +1003,84 @@
 
 @media (max-height: 620px) {
   .titleGroup {
-    margin-bottom: 14px;
-    gap: 4px;
+    margin-bottom: 16px;
+    gap: 6px;
   }
 
   .heroTitle {
-    font-size: 30px !important;
+    font-size: 32px !important;
   }
 
   .heroSubtitle {
     font-size: 13px;
   }
 
-  .startApparatus {
-    width: 156px;
-    height: 156px;
-  }
-
   .startButton {
-    width: 126px;
-    height: 126px;
-  }
-
-  .startLabel {
-    font-size: 19px;
+    height: 50px;
   }
 }
 
 /* ==================== 关键帧定义 ==================== */
-@keyframes auroraDriftA {
-  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
-  100% { transform: translate3d(6%, 5%, 0) scale(1.08); opacity: 1; }
+@keyframes auroraFlowA {
+  0% { transform: translate3d(-4%, -2%, 0) scale(1); opacity: 0.72; }
+  50% { transform: translate3d(5%, 4%, 0) scale(1.07); opacity: 0.96; }
+  100% { transform: translate3d(8%, -3%, 0) scale(1.03); opacity: 0.82; }
 }
 
-@keyframes auroraDriftB {
-  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
-  100% { transform: translate3d(-6%, -4%, 0) scale(1.07); opacity: 0.96; }
+@keyframes auroraFlowB {
+  0% { transform: translate3d(3%, 2%, 0) scale(1); opacity: 0.68; }
+  50% { transform: translate3d(-6%, -5%, 0) scale(1.08); opacity: 0.94; }
+  100% { transform: translate3d(-3%, 4%, 0) scale(1.04); opacity: 0.78; }
 }
 
-@keyframes auroraDriftC {
-  0% { transform: translate3d(-4%, 2%, 0) scale(0.96); opacity: 0.65; }
-  100% { transform: translate3d(5%, -4%, 0) scale(1.06); opacity: 0.95; }
+@keyframes auroraFlowC {
+  0% { transform: translate3d(-5%, 3%, 0) scale(0.95); opacity: 0.6; }
+  100% { transform: translate3d(6%, -5%, 0) scale(1.08); opacity: 0.95; }
 }
 
-@keyframes orbitSpinCw {
+@keyframes gridHorizonDrift {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 0 44px, 0 44px; }
+}
+
+@keyframes spinCw {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 
-@keyframes orbitSpinCcw {
+@keyframes spinCcw {
   from { transform: rotate(360deg); }
   to { transform: rotate(0deg); }
 }
 
-@keyframes sliceFloat1 {
-  0% { transform: translate3d(-26px, -18px, -110px) rotateZ(-6deg) rotateX(14deg) rotateY(-10deg); }
-  100% { transform: translate3d(-20px, -26px, -96px) rotateZ(-3deg) rotateX(16deg) rotateY(-7deg); }
+@keyframes bokehDriftA {
+  0% { transform: translate3d(-16px, 12px, 0) scale(0.96); opacity: 0.55; }
+  100% { transform: translate3d(28px, -22px, 0) scale(1.08); opacity: 0.92; }
 }
 
-@keyframes sliceFloat2 {
-  0% { transform: translate3d(24px, -10px, -55px) rotateZ(5deg) rotateX(11deg) rotateY(9deg); }
-  100% { transform: translate3d(18px, -2px, -42px) rotateZ(2.5deg) rotateX(9deg) rotateY(12deg); }
+@keyframes bokehDriftB {
+  0% { transform: translate3d(18px, -14px, 0) scale(0.96); opacity: 0.5; }
+  100% { transform: translate3d(-26px, 20px, 0) scale(1.07); opacity: 0.88; }
 }
 
-@keyframes sliceFloat3 {
-  0% { transform: translate3d(0px, 4px, 0px) rotateZ(-2deg) rotateX(8deg) rotateY(-4deg); }
-  100% { transform: translate3d(4px, -6px, 12px) rotateZ(1.5deg) rotateX(10deg) rotateY(-2deg); }
+@keyframes haloBreathe {
+  0%, 100% { opacity: 0.65; transform: scale(0.97); }
+  50% { opacity: 0.98; transform: scale(1.04); }
 }
 
-@keyframes sliceFloat4 {
-  0% { transform: translate3d(-18px, 14px, 50px) rotateZ(4deg) rotateX(6deg) rotateY(7deg); }
-  100% { transform: translate3d(-12px, 22px, 64px) rotateZ(6.5deg) rotateX(4deg) rotateY(4deg); }
-}
-
-@keyframes sliceFloat5 {
-  0% { transform: translate3d(16px, -12px, 95px) rotateZ(-3.5deg) rotateX(4deg) rotateY(-6deg); }
-  100% { transform: translate3d(10px, -4px, 108px) rotateZ(-1deg) rotateX(6deg) rotateY(-3deg); }
-}
-
-@keyframes bokehFloatA {
-  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.65; }
-  100% { transform: translate3d(24px, -18px, 0) scale(1.08); opacity: 0.95; }
-}
-
-@keyframes bokehFloatB {
-  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.6; }
-  100% { transform: translate3d(-22px, 16px, 0) scale(1.06); opacity: 0.9; }
-}
-
-@keyframes startBreathe {
-  0%, 100% {
-    box-shadow:
-      0 0 26px rgba(23, 108, 97, 0.48),
-      0 0 52px rgba(45, 212, 191, 0.14),
-      inset 0 1px 0 rgba(230, 255, 251, 0.38),
-      inset 0 0 22px rgba(45, 212, 191, 0.18);
-  }
-  50% {
-    box-shadow:
-      0 0 34px rgba(45, 212, 191, 0.62),
-      0 0 68px rgba(56, 189, 248, 0.24),
-      inset 0 1px 0 rgba(230, 255, 251, 0.55),
-      inset 0 0 28px rgba(45, 212, 191, 0.28);
-  }
+@keyframes capsuleSheen {
+  0%, 20% { left: -120%; }
+  55%, 100% { left: 160%; }
 }
 
 @keyframes shockwaveExpand {
   0% {
-    opacity: 0.95;
-    transform: scale(0.84);
+    opacity: 0.9;
+    transform: scale(0.94);
   }
   100% {
     opacity: 0;
-    transform: scale(1.75);
+    transform: scale(1.42);
   }
 }
 
