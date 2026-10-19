@@ -1,0 +1,1114 @@
+/* 阅片搭子 · 全屏科幻医学影像动态首页样式（独立 CSS Module 作用域） */
+
+.landingRoot {
+  --bg-void: #030908;
+  --bg-deep: #051210;
+  --bg-chamber: #081e1b;
+  --brand-teal: #176c61;
+  --brand-jade: #249988;
+  --glow-cyan: #2dd4bf;
+  --glow-aqua: #5eead4;
+  --glow-blue: #38bdf8;
+  --glow-ice: #e6fffb;
+  --text-primary: #f0fdfa;
+  --text-secondary: rgba(208, 240, 234, 0.78);
+  --text-muted: rgba(148, 196, 188, 0.56);
+  --line-subtle: rgba(45, 212, 191, 0.14);
+  --line-bright: rgba(94, 234, 212, 0.48);
+  --parallax-far-x: 0px;
+  --parallax-far-y: 0px;
+  --parallax-mid-x: 0px;
+  --parallax-mid-y: 0px;
+  --parallax-near-x: 0px;
+  --parallax-near-y: 0px;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --cursor-x: 50%;
+  --cursor-y: 50%;
+  --cursor-alpha: 0;
+
+  position: relative;
+  width: 100%;
+  max-width: 100vw;
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 50% 46%, rgba(16, 68, 60, 0.36) 0%, rgba(7, 27, 24, 0.65) 45%, #030908 100%),
+    linear-gradient(180deg, #040d0b 0%, #061513 52%, #030807 100%);
+  color: var(--text-primary);
+  font-family: var(--font-body, "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ==================== 1. 远景层：动态环境 ==================== */
+.farLayer {
+  position: absolute;
+  inset: -4%;
+  z-index: 1;
+  pointer-events: none;
+  transform: translate3d(var(--parallax-far-x), var(--parallax-far-y), 0);
+  will-change: transform, opacity;
+}
+
+.auroraField {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.auroraPlume {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.auroraA {
+  width: 68vw;
+  height: 56vw;
+  max-width: 980px;
+  max-height: 820px;
+  left: -14%;
+  top: -18%;
+  background: radial-gradient(ellipse at center, rgba(23, 108, 97, 0.34) 0%, rgba(15, 76, 82, 0.14) 46%, transparent 72%);
+  animation: auroraDriftA 22s ease-in-out infinite alternate;
+}
+
+.auroraB {
+  width: 64vw;
+  height: 54vw;
+  max-width: 920px;
+  max-height: 780px;
+  right: -16%;
+  bottom: -18%;
+  background: radial-gradient(ellipse at center, rgba(14, 116, 144, 0.26) 0%, rgba(23, 108, 97, 0.12) 48%, transparent 72%);
+  animation: auroraDriftB 26s ease-in-out infinite alternate;
+}
+
+.auroraC {
+  width: 52vw;
+  height: 42vw;
+  max-width: 760px;
+  max-height: 620px;
+  left: 24%;
+  top: 22%;
+  background: radial-gradient(ellipse at center, rgba(45, 212, 191, 0.13) 0%, rgba(56, 189, 248, 0.06) 44%, transparent 70%);
+  animation: auroraDriftC 19s ease-in-out infinite alternate;
+}
+
+/* 透视空间坐标网格与纵深参考线 */
+.perspectiveGrid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(45, 212, 191, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(45, 212, 191, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 72% 65% at 50% 50%, rgba(0, 0, 0, 0.78) 10%, rgba(0, 0, 0, 0.25) 58%, transparent 88%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 65% at 50% 50%, rgba(0, 0, 0, 0.78) 10%, rgba(0, 0, 0, 0.25) 58%, transparent 88%);
+}
+
+.spatialFloor {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -24%;
+  height: 58%;
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.065) 1px, transparent 1px),
+    linear-gradient(to top, rgba(45, 212, 191, 0.07) 1px, transparent 1px);
+  background-size: 56px 40px;
+  transform: perspective(680px) rotateX(68deg);
+  transform-origin: 50% 100%;
+  mask-image: radial-gradient(ellipse 68% 72% at 50% 80%, rgba(0, 0, 0, 0.65) 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 80%, rgba(0, 0, 0, 0.65) 0%, transparent 78%);
+}
+
+.spatialCeiling {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: -24%;
+  height: 50%;
+  background-image:
+    linear-gradient(to right, rgba(45, 212, 191, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+  background-size: 56px 40px;
+  transform: perspective(680px) rotateX(-68deg);
+  transform-origin: 50% 0%;
+  mask-image: radial-gradient(ellipse 64% 68% at 50% 20%, rgba(0, 0, 0, 0.5) 0%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 64% 68% at 50% 20%, rgba(0, 0, 0, 0.5) 0%, transparent 75%);
+}
+
+.coordinateAxes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.42;
+}
+
+/* 细腻医学胶片颗粒层 */
+.filmGrain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.036;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+/* ==================== 2. 中景层：核心影像切片结构 ==================== */
+.midLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+  transform: translate3d(var(--parallax-mid-x), var(--parallax-mid-y), 0);
+  will-change: transform, opacity;
+}
+
+.imagingCore {
+  position: relative;
+  width: min(86vw, 760px);
+  height: min(78vh, 680px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 外围断续光环、轨道与能量线 */
+.orbitalSvg {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  overflow: visible;
+  opacity: 0.82;
+}
+
+.orbitRingSlow {
+  transform-origin: 50% 50%;
+  animation: orbitSpinCw 48s linear infinite;
+}
+
+.orbitRingReverse {
+  transform-origin: 50% 50%;
+  animation: orbitSpinCcw 36s linear infinite;
+}
+
+.orbitRingPulse {
+  transform-origin: 50% 50%;
+  animation: orbitSpinCw 28s linear infinite;
+}
+
+/* 多层半透明抽象影像切片 */
+.sliceStack {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+}
+
+.slicePlane {
+  --slice-develop: 0;
+  position: absolute;
+  border-radius: 18px;
+  border: 1px solid rgba(45, 212, 191, calc(0.14 + var(--slice-develop) * 0.42));
+  background:
+    radial-gradient(circle at 50% 50%, rgba(23, 108, 97, calc(0.06 + var(--slice-develop) * 0.16)) 0%, rgba(5, 20, 18, 0.18) 68%, transparent 100%);
+  box-shadow:
+    0 0 calc(18px + var(--slice-develop) * 28px) rgba(45, 212, 191, calc(0.04 + var(--slice-develop) * 0.22)),
+    inset 0 0 calc(12px + var(--slice-develop) * 20px) rgba(94, 234, 212, calc(0.03 + var(--slice-develop) * 0.16));
+  transform-style: preserve-3d;
+  will-change: transform, opacity, border-color, box-shadow;
+}
+
+.slicePlane1 {
+  width: 88%;
+  height: 82%;
+  transform: translate3d(-26px, -18px, -110px) rotateZ(-6deg) rotateX(14deg) rotateY(-10deg);
+  animation: sliceFloat1 11s ease-in-out infinite alternate;
+}
+
+.slicePlane2 {
+  width: 78%;
+  height: 74%;
+  transform: translate3d(24px, -10px, -55px) rotateZ(5deg) rotateX(11deg) rotateY(9deg);
+  animation: sliceFloat2 9.5s ease-in-out infinite alternate;
+}
+
+.slicePlane3 {
+  width: 70%;
+  height: 66%;
+  transform: translate3d(0px, 4px, 0px) rotateZ(-2deg) rotateX(8deg) rotateY(-4deg);
+  animation: sliceFloat3 8.5s ease-in-out infinite alternate;
+}
+
+.slicePlane4 {
+  width: 62%;
+  height: 58%;
+  transform: translate3d(-18px, 14px, 50px) rotateZ(4deg) rotateX(6deg) rotateY(7deg);
+  animation: sliceFloat4 10.2s ease-in-out infinite alternate;
+}
+
+.slicePlane5 {
+  width: 54%;
+  height: 50%;
+  transform: translate3d(16px, -12px, 95px) rotateZ(-3.5deg) rotateX(4deg) rotateY(-6deg);
+  animation: sliceFloat5 7.8s ease-in-out infinite alternate;
+}
+
+.sliceSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.sliceBaseContour {
+  fill: none;
+  stroke: rgba(45, 212, 191, 0.18);
+  stroke-width: 1;
+  transition: stroke 0.2s ease, opacity 0.2s ease;
+}
+
+/* 扫描经过时显现的局部轮廓、边缘高光与细小光点 */
+.sliceLatentGroup {
+  opacity: calc(0.16 + var(--slice-develop) * 0.84);
+  filter: drop-shadow(0 0 calc(var(--slice-develop) * 8px) rgba(94, 234, 212, 0.65));
+}
+
+.sliceHighlightContour {
+  fill: none;
+  stroke: rgba(230, 255, 251, calc(0.22 + var(--slice-develop) * 0.76));
+  stroke-width: 1.35;
+  stroke-linecap: round;
+}
+
+.sliceCyanContour {
+  fill: none;
+  stroke: rgba(56, 189, 248, calc(0.18 + var(--slice-develop) * 0.68));
+  stroke-width: 1.15;
+  stroke-dasharray: 6 4;
+}
+
+.sliceNodeDot {
+  fill: rgba(230, 255, 251, calc(0.25 + var(--slice-develop) * 0.75));
+}
+
+.sliceCornerMark {
+  fill: none;
+  stroke: rgba(94, 234, 212, calc(0.32 + var(--slice-develop) * 0.58));
+  stroke-width: 1.5;
+  stroke-linecap: square;
+}
+
+.sliceTag {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  fill: rgba(148, 226, 213, calc(0.3 + var(--slice-develop) * 0.55));
+  font-family: var(--font-body, monospace);
+}
+
+/* 周期性扫描光束 */
+.scanChamberClip {
+  position: absolute;
+  inset: -4%;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: radial-gradient(circle at 50% 50%, #000 0%, rgba(0, 0, 0, 0.85) 56%, transparent 76%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0%, rgba(0, 0, 0, 0.85) 56%, transparent 76%);
+}
+
+.scanBeam {
+  position: absolute;
+  left: -8%;
+  right: -8%;
+  top: 0;
+  height: 110px;
+  pointer-events: none;
+  transform: translate3d(0, -120%, 0);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(45, 212, 191, 0.03) 35%,
+    rgba(56, 189, 248, 0.14) 76%,
+    rgba(230, 255, 251, 0.62) 96%,
+    rgba(45, 212, 191, 0.25) 99%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+}
+
+.scanBeamLine {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 3px;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.45) 18%,
+    rgba(230, 255, 251, 0.95) 50%,
+    rgba(56, 189, 248, 0.45) 82%,
+    transparent 100%
+  );
+  box-shadow: 0 0 14px rgba(94, 234, 212, 0.85), 0 0 28px rgba(56, 189, 248, 0.45);
+}
+
+/* 中央阅读保护遮罩：保证主视觉环绕或位于后方，绝不干扰文字阅读 */
+.centralReadabilityShield {
+  position: absolute;
+  width: min(520px, 84vw);
+  height: min(390px, 56vh);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(3, 10, 9, 0.82) 0%,
+    rgba(4, 14, 12, 0.64) 42%,
+    rgba(5, 18, 16, 0.24) 70%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ==================== 3. 近景层：景深、粒子画布与交互光晕 ==================== */
+.nearLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.particleCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.bokehContainer {
+  position: absolute;
+  inset: -4%;
+  pointer-events: none;
+  transform: translate3d(var(--parallax-near-x), var(--parallax-near-y), 0);
+  will-change: transform;
+}
+
+.bokehOrb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.bokehOrb1 {
+  width: 180px;
+  height: 180px;
+  left: 8%;
+  top: 16%;
+  background: radial-gradient(circle, rgba(94, 234, 212, 0.13) 0%, rgba(45, 212, 191, 0.04) 48%, transparent 72%);
+  animation: bokehFloatA 16s ease-in-out infinite alternate;
+}
+
+.bokehOrb2 {
+  width: 220px;
+  height: 220px;
+  right: 7%;
+  top: 22%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.11) 0%, rgba(14, 165, 233, 0.03) 50%, transparent 72%);
+  animation: bokehFloatB 20s ease-in-out infinite alternate;
+}
+
+.bokehOrb3 {
+  width: 160px;
+  height: 160px;
+  left: 16%;
+  bottom: 14%;
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.11) 0%, rgba(23, 108, 97, 0.04) 50%, transparent 72%);
+  animation: bokehFloatB 18s ease-in-out infinite alternate-reverse;
+}
+
+.bokehOrb4 {
+  width: 200px;
+  height: 200px;
+  right: 14%;
+  bottom: 12%;
+  background: radial-gradient(circle, rgba(230, 255, 251, 0.09) 0%, rgba(56, 189, 248, 0.03) 48%, transparent 72%);
+  animation: bokehFloatA 22s ease-in-out infinite alternate-reverse;
+}
+
+/* 鼠标附近柔和局部光晕（不遮挡文字与按钮，不拦截点击） */
+.cursorGlow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  opacity: var(--cursor-alpha);
+  transition: opacity 0.35s ease;
+  background: radial-gradient(
+    320px circle at var(--cursor-x) var(--cursor-y),
+    rgba(94, 234, 212, 0.09) 0%,
+    rgba(56, 189, 248, 0.045) 42%,
+    transparent 72%
+  );
+}
+
+/* ==================== 4. 交互与内容层（顶栏、中央主视觉、底栏） ==================== */
+.uiLayer {
+  position: relative;
+  z-index: 6;
+  width: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 12px;
+  color: var(--text-primary);
+  text-decoration: none;
+  background: rgba(8, 28, 25, 0.56);
+  border: 1px solid rgba(94, 234, 212, 0.16);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.brandLink:hover {
+  border-color: rgba(94, 234, 212, 0.38);
+  background: rgba(12, 40, 36, 0.72);
+}
+
+.brandLink:focus-visible {
+  outline: 2px solid var(--glow-aqua);
+  outline-offset: 3px;
+}
+
+.brandMark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #176c61 0%, #0f4c44 100%);
+  color: #f0fdfa;
+  box-shadow:
+    inset 0 1px 0 rgba(230, 255, 251, 0.28),
+    0 0 16px rgba(23, 108, 97, 0.45);
+}
+
+.brandName {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: #f0fdfa;
+}
+
+/* 低调、可访问的动效暂停入口 */
+.motionToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(94, 234, 212, 0.18);
+  background: rgba(6, 22, 20, 0.62);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.motionToggle:hover {
+  border-color: rgba(94, 234, 212, 0.42);
+  color: #f0fdfa;
+  background: rgba(11, 36, 32, 0.78);
+}
+
+.motionToggle:focus-visible {
+  outline: 2px solid var(--glow-aqua);
+  outline-offset: 3px;
+}
+
+.motionDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--glow-cyan);
+  box-shadow: 0 0 8px var(--glow-cyan);
+}
+
+.motionDotPaused {
+  background: rgba(148, 196, 188, 0.5);
+  box-shadow: none;
+}
+
+/* ==================== 屏幕中央：产品名、说明与 START 启动装置 ==================== */
+.centerStage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  margin: auto;
+  padding: 16px 12px;
+  max-width: 640px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.titleGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: clamp(24px, 4.2vh, 42px);
+  pointer-events: auto;
+}
+
+.heroTitle {
+  margin: 0 !important;
+  color: #f2fffd !important;
+  font-size: clamp(36px, 5.6vw, 62px) !important;
+  font-weight: 650 !important;
+  line-height: 1.12 !important;
+  letter-spacing: 0.04em !important;
+  text-shadow:
+    0 2px 24px rgba(3, 9, 8, 0.9),
+    0 0 36px rgba(45, 212, 191, 0.24);
+}
+
+.heroSubtitle {
+  margin: 0;
+  color: rgba(212, 245, 239, 0.86);
+  font-size: clamp(14px, 1.65vw, 18px);
+  font-weight: 450;
+  letter-spacing: 0.14em;
+  line-height: 1.5;
+  text-shadow: 0 2px 14px rgba(3, 9, 8, 0.92);
+}
+
+/* START 启动装置容器 */
+.startZone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.startApparatus {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(188px, 24vw, 232px);
+  height: clamp(188px, 24vw, 232px);
+}
+
+/* 装饰性外围光环（pointer-events: none，不改变点击热区） */
+.startHaloSvg {
+  position: absolute;
+  inset: -14%;
+  width: 128%;
+  height: 128%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.haloOuterRing {
+  transform-origin: 50% 50%;
+  animation: orbitSpinCw 18s linear infinite;
+  transition: stroke 0.25s ease, opacity 0.25s ease;
+}
+
+.haloInnerRing {
+  transform-origin: 50% 50%;
+  animation: orbitSpinCcw 12s linear infinite;
+  transition: stroke 0.25s ease, opacity 0.25s ease;
+}
+
+/* 点击向外扩散的光波 */
+.shockwaveRing {
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  border: 1.5px solid rgba(230, 255, 251, 0.88);
+  box-shadow: 0 0 28px rgba(94, 234, 212, 0.72), inset 0 0 18px rgba(56, 189, 248, 0.48);
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+}
+
+.shockwaveActive {
+  animation: shockwaveExpand 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 真正稳定的可点击链接热区 */
+.startButton {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: clamp(148px, 19vw, 176px);
+  height: clamp(148px, 19vw, 176px);
+  border-radius: 50%;
+  text-decoration: none;
+  color: #f4fffe;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(28, 126, 112, 0.52) 0%, rgba(11, 48, 43, 0.88) 58%, rgba(5, 22, 20, 0.96) 100%);
+  border: 1.5px solid rgba(94, 234, 212, 0.52);
+  box-shadow:
+    0 0 28px rgba(23, 108, 97, 0.52),
+    0 0 56px rgba(45, 212, 191, 0.16),
+    inset 0 1px 0 rgba(230, 255, 251, 0.42),
+    inset 0 0 24px rgba(45, 212, 191, 0.22);
+  animation: startBreathe 4.2s ease-in-out infinite;
+  transition:
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    background 0.22s ease,
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 描边流动高光环 */
+.startButton::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  padding: 1.5px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(94, 234, 212, 0.78) 55deg,
+    rgba(230, 255, 251, 0.95) 75deg,
+    rgba(56, 189, 248, 0.65) 105deg,
+    transparent 165deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: orbitSpinCw 5.6s linear infinite;
+}
+
+/* 内部精致刻度圈 */
+.startButton::after {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  border: 1px dashed rgba(148, 236, 224, 0.28);
+  pointer-events: none;
+  transition: border-color 0.22s ease, transform 0.35s ease;
+}
+
+.startButton:hover,
+.startButton:focus-visible {
+  border-color: rgba(230, 255, 251, 0.92);
+  background:
+    radial-gradient(circle at 50% 36%, rgba(36, 153, 136, 0.68) 0%, rgba(14, 62, 55, 0.92) 56%, rgba(6, 26, 23, 0.98) 100%);
+  box-shadow:
+    0 0 36px rgba(45, 212, 191, 0.72),
+    0 0 76px rgba(56, 189, 248, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 0 32px rgba(94, 234, 212, 0.38);
+}
+
+.startButton:hover::after,
+.startButton:focus-visible::after {
+  border-color: rgba(230, 255, 251, 0.56);
+  transform: scale(1.03);
+}
+
+.startButton:focus-visible {
+  outline: 3px solid #e6fffb !important;
+  outline-offset: 6px !important;
+}
+
+.startButton:active,
+.startButtonLaunching {
+  transform: scale(0.94) !important;
+  border-color: #e6fffb !important;
+  box-shadow:
+    0 0 44px rgba(230, 255, 251, 0.8),
+    0 0 88px rgba(45, 212, 191, 0.52),
+    inset 0 0 38px rgba(230, 255, 251, 0.5) !important;
+}
+
+.startApparatus:has(.startButton:hover) .haloOuterRing,
+.startApparatus:has(.startButton:focus-visible) .haloOuterRing {
+  stroke: rgba(230, 255, 251, 0.78);
+}
+
+.startApparatus:has(.startButton:hover) .haloInnerRing,
+.startApparatus:has(.startButton:focus-visible) .haloInnerRing {
+  stroke: rgba(56, 189, 248, 0.82);
+}
+
+.startLabel {
+  font-size: clamp(22px, 2.5vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  padding-left: 0.18em;
+  color: #f4fffe;
+  line-height: 1.1;
+  text-shadow: 0 0 18px rgba(230, 255, 251, 0.52);
+}
+
+.startHelper {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgba(204, 246, 238, 0.88);
+  line-height: 1.3;
+}
+
+/* ==================== 页面底部：低调合规提示 ==================== */
+.bottomBar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding-top: 8px;
+  pointer-events: auto;
+}
+
+.footerNote {
+  margin: 0;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  background: rgba(4, 15, 13, 0.52);
+  border: 1px solid rgba(45, 212, 191, 0.1);
+  text-align: center;
+}
+
+/* ==================== 点击 START 后的转场层 ==================== */
+.transitionVeil {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(23, 108, 97, 0.28) 0%, rgba(6, 22, 20, 0.92) 64%, #030908 100%);
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transitionVeilActive {
+  opacity: 1;
+}
+
+.transitionScanLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  opacity: 0;
+  transform: scaleX(0.15);
+  background: linear-gradient(90deg, transparent 0%, #5eead4 25%, #e6fffb 50%, #38bdf8 75%, transparent 100%);
+  box-shadow: 0 0 24px rgba(94, 234, 212, 0.9);
+}
+
+.transitionVeilActive .transitionScanLine {
+  animation: exitScanSweep 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ==================== 动画暂停与减少动态效果支持 ==================== */
+.paused .auroraPlume,
+.paused .orbitRingSlow,
+.paused .orbitRingReverse,
+.paused .orbitRingPulse,
+.paused .slicePlane,
+.paused .bokehOrb,
+.paused .haloOuterRing,
+.paused .haloInnerRing,
+.paused .startButton,
+.paused .startButton::before {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auroraPlume,
+  .orbitRingSlow,
+  .orbitRingReverse,
+  .orbitRingPulse,
+  .slicePlane,
+  .bokehOrb,
+  .haloOuterRing,
+  .haloInnerRing,
+  .startButton,
+  .startButton::before {
+    animation: none !important;
+  }
+
+  .slicePlane {
+    --slice-develop: 0.45 !important;
+  }
+
+  .scanBeam {
+    display: none;
+  }
+
+  .cursorGlow {
+    display: none;
+  }
+}
+
+/* ==================== 响应式：平板与手机端适配 ==================== */
+@media (max-width: 768px) {
+  .landingRoot {
+    padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .imagingCore {
+    width: min(94vw, 460px);
+    height: min(68vh, 460px);
+  }
+
+  .slicePlane4,
+  .slicePlane5 {
+    display: none;
+  }
+
+  .bokehOrb2,
+  .bokehOrb4 {
+    display: none;
+  }
+
+  .brandName {
+    font-size: 16px;
+  }
+
+  .brandMark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .titleGroup {
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+
+  .heroTitle {
+    font-size: clamp(32px, 9vw, 44px) !important;
+  }
+
+  .heroSubtitle {
+    font-size: 14px;
+    letter-spacing: 0.1em;
+  }
+
+  .startApparatus {
+    width: 184px;
+    height: 184px;
+  }
+
+  .startButton {
+    width: 146px;
+    height: 146px;
+  }
+
+  .startLabel {
+    font-size: 22px;
+  }
+
+  .startHelper {
+    font-size: 11px;
+  }
+
+  .footerNote {
+    font-size: 11px;
+    padding: 4px 10px;
+  }
+}
+
+@media (max-height: 620px) {
+  .titleGroup {
+    margin-bottom: 14px;
+    gap: 4px;
+  }
+
+  .heroTitle {
+    font-size: 30px !important;
+  }
+
+  .heroSubtitle {
+    font-size: 13px;
+  }
+
+  .startApparatus {
+    width: 156px;
+    height: 156px;
+  }
+
+  .startButton {
+    width: 126px;
+    height: 126px;
+  }
+
+  .startLabel {
+    font-size: 19px;
+  }
+}
+
+/* ==================== 关键帧定义 ==================== */
+@keyframes auroraDriftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
+  100% { transform: translate3d(6%, 5%, 0) scale(1.08); opacity: 1; }
+}
+
+@keyframes auroraDriftB {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
+  100% { transform: translate3d(-6%, -4%, 0) scale(1.07); opacity: 0.96; }
+}
+
+@keyframes auroraDriftC {
+  0% { transform: translate3d(-4%, 2%, 0) scale(0.96); opacity: 0.65; }
+  100% { transform: translate3d(5%, -4%, 0) scale(1.06); opacity: 0.95; }
+}
+
+@keyframes orbitSpinCw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes orbitSpinCcw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes sliceFloat1 {
+  0% { transform: translate3d(-26px, -18px, -110px) rotateZ(-6deg) rotateX(14deg) rotateY(-10deg); }
+  100% { transform: translate3d(-20px, -26px, -96px) rotateZ(-3deg) rotateX(16deg) rotateY(-7deg); }
+}
+
+@keyframes sliceFloat2 {
+  0% { transform: translate3d(24px, -10px, -55px) rotateZ(5deg) rotateX(11deg) rotateY(9deg); }
+  100% { transform: translate3d(18px, -2px, -42px) rotateZ(2.5deg) rotateX(9deg) rotateY(12deg); }
+}
+
+@keyframes sliceFloat3 {
+  0% { transform: translate3d(0px, 4px, 0px) rotateZ(-2deg) rotateX(8deg) rotateY(-4deg); }
+  100% { transform: translate3d(4px, -6px, 12px) rotateZ(1.5deg) rotateX(10deg) rotateY(-2deg); }
+}
+
+@keyframes sliceFloat4 {
+  0% { transform: translate3d(-18px, 14px, 50px) rotateZ(4deg) rotateX(6deg) rotateY(7deg); }
+  100% { transform: translate3d(-12px, 22px, 64px) rotateZ(6.5deg) rotateX(4deg) rotateY(4deg); }
+}
+
+@keyframes sliceFloat5 {
+  0% { transform: translate3d(16px, -12px, 95px) rotateZ(-3.5deg) rotateX(4deg) rotateY(-6deg); }
+  100% { transform: translate3d(10px, -4px, 108px) rotateZ(-1deg) rotateX(6deg) rotateY(-3deg); }
+}
+
+@keyframes bokehFloatA {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.65; }
+  100% { transform: translate3d(24px, -18px, 0) scale(1.08); opacity: 0.95; }
+}
+
+@keyframes bokehFloatB {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.6; }
+  100% { transform: translate3d(-22px, 16px, 0) scale(1.06); opacity: 0.9; }
+}
+
+@keyframes startBreathe {
+  0%, 100% {
+    box-shadow:
+      0 0 26px rgba(23, 108, 97, 0.48),
+      0 0 52px rgba(45, 212, 191, 0.14),
+      inset 0 1px 0 rgba(230, 255, 251, 0.38),
+      inset 0 0 22px rgba(45, 212, 191, 0.18);
+  }
+  50% {
+    box-shadow:
+      0 0 34px rgba(45, 212, 191, 0.62),
+      0 0 68px rgba(56, 189, 248, 0.24),
+      inset 0 1px 0 rgba(230, 255, 251, 0.55),
+      inset 0 0 28px rgba(45, 212, 191, 0.28);
+  }
+}
+
+@keyframes shockwaveExpand {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.84);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+@keyframes exitScanSweep {
+  0% {
+    opacity: 0.95;
+    transform: scaleX(0.2) translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1.1) translateY(-18vh);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.2) translateY(-42vh);
+  }
+}
