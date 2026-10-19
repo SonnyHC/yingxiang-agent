@@ -3,6 +3,7 @@ import "./globals.css";
 import "./workbench-v9.css";
 import "./workbench-v10.css";
 import "./workbench-v12.css";
+import "./workbench-v18.css";
 
 export const metadata: Metadata = {
   title: "阅片搭子 | 多部位 X 线影像辅助分析",

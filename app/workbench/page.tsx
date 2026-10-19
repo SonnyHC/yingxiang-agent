@@ -184,6 +184,12 @@ export default function Home() {
   const displayImages = images.map((image) => ({ ...image, projection: resolvedStudy?.images.find((entry) => entry.id === image.id)?.projection ?? image.projection }));
   const examLabel = [displayStudy.bodyPart, displayStudy.anatomy === displayStudy.bodyPart ? "" : displayStudy.anatomy, `侧别：${displayStudy.laterality}`].filter(Boolean).join(" · ");
   const reviewPriorities = analysis ? collectReviewPriorities(analysis) : [];
+  const supplementarySummary = [
+    bodyPart === "部位不明" ? "部位自动识别" : [bodyPart, anatomy && anatomy !== bodyPart ? anatomy : ""].filter(Boolean).join(" "),
+    projection === "体位不明" ? "" : projection,
+    clinicalContext.trim() ? "已填病史" : "",
+    observations.trim() ? "已填所见" : "",
+  ].filter(Boolean).join(" · ");
   const completeness = [
     { label: "影像", present: hasImages },
     { label: "体位", present: projection !== "体位不明" || (hasImages && images.every((image) => image.projection && image.projection !== "体位不明")) },
@@ -207,6 +213,8 @@ export default function Home() {
     picker.files = transfer.files;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
     setPendingExampleFile(null);
+    // The examples sit below the viewer; bring the loaded image back into view.
+    picker.closest(".radiograph-uploader")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }, [pendingExampleFile, processing]);
 
   async function loadExample(example: ExampleCase) {
@@ -270,7 +278,10 @@ export default function Home() {
     else if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
   }, [messages, tab]);
   useEffect(() => {
-    if (analysis || pendingReview || error) resultHeading.current?.focus({ preventScroll: true });
+    if (!analysis && !pendingReview && !error) return;
+    resultHeading.current?.focus({ preventScroll: true });
+    // On a single-column layout the result sits below the whole form; bring it into view.
+    if (!isDesktopWorkbench()) resultHeading.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }, [analysis, pendingReview, error]);
   useEffect(() => {
     const closeWorkflow = (event: PointerEvent | KeyboardEvent | FocusEvent) => {
@@ -472,7 +483,7 @@ export default function Home() {
           throw new Error(finalEvent.error || "本次处理未完成，请重试。");
         }
         if (!response.ok) throw new Error("本次处理响应失败，未采用报告。");
-        setAnalysis(finalEvent.analysis); setDraft(finalEvent.analysis.report.draft); setTab("findings"); setRunOutcome("complete");
+        setAnalysis(finalEvent.analysis); setDraft(finalEvent.analysis.report.draft); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
       } else {
         // Compatibility with JSON servers; no inferred stage or provider-call success.
         const data = await readBoundedJSON(response, controller.signal) as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
@@ -482,7 +493,7 @@ export default function Home() {
           throw new Error(data.error || "本次分析未完成，请重试。");
         }
         assertAnalysis(data, input);
-        setAnalysis(data); setDraft(data.report.draft); setTab("findings"); setRunOutcome("complete");
+        setAnalysis(data); setDraft(data.report.draft); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
       }
     } catch (err) {
       if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
@@ -611,7 +622,7 @@ export default function Home() {
         <header className="topbar" data-entry="header">
           <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
           <span className="product-context">多部位 X 线影像辅助分析工作台</span>
-          <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18}/>使用说明</button></div>
+          <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18} aria-hidden="true"/><span className="guide-label">使用说明</span></button></div>
         </header>
         <main id="workspace" className="main-content">
           <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看AI 分析结果、编辑报告草稿或继续追问。" : ""}</p>
@@ -626,10 +637,10 @@ export default function Home() {
               <div className="section-heading"><h2 id="input-heading">检查资料</h2></div>
               <div className="pane-scroll input-scroll" ref={inputScroll} tabIndex={0} role="region" aria-label="检查资料滚动区域">
               <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
-              <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>
+              {!hasImages && <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>}
               {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
               <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
-                <summary className="supplementary-summary"><span><strong>补充信息{hasImages ? "（选填）" : ""}</strong></span><ChevronDown size={16} aria-hidden="true"/></summary>
+                <summary className="supplementary-summary"><span><strong>补充信息{hasImages ? "（选填）" : ""}</strong>{!supplementaryOpen && <small>{supplementarySummary}</small>}</span><ChevronDown size={16} aria-hidden="true"/></summary>
               <fieldset className="exam-fields">
                 <legend>检查部位与体位</legend>
                 {images.some((image) => image.studyHints) && <div className="dicom-study-hints" role="note"><strong>DICOM 文件中的检查提示</strong>{images.map((image, index) => image.studyHints && <p key={image.id}>影像 {index + 1}：{[image.studyHints.bodyPart, image.studyHints.anatomy, image.studyHints.laterality, image.studyHints.projection].filter(Boolean).join(" · ") || "未提供可用提示"}</p>)}<small>提示仅供核实，不自动视为已确认部位；仍以本次影像核对为准。</small></div>}
@@ -652,10 +663,10 @@ export default function Home() {
                   <label className="field-label"><span className="clinical-section-title">需重点关注的问题</span><span className="optional">选填</span><input value={question} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/></label>
                 </div>
               </div>
-              <div className="input-completeness"><div><ClipboardCheck size={14}/><strong>资料填写情况</strong></div><ul>{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12}/> : <span className="presence-dot"/>}{item.label}<small>{item.present ? "已提供" : "未提供"}</small></li>)}</ul></div>
               </details>
               </div>
               <div className="input-action-bar">
+              <ul className="completeness-chips" aria-label="资料填写情况">{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12} aria-hidden="true"/> : <span className="presence-dot" aria-hidden="true"/>}{item.label}<span className="visually-hidden">{item.present ? "已提供" : "未提供"}</span></li>)}</ul>
               <label className="consent-box"><input ref={consentInput} type="checkbox" checked={consent} aria-describedby="analysis-readiness" onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); setConsentNotice(""); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {recipients || "配置后显示的模型服务"} 处理，并由医师复核结果。</span></label>
               <div className="input-action-row">
               <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>

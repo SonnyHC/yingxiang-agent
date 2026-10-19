@@ -1,29 +1,26 @@
-/* 阅片搭子 · 浅色通透玻璃感动态首页（独立 CSS Module 作用域）
- * 视觉依据：复用工作台 tokens.css 与 workbench-v12.css 的浅色青白底色、深青绿强调色与轻薄玻璃材质
+/* 阅片搭子 · 启动页：雾面光纱 + 玻璃透镜 START
+ * 与工作台共用 tokens.css 的雾灰底、石板青强调色与玻璃/软浮雕配方。
+ * 横向画面：文字在左，光纱在右；竖向画面（高 > 宽 × 1.25）：光纱在上，START 在下三分之一。
  */
 
 .landingRoot {
-  --landing-canvas: var(--color-workbench-canvas, oklch(93.5% 0.018 170));
-  --landing-paper: var(--color-paper, #ffffff);
-  --landing-ink: var(--color-ink, oklch(21% 0.006 180));
-  --landing-ink-secondary: var(--color-ink-secondary, oklch(36% 0.006 180));
-  --landing-muted: var(--color-muted, oklch(47% 0.007 180));
-  --landing-accent: var(--color-accent, oklch(36% 0.051 172));
-  --landing-accent-hover: var(--color-accent-hover, oklch(27% 0.039 172));
-  --landing-focus: var(--color-focus, oklch(43% 0.09 166));
-  --landing-glass-chrome: var(--color-glass-chrome, oklch(100% 0.003 170 / 64%));
-  --landing-glass-edge: var(--color-glass-edge, oklch(100% 0 0 / 90%));
-  --landing-glass-line: var(--color-glass-line, oklch(61% 0.028 170 / 24%));
-  --landing-glass-depth: var(--color-glass-depth, oklch(33% 0.055 180 / 12%));
+  --landing-canvas: var(--color-workbench-canvas, #e9eef1);
+  --landing-ink: var(--color-ink, #1e2a31);
+  --landing-ink-secondary: var(--color-ink-secondary, #44545d);
+  --landing-muted: var(--color-muted, #5e6d76);
+  --landing-accent: var(--color-accent, #3f6670);
+  --landing-accent-hover: var(--color-accent-hover, #33545d);
+  --landing-focus: var(--color-focus, #3f7480);
+  --landing-glass: rgb(255 255 255 / 40%);
+  --landing-glass-hover: rgb(255 255 255 / 58%);
+  --landing-glass-edge: rgb(255 255 255 / 70%);
+  --landing-glass-depth: rgb(30 50 60 / 30%);
+  --landing-mist-blue: rgb(176 198 214 / 80%);
+  --landing-mist-lilac: rgb(204 198 220 / 62%);
+  --landing-mist-warm: rgb(220 213 202 / 55%);
 
   --parallax-far-x: 0px;
   --parallax-far-y: 0px;
-  --parallax-mid-x: 0px;
-  --parallax-mid-y: 0px;
-  --parallax-detail-x: 0px;
-  --parallax-detail-y: 0px;
-  --specular-shift-x: 50%;
-  --specular-shift-y: 42%;
 
   position: relative;
   width: 100%;
@@ -35,18 +32,15 @@
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   padding: max(20px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left));
-  background:
-    radial-gradient(ellipse 68% 58% at 50% 44%, rgba(255, 255, 255, 0.86) 0%, rgba(244, 249, 247, 0.55) 54%, transparent 100%),
-    linear-gradient(165deg, #f6faf8 0%, var(--landing-canvas) 52%, #e8f1ee 100%);
+  background: linear-gradient(160deg, #f1f4f6 0%, var(--landing-canvas) 48%, #e2e8ec 100%);
   color: var(--landing-ink);
   font-family: var(--font-body, "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif);
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }
 
-/* ==================== 1. 远层：淡青绿与浅蓝柔光缓慢流动（周期 15～25s） ==================== */
+/* ==================== 远层：给玻璃提供可透的明暗起伏 ==================== */
 .farLayer {
   position: absolute;
   inset: -6%;
@@ -64,143 +58,80 @@
 }
 
 .ambientJade {
-  width: 66vw;
-  height: 56vw;
-  max-width: 980px;
-  max-height: 840px;
-  left: -14%;
-  top: -18%;
-  background: radial-gradient(
-    ellipse at center,
-    var(--color-ambient-jade, rgba(132, 214, 192, 0.65)) 0%,
-    rgba(167, 228, 212, 0.28) 46%,
-    transparent 72%
-  );
-  animation: farDriftJade 18s ease-in-out infinite alternate;
+  width: 70vw;
+  height: 60vw;
+  max-width: 1080px;
+  max-height: 900px;
+  right: -8%;
+  top: -20%;
+  background: radial-gradient(ellipse at center, var(--landing-mist-blue) 0%, transparent 68%);
+  animation: farDriftA 26s ease-in-out -6s infinite;
 }
 
 .ambientBlue {
-  width: 64vw;
-  height: 54vw;
-  max-width: 960px;
-  max-height: 800px;
-  right: -16%;
-  bottom: -16%;
-  background: radial-gradient(
-    ellipse at center,
-    var(--color-ambient-blue, rgba(154, 205, 238, 0.64)) 0%,
-    rgba(186, 224, 246, 0.26) 48%,
-    transparent 72%
-  );
-  animation: farDriftBlue 23s ease-in-out infinite alternate;
+  width: 58vw;
+  height: 50vw;
+  max-width: 900px;
+  max-height: 760px;
+  left: -16%;
+  bottom: -22%;
+  background: radial-gradient(ellipse at center, var(--landing-mist-lilac) 0%, transparent 70%);
+  animation: farDriftB 30s ease-in-out -12s infinite;
 }
 
 .ambientSoft {
-  width: 58vw;
-  height: 46vw;
-  max-width: 860px;
-  max-height: 680px;
-  left: 18%;
-  bottom: -22%;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(152, 222, 206, 0.48) 0%,
-    rgba(255, 255, 255, 0.35) 52%,
-    transparent 74%
-  );
-  animation: farDriftSoft 20s ease-in-out infinite alternate;
+  width: 46vw;
+  height: 40vw;
+  max-width: 720px;
+  max-height: 600px;
+  left: 30%;
+  bottom: -18%;
+  background: radial-gradient(ellipse at center, var(--landing-mist-warm) 0%, transparent 70%);
+  animation: farDriftC 28s ease-in-out -10s infinite;
 }
 
-/* ==================== 2. 中层与细节层：宽幅半透明曲面光带与边缘折射高光 ==================== */
+/* ==================== 中层：WebGL 光纱与静态投影回退 ==================== */
 .midLayer {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  transform: translate3d(var(--parallax-mid-x), var(--parallax-mid-y), 0);
-  will-change: transform, opacity;
 }
 
-/* 静态/CSS 曲面丝带底层（即使在首屏 SSR 或脚本加载前也呈现通透曲面光带） */
-.ribbonSvg {
+.particleFallback {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  overflow: visible;
-}
-
-.svgRibbonLeft {
-  transform-origin: 20% 60%;
-  animation: ribbonUnfurlA 13s ease-in-out infinite alternate;
-}
-
-.svgRibbonRight {
-  transform-origin: 80% 55%;
-  animation: ribbonUnfurlB 16s ease-in-out infinite alternate;
-}
-
-.svgRibbonLower {
-  transform-origin: 50% 82%;
-  animation: ribbonUnfurlC 11.5s ease-in-out infinite alternate;
-}
-
-/* 动态 Canvas 光带与曲面折射边缘高光层 */
-.ribbonCanvas {
-  position: absolute;
-  inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: block;
   pointer-events: none;
 }
 
-/* 细节层：随鼠标位置柔和偏移的局部玻璃折射高光（无发光球、无拖尾） */
-.detailLayer {
+.landingRoot[data-motion-ready="true"] .particleFallback {
+  opacity: 0;
+}
+
+.particleCanvas {
   position: absolute;
   inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  transform: translate3d(var(--parallax-detail-x), var(--parallax-detail-y), 0);
-  background:
-    radial-gradient(
-      520px ellipse at var(--specular-shift-x) var(--specular-shift-y),
-      rgba(255, 255, 255, 0.58) 0%,
-      rgba(232, 246, 241, 0.22) 45%,
-      transparent 75%
-    );
-  will-change: transform;
-}
-
-/* 中央清透留白区：确保标题与 START 区域干净清晰，不被光带边缘干扰 */
-.centralClearZone {
-  position: absolute;
-  left: 50%;
-  top: 48%;
-  width: min(620px, 88vw);
-  height: min(340px, 52vh);
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(248, 252, 250, 0.68) 0%,
-    rgba(244, 250, 248, 0.36) 52%,
-    transparent 82%
-  );
-  z-index: 3;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
   pointer-events: none;
 }
 
-/* ==================== 3. 内容与交互层（顶栏、中央主视觉、底栏） ==================== */
+/* ==================== 内容与交互层 ==================== */
 .uiLayer {
   position: relative;
   z-index: 5;
   width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   min-height: 0;
   pointer-events: none;
 }
@@ -210,37 +141,37 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  width: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
   pointer-events: auto;
 }
 
-/* 沿用工作台风格的品牌标识与轻薄玻璃衬底 */
+/* 顶部两枚浮层与 START 使用同一种玻璃配方。 */
+.brandLink,
+.motionToggle {
+  border: 1px solid var(--landing-glass-edge);
+  background: var(--landing-glass);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 85%), 0 10px 26px -16px var(--landing-glass-depth);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
 .brandLink {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 14px 6px 7px;
-  border-radius: 13px;
+  padding: 6px 14px 6px 6px;
+  border-radius: 14px;
   color: var(--landing-ink);
   text-decoration: none;
-  background: var(--landing-glass-chrome);
-  border: 1px solid var(--landing-glass-edge);
-  box-shadow:
-    0 8px 24px -12px var(--landing-glass-depth),
-    inset 0 1px 0 var(--landing-paper);
-  backdrop-filter: blur(14px) saturate(130%);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
-  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.brandLink:hover {
-  background: rgba(255, 255, 255, 0.82);
-  border-color: #ffffff;
+.brandLink:hover,
+.motionToggle:hover {
+  background: var(--landing-glass-hover);
 }
 
-.brandLink:focus-visible {
+.brandLink:focus-visible,
+.motionToggle:focus-visible {
   outline: 2px solid var(--landing-focus);
   outline-offset: 3px;
 }
@@ -253,47 +184,26 @@
   border-radius: 9px;
   background: var(--landing-accent);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
 }
 
 .brandName {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 650;
-  letter-spacing: -0.02em;
-  color: var(--landing-ink);
+  letter-spacing: -0.01em;
 }
 
-/* 低调、可访问的动效暂停入口 */
 .motionToggle {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 38px;
+  min-height: 40px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid var(--landing-glass-edge);
-  background: var(--landing-glass-chrome);
-  box-shadow:
-    0 8px 24px -12px var(--landing-glass-depth),
-    inset 0 1px 0 var(--landing-paper);
-  backdrop-filter: blur(14px) saturate(130%);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
   color: var(--landing-ink-secondary);
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.motionToggle:hover {
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--landing-accent);
-}
-
-.motionToggle:focus-visible {
-  outline: 2px solid var(--landing-focus);
-  outline-offset: 3px;
 }
 
 .motionDot {
@@ -308,222 +218,179 @@
   opacity: 0.55;
 }
 
-/* ==================== 屏幕中央：深灰绿标题、清晰副标题与深青绿 START ==================== */
+/* 文字在左侧，垂直居中；光纱占据右侧并从标题后方轻轻穿过。 */
 .centerStage {
-  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  text-align: center;
-  margin: auto;
-  padding: 20px 16px;
-  max-width: 640px;
-  width: 100%;
+  gap: clamp(28px, 4.5vh, 44px);
+  flex: 1;
+  width: min(560px, 100%);
+  padding: 24px 0 24px clamp(8px, 4vw, 72px);
+  text-align: left;
   pointer-events: none;
 }
 
 .titleGroup {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: clamp(28px, 4.4vh, 42px);
+  gap: 14px;
   pointer-events: auto;
 }
 
 .heroTitle {
   margin: 0 !important;
   color: var(--landing-ink) !important;
-  font-size: clamp(40px, 5.4vw, 60px) !important;
+  font-size: clamp(44px, 5.8vw, 78px) !important;
   font-weight: 650 !important;
-  line-height: 1.14 !important;
-  letter-spacing: -0.035em !important;
+  line-height: 1.08 !important;
+  letter-spacing: -0.04em !important;
+  text-wrap: balance;
 }
 
 .heroSubtitle {
   margin: 0;
   color: var(--landing-ink-secondary);
-  font-size: clamp(15px, 1.55vw, 18px);
+  font-size: clamp(15px, 1.4vw, 18px);
   font-weight: 450;
-  letter-spacing: 0.06em;
-  line-height: 1.55;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
 }
 
-/* START 胶囊按钮区：轻薄透明玻璃外衬 + 工作台深青绿主按钮 */
 .startZone {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
   pointer-events: auto;
 }
 
-.startGlassCradle {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.54);
-  border: 1px solid rgba(255, 255, 255, 0.94);
-  box-shadow:
-    0 18px 42px -16px rgba(23, 68, 60, 0.16),
-    0 2px 8px rgba(23, 68, 60, 0.05),
-    inset 0 1px 0 #ffffff;
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0.2, 1), box-shadow 0.2s ease, background-color 0.2s ease;
-}
-
-.startGlassCradle:has(.startButton:hover),
-.startGlassCradle:has(.startButton:focus-visible) {
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow:
-    0 22px 48px -16px rgba(23, 68, 60, 0.22),
-    0 4px 12px rgba(23, 68, 60, 0.07),
-    inset 0 1px 0 #ffffff;
-}
-
+/* START：一块厚玻璃透镜，背后的粒子被模糊、提亮；只有箭头是实心强调色。 */
 .startButton {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  min-width: 244px;
-  height: 54px;
-  padding: 8px 10px 8px 24px;
+  gap: 22px;
+  min-width: 268px;
+  height: 64px;
+  padding: 8px 9px 8px 28px;
   border-radius: 999px;
+  border: 1px solid var(--landing-glass-edge);
   text-decoration: none;
-  color: #ffffff;
-  background: var(--landing-accent);
+  color: var(--landing-ink);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 58%) 0%, rgb(255 255 255 / 22%) 100%);
   box-shadow:
-    0 6px 18px -6px rgba(23, 108, 97, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    inset 0 1px 1px rgb(255 255 255 / 95%),
+    inset 0 -10px 18px rgb(63 102 112 / 8%),
+    0 22px 44px -20px var(--landing-glass-depth),
+    0 2px 6px rgb(30 50 60 / 6%);
+  backdrop-filter: blur(16px) saturate(160%) brightness(1.06);
+  -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(1.06);
   overflow: hidden;
-  transition:
-    background-color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.1s cubic-bezier(0.2, 0, 0.2, 1);
+  transition: box-shadow 0.22s ease, background-color 0.22s ease, transform 0.12s cubic-bezier(0.2, 0, 0.2, 1);
 }
 
-/* 细微玻璃反光：悬停时轻轻掠过 */
+/* 悬停或聚焦时一道高光从左扫到右。 */
 .startButton::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -110%;
-  width: 72%;
-  background: linear-gradient(
-    105deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.06) 35%,
-    rgba(255, 255, 255, 0.24) 50%,
-    rgba(255, 255, 255, 0.06) 65%,
-    transparent 100%
-  );
+  inset: 0 auto 0 -60%;
+  width: 50%;
+  background: linear-gradient(105deg, transparent 0%, rgb(255 255 255 / 55%) 50%, transparent 100%);
   transform: skewX(-18deg);
   pointer-events: none;
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .startButton:hover::before,
 .startButton:focus-visible::before {
-  transform: translateX(310%) skewX(-18deg);
+  transform: translateX(380%) skewX(-18deg);
 }
 
 .startButton:hover,
-.startButton:focus-visible {
-  background: var(--landing-accent-hover);
+.startButton:focus-visible,
+.landingRoot[data-start-active="true"] .startButton {
   box-shadow:
-    0 8px 22px -6px rgba(17, 86, 77, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    inset 0 1px 1px rgb(255 255 255 / 100%),
+    inset 0 -10px 18px rgb(63 102 112 / 10%),
+    0 26px 50px -18px var(--landing-glass-depth),
+    0 0 0 6px rgb(255 255 255 / 22%);
 }
 
 .startButton:focus-visible {
-  outline: 2.5px solid var(--landing-focus) !important;
+  outline: 2px solid var(--landing-focus) !important;
   outline-offset: 5px !important;
 }
 
+/* 按下时像被按进玻璃里。 */
 .startButton:active,
 .startButtonLaunching {
-  transform: scale(0.975) !important;
+  transform: scale(0.98) !important;
+  box-shadow:
+    inset 3px 3px 9px rgb(40 60 70 / 22%),
+    inset -3px -3px 8px rgb(255 255 255 / 70%),
+    0 10px 24px -18px var(--landing-glass-depth) !important;
 }
 
 .startTextCol {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  text-align: left;
+  gap: 12px;
 }
 
 .startLabel {
   font-size: 16px;
   font-weight: 650;
-  letter-spacing: 0.12em;
-  color: #ffffff;
+  letter-spacing: 0.16em;
 }
 
 .startDivider {
   width: 3px;
   height: 3px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.52);
+  background: var(--landing-muted);
   align-self: center;
 }
 
 .startHelper {
+  color: var(--landing-ink-secondary);
   font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.94);
 }
 
 .startIconBadge {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--landing-accent);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0.2, 1), background-color 0.2s ease;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 26%), 0 6px 14px -6px rgb(40 70 80 / 55%);
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0.2, 1), background-color 0.2s ease;
 }
 
 .startButton:hover .startIconBadge,
 .startButton:focus-visible .startIconBadge {
   transform: translateX(3px);
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--landing-accent-hover);
 }
 
-/* ==================== 页面底部：低调合规提示 ==================== */
 .bottomBar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding-top: 8px;
+  padding: 8px 0 0 clamp(8px, 4vw, 72px);
   pointer-events: auto;
 }
 
 .footerNote {
   margin: 0;
-  padding: 6px 16px;
-  border-radius: 999px;
   font-size: 12px;
   line-height: 1.5;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: var(--landing-muted);
-  background: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  text-align: center;
 }
 
-/* ==================== 点击 START 后的自然浅色过渡层 ==================== */
+/* ==================== 光纱收成光带后，以工作台底色衔接 ==================== */
 .transitionVeil {
   position: absolute;
   inset: 0;
@@ -531,46 +398,70 @@
   pointer-events: none;
   opacity: 0;
   background: var(--landing-canvas);
-  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.26s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .transitionVeilActive {
-  opacity: 0.94;
+  opacity: 1;
+  transition-delay: 0.52s;
 }
 
-/* ==================== 暂停与减少动态效果支持 ==================== */
+/* ==================== 暂停与减少动态效果 ==================== */
 .paused .ambientBloom,
-.paused .svgRibbonLeft,
-.paused .svgRibbonRight,
-.paused .svgRibbonLower {
+.landingRoot[data-motion-suspended="true"] .ambientBloom {
   animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambientBloom,
-  .svgRibbonLeft,
-  .svgRibbonRight,
-  .svgRibbonLower {
+  .ambientBloom {
     animation: none !important;
   }
 
+  .farLayer,
+  .startButton:active,
+  .startButtonLaunching,
+  .startButton:hover .startIconBadge,
+  .startButton:focus-visible .startIconBadge {
+    transform: none !important;
+  }
+
   .startButton::before {
+    display: none;
+  }
+
+  .startButton,
+  .startIconBadge,
+  .transitionVeil {
     transition: none !important;
   }
 }
 
-/* ==================== 响应式：平板与手机端适配 ==================== */
+/* ==================== 竖向画面：光纱在上，START 在拇指区 ==================== */
+@media (max-aspect-ratio: 4/5) {
+  .centerStage {
+    justify-content: flex-end;
+    width: 100%;
+    padding: 24px 4px 28px;
+    gap: 28px;
+  }
+
+  .startZone,
+  .startButton {
+    width: 100%;
+  }
+
+  .bottomBar {
+    padding-left: 4px;
+  }
+}
+
 @media (max-width: 768px) {
   .landingRoot {
     padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
 
-  .detailLayer {
-    display: none;
-  }
-
   .brandName {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .brandMark {
@@ -579,83 +470,60 @@
   }
 
   .titleGroup {
-    gap: 8px;
-    margin-bottom: 22px;
+    gap: 10px;
   }
 
   .heroTitle {
-    font-size: clamp(34px, 9vw, 44px) !important;
+    font-size: clamp(38px, 11vw, 48px) !important;
   }
 
   .heroSubtitle {
     font-size: 14px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
   }
 
   .startButton {
-    min-width: 226px;
-    height: 50px;
-    padding: 6px 8px 6px 20px;
-    gap: 14px;
+    min-width: 0;
+    height: 60px;
+    padding-left: 24px;
   }
 
   .startIconBadge {
-    width: 34px;
-    height: 34px;
+    width: 42px;
+    height: 42px;
   }
 
   .footerNote {
     font-size: 11px;
-    padding: 5px 12px;
   }
 }
 
 @media (max-height: 620px) {
-  .titleGroup {
-    margin-bottom: 16px;
-    gap: 6px;
+  .centerStage {
+    gap: 20px;
   }
 
   .heroTitle {
-    font-size: 32px !important;
-  }
-
-  .heroSubtitle {
-    font-size: 13px;
+    font-size: 36px !important;
   }
 
   .startButton {
-    height: 48px;
+    height: 54px;
   }
 }
 
-/* ==================== 关键帧定义 ==================== */
-@keyframes farDriftJade {
-  0% { transform: translate3d(-3%, -2%, 0) scale(1); opacity: 0.78; }
-  100% { transform: translate3d(7%, 6%, 0) scale(1.09); opacity: 0.98; }
+/* ==================== 关键帧 ==================== */
+@keyframes farDriftA {
+  0%, 100% { transform: translate3d(-3%, -2%, 0) scale(0.98, 1.02); opacity: 0.75; }
+  50% { transform: translate3d(6%, 5%, 0) scale(1.06, 0.98); opacity: 1; }
 }
 
-@keyframes farDriftBlue {
-  0% { transform: translate3d(3%, 2%, 0) scale(1); opacity: 0.74; }
-  100% { transform: translate3d(-7%, -5%, 0) scale(1.08); opacity: 0.96; }
+@keyframes farDriftB {
+  0%, 100% { transform: translate3d(3%, 3%, 0) scale(0.98, 1.02); opacity: 0.7; }
+  50% { transform: translate3d(-6%, -5%, 0) scale(1.05, 0.99); opacity: 0.95; }
 }
 
-@keyframes farDriftSoft {
-  0% { transform: translate3d(-4%, 2%, 0) scale(0.96); opacity: 0.68; }
-  100% { transform: translate3d(6%, -4%, 0) scale(1.07); opacity: 0.94; }
-}
-
-@keyframes ribbonUnfurlA {
-  0% { transform: translate3d(-18px, 10px, 0) rotate(-1.5deg) scale(0.98, 1); }
-  100% { transform: translate3d(22px, -14px, 0) rotate(2deg) scale(1.03, 1.04); }
-}
-
-@keyframes ribbonUnfurlB {
-  0% { transform: translate3d(20px, -12px, 0) rotate(1.8deg) scale(1, 0.97); }
-  100% { transform: translate3d(-24px, 16px, 0) rotate(-2.2deg) scale(1.04, 1.03); }
-}
-
-@keyframes ribbonUnfurlC {
-  0% { transform: translate3d(-14px, 12px, 0) scale(0.97, 0.98); }
-  100% { transform: translate3d(18px, -10px, 0) scale(1.04, 1.03); }
+@keyframes farDriftC {
+  0%, 100% { transform: translate3d(-5%, 3%, 0) scale(0.96, 0.99); opacity: 0.6; }
+  50% { transform: translate3d(6%, -4%, 0) scale(1.06, 1.02); opacity: 0.85; }
 }

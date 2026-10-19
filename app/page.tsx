@@ -10,6 +10,35 @@ import styles from "./landing.module.css";
 // GSAP initializes a timer on import. Keep its module out of Workers SSR.
 const LandingMotion = dynamic(() => import("@/components/landing-motion"), { ssr: false });
 
+// A deterministic projection of the silk sheet keeps the opening complete before
+// WebGL loads, and remains visible where a graphics context is unavailable.
+// It mirrors the shader in landing-particle-scene.ts at t = 0 on a 1440 × 900 frame.
+const PARTICLE_POSTER = Array.from({ length: 1400 }, (_, index) => {
+  const u = ((index + 0.5) * 0.754877666246693) % 1 - 0.5;
+  const v = ((index + 0.5) * 0.569840290998053) % 1 - 0.5;
+  const x = u * 4.8;
+  const y = v * 2.1 * (0.72 + 0.38 * Math.cos(u * Math.PI));
+  const wave = Math.sin(u * 4.6 + v * 1.4) * 0.22 + Math.sin(u * 9 - v * 3) * 0.05;
+  const fold = Math.sin(u * Math.PI * 1.15 + 0.6) * 0.5;
+  const z = wave + Math.cos(v * Math.PI) * 0.38 + fold * (0.55 + 0.45 * Math.cos(v * Math.PI));
+  const twist = u * 2.7;
+  let py = y * Math.cos(twist) - z * Math.sin(twist) + Math.sin(u * Math.PI * 0.9) * 0.32;
+  let pz = y * Math.sin(twist) + z * Math.cos(twist);
+  // Tilt toward the viewer, then turn the ribbon onto its diagonal.
+  [py, pz] = [py * Math.cos(0.32) - pz * Math.sin(0.32), py * Math.sin(0.32) + pz * Math.cos(0.32)];
+  const px = x * Math.cos(-0.3) - py * Math.sin(-0.3) + 1.2;
+  py = x * Math.sin(-0.3) + py * Math.cos(-0.3) + 0.08;
+  const depth = 6.45 - pz;
+  const front = Math.min(1, Math.max(0, (pz + 1.1) / 2.2));
+  return {
+    // Round away tiny differences between server and browser trig implementations.
+    x: (720 + (px * 2.52 * 0.625 / depth) * 720).toFixed(2),
+    y: (450 - (py * 2.52 / depth) * 450).toFixed(2),
+    radius: (0.7 + front * 0.6).toFixed(2),
+    opacity: (0.22 + front * 0.36).toFixed(2),
+  };
+});
+
 export default function LandingPage() {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -76,7 +105,7 @@ export default function LandingPage() {
 
     launchTimerRef.current = window.setTimeout(() => {
       router.push("/workbench");
-    }, 460);
+    }, 780);
   }
 
   return (
@@ -92,89 +121,24 @@ export default function LandingPage() {
         launching={launching}
       />
 
-      {/* ==================== 1. 远层：淡青绿与浅蓝柔光缓慢流动 ==================== */}
+      {/* 远层：雾蓝与浅灰紫的柔光缓慢流动，让玻璃有可透的明暗 */}
       <div className={styles.farLayer} data-intro="bg" aria-hidden="true">
         <span className={`${styles.ambientBloom} ${styles.ambientJade}`} />
         <span className={`${styles.ambientBloom} ${styles.ambientBlue}`} />
         <span className={`${styles.ambientBloom} ${styles.ambientSoft}`} />
       </div>
 
-      {/* ==================== 2. 中层：宽幅半透明曲面光带与折射高光 ==================== */}
+      {/* 粒子光纱；静态投影保证脚本/显卡不可用时仍有完整首屏。 */}
       <div className={styles.midLayer} data-intro="mid" aria-hidden="true">
-        <svg
-          className={styles.ribbonSvg}
-          viewBox="0 0 1440 900"
-          preserveAspectRatio="xMidYMid slice"
-        >
-          <defs>
-            <linearGradient id="glassRibbonLeftGrad" x1="0%" y1="15%" x2="90%" y2="95%">
-              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.72)" />
-              <stop offset="48%" stopColor="rgba(168, 226, 211, 0.42)" />
-              <stop offset="100%" stopColor="rgba(255, 255, 255, 0.08)" />
-            </linearGradient>
-            <linearGradient id="glassRibbonRightGrad" x1="100%" y1="18%" x2="12%" y2="92%">
-              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.68)" />
-              <stop offset="50%" stopColor="rgba(176, 218, 246, 0.38)" />
-              <stop offset="100%" stopColor="rgba(255, 255, 255, 0.06)" />
-            </linearGradient>
-            <linearGradient id="glassRibbonLowerGrad" x1="5%" y1="80%" x2="95%" y2="65%">
-              <stop offset="0%" stopColor="rgba(206, 240, 231, 0.28)" />
-              <stop offset="50%" stopColor="rgba(255, 255, 255, 0.66)" />
-              <stop offset="100%" stopColor="rgba(192, 226, 248, 0.28)" />
-            </linearGradient>
-          </defs>
-
-          {/* 左侧进入、向右下舒展的宽幅柔光曲面带 */}
-          <g className={styles.svgRibbonLeft}>
-            <path
-              d="M -120 150 C 210 290, 340 660, 1020 920 L 760 980 C 210 760, 90 430, -160 320 Z"
-              fill="url(#glassRibbonLeftGrad)"
-            />
-            <path
-              d="M -120 150 C 210 290, 340 660, 1020 920"
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.88)"
-              strokeWidth="1.5"
-            />
-          </g>
-
-          {/* 右侧进入、向左下交汇的宽幅浅蓝透明光带 */}
-          <g className={styles.svgRibbonRight}>
-            <path
-              d="M 1560 170 C 1210 310, 1060 650, 380 920 L 640 980 C 1190 760, 1340 440, 1600 340 Z"
-              fill="url(#glassRibbonRightGrad)"
-            />
-            <path
-              d="M 1560 170 C 1210 310, 1060 650, 380 920"
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.84)"
-              strokeWidth="1.4"
-            />
-          </g>
-
-          {/* 下方舒缓承托的丝带状折射光影 */}
-          <g className={styles.svgRibbonLower}>
-            <path
-              d="M -100 720 C 420 560, 1020 840, 1540 660 L 1540 860 C 1000 980, 440 740, -100 880 Z"
-              fill="url(#glassRibbonLowerGrad)"
-            />
-            <path
-              d="M -100 720 C 420 560, 1020 840, 1540 660"
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.9)"
-              strokeWidth="1.25"
-            />
-          </g>
+        <svg className={styles.particleFallback} viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+          {PARTICLE_POSTER.map((point, index) => (
+            <circle key={index} cx={point.x} cy={point.y} r={point.radius} fill="#55707b" opacity={point.opacity} />
+          ))}
         </svg>
-
-        <canvas ref={canvasRef} className={styles.ribbonCanvas} />
+        <canvas ref={canvasRef} className={styles.particleCanvas} />
       </div>
 
-      {/* 细节层：轻微随鼠标偏移的玻璃高光与中央清透留白 */}
-      <div className={styles.detailLayer} aria-hidden="true" />
-      <div className={styles.centralClearZone} aria-hidden="true" />
-
-      {/* ==================== 3. 内容与交互层 ==================== */}
+      {/* 内容与交互层 */}
       <div className={styles.uiLayer}>
         <header className={styles.topBar} data-top-bar>
           <Link
@@ -212,22 +176,21 @@ export default function LandingPage() {
           </div>
 
           <div className={styles.startZone} data-intro-item>
-            <div className={styles.startGlassCradle}>
-              <Link
-                href="/workbench"
-                className={`${styles.startButton} ${launching ? styles.startButtonLaunching : ""}`}
-                onClick={handleStartClick}
-              >
-                <span className={styles.startTextCol}>
-                  <span className={styles.startLabel}>START</span>
-                  <span className={styles.startDivider} aria-hidden="true" />
-                  <span className={styles.startHelper}>进入阅片工作台</span>
-                </span>
-                <span className={styles.startIconBadge} aria-hidden="true">
-                  <ArrowRight size={18} />
-                </span>
-              </Link>
-            </div>
+            <Link
+              href="/workbench"
+              className={`${styles.startButton} ${launching ? styles.startButtonLaunching : ""}`}
+              onClick={handleStartClick}
+              data-start-control
+            >
+              <span className={styles.startTextCol}>
+                <span className={styles.startLabel}>START</span>
+                <span className={styles.startDivider} aria-hidden="true" />
+                <span className={styles.startHelper}>进入阅片工作台</span>
+              </span>
+              <span className={styles.startIconBadge} aria-hidden="true" data-start-badge>
+                <ArrowRight size={18} />
+              </span>
+            </Link>
           </div>
         </main>
 
@@ -238,7 +201,7 @@ export default function LandingPage() {
         </footer>
       </div>
 
-      {/* 点击 START 后的自然浅色转场层 */}
+      {/* 光纱收成光带后，以工作台底色衔接 */}
       <div
         className={`${styles.transitionVeil} ${launching ? styles.transitionVeilActive : ""}`}
         aria-hidden="true"

@@ -1,0 +1,321 @@
+/* v18 · Mist glass with soft-relief controls. Shares tokens.css with the landing page.
+ * Containers that float above the background are glass (top bar, panes, popovers, dialogs).
+ * Controls that sit on a surface use soft relief (inputs inset, buttons raised, pressed = inset).
+ * Reading areas stay flat: report text is separated by hairlines, never embossed.
+ */
+
+/* ==================== Background: enough light variation for glass to read ==================== */
+body { background: var(--color-workbench-canvas); }
+.ambient-field { background: linear-gradient(160deg, #f1f4f6 0%, var(--color-workbench-canvas) 50%, #e2e8ec 100%); }
+.ambient-orb-a { left: auto; right: -18%; top: -38%; }
+.ambient-orb-b { right: auto; left: -30%; top: 30%; }
+/* A frozen, blurred echo of the landing page's silk sheet. */
+.ambient-field::after {
+  content: "";
+  position: absolute;
+  top: -6vh;
+  right: -8vw;
+  width: 72vw;
+  height: 44vw;
+  max-width: 1100px;
+  max-height: 680px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, transparent 72%, rgb(255 255 255 / 72%) 84%, rgb(176 198 214 / 30%) 90%, transparent 97%);
+  transform: rotate(-16deg) scaleY(.42);
+  filter: blur(10px);
+  opacity: .75;
+}
+
+/* ==================== Glass containers ==================== */
+.topbar,
+.input-section::before,
+.result-section::before,
+.workflow-popover,
+.help-modal {
+  border: 1px solid var(--color-glass-edge);
+  box-shadow: var(--shadow-glass);
+  -webkit-backdrop-filter: blur(var(--blur-workbench)) saturate(140%);
+  backdrop-filter: blur(var(--blur-workbench)) saturate(140%);
+}
+.topbar { min-height: 56px; padding: 6px 10px 6px 12px; border-radius: 18px; background: var(--color-glass-chrome); }
+.input-section, .result-section { border: 0; box-shadow: none; border-radius: var(--radius-workbench); }
+.input-section::before, .result-section::before { background: var(--color-glass-pane); }
+/* The workbench's top hairline: where the landing page's light band comes to rest. */
+.topbar::after { content: ""; position: absolute; left: 24px; right: 24px; bottom: -1px; height: 1px; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 90%) 20%, rgb(255 255 255 / 90%) 80%, transparent); pointer-events: none; }
+.topbar { position: relative; }
+
+.brand-mark { border-radius: 10px; background: var(--color-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 4px 10px -4px rgb(40 70 80 / 45%); }
+.product-context { border-left-color: var(--color-glass-line); color: var(--color-muted); }
+
+/* Pane headings sit directly on the glass; one hairline separates them from the content. */
+.section-heading { min-height: 52px; padding: 10px 20px; border-bottom-color: var(--color-glass-line); }
+.section-heading h2 { font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+.input-action-bar { border-top-color: var(--color-glass-line); background: rgb(250 252 253 / 42%); }
+
+/* The result pane no longer nests a second card inside the glass. */
+.result-card, .result-card.result-empty { margin: 0; border: 0; border-radius: 0 0 var(--radius-workbench) var(--radius-workbench); background: transparent; box-shadow: none; }
+
+/* ==================== Soft-relief controls ==================== */
+.field-label > input:not([type="checkbox"]),
+.field-label > textarea,
+.select-wrap select,
+.input-section .radiograph-uploader .ru-projection-row select,
+.chat-form,
+.draft-editor {
+  border: 1px solid rgb(63 90 102 / 14%);
+  background: var(--color-surface-well);
+  box-shadow: var(--shadow-neu-inset);
+  transition: border-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
+}
+.field-label > input:not([type="checkbox"]), .field-label > textarea, .select-wrap select, .input-section .radiograph-uploader .ru-projection-row select { border-radius: 12px; }
+.field-label > input:hover:not(:disabled), .field-label > textarea:hover:not(:disabled), .select-wrap select:hover:not(:disabled) { border-color: rgb(63 90 102 / 30%); }
+.field-label > input:not([type="checkbox"]):focus,
+.field-label > textarea:focus,
+.select-wrap select:focus,
+.input-section .radiograph-uploader .ru-projection-row select:focus,
+.draft-editor:focus {
+  border-color: var(--color-accent);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-neu-inset), 0 0 0 3px rgb(63 102 112 / 18%);
+  outline: none;
+}
+.field-label > input:disabled, .field-label > textarea:disabled, .select-wrap select:disabled { background: var(--color-disabled); box-shadow: none; }
+
+/* Raised secondary controls. */
+.secondary-button,
+.input-section .radiograph-uploader .ru-add-button,
+.guide-button,
+.model-workflow,
+.suggestion-chips button {
+  border: 1px solid rgb(255 255 255 / 70%);
+  background: var(--color-surface-raised);
+  color: var(--color-ink-secondary);
+  box-shadow: var(--shadow-neu-raised-sm);
+}
+.secondary-button, .input-section .radiograph-uploader .ru-add-button { border-radius: 12px; }
+.secondary-button:hover:not(:disabled),
+.input-section .radiograph-uploader .ru-add-button:hover:not(:disabled),
+.guide-button:hover,
+.suggestion-chips button:hover:not(:disabled) { border-color: rgb(255 255 255 / 90%); background: #f6f8f9; color: var(--color-accent); }
+.secondary-button:not(:disabled):active,
+.input-section .radiograph-uploader .ru-add-button:not(:disabled):active,
+.guide-button:active,
+.suggestion-chips button:not(:disabled):active { transform: none; box-shadow: var(--shadow-neu-inset); }
+.guide-button { min-height: 40px; padding: 6px 14px; border-radius: 12px; font-size: 13px; }
+.model-workflow { border-radius: 12px; }
+.model-workflow[open] { box-shadow: var(--shadow-neu-inset); }
+.model-workflow-summary { min-height: 40px; }
+
+/* Primary actions: accent fill, raised; pressed sinks in. */
+.analyze-button,
+.input-action-bar .analyze-button,
+.export-button,
+.chat-form > button {
+  border: 1px solid rgb(255 255 255 / 14%);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: var(--shadow-neu-accent);
+}
+.analyze-button:not(:disabled):hover, .export-button:hover, .chat-form > button:not(:disabled):hover { background: var(--color-accent-hover); }
+.analyze-button:not(:disabled):active, .export-button:active, .chat-form > button:not(:disabled):active { transform: none; box-shadow: var(--shadow-neu-accent-pressed); }
+.input-action-bar .analyze-button, .export-button { border-radius: 14px; }
+.analyze-button:disabled { border-color: transparent; background: var(--color-disabled); color: var(--color-disabled-ink); box-shadow: none; }
+.cancel-analysis, .input-action-bar .analyze-button.cancel-analysis { background: var(--color-ink-secondary); }
+
+/* Tabs: an inset track with a raised slider. */
+.result-tabs { margin: 0 20px; padding: 4px; border: 0; border-radius: 14px; background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
+.result-tabs button { min-height: 40px; border-radius: 10px; color: var(--color-ink-secondary); font-weight: 500; }
+.result-tabs button.selected { color: var(--color-accent); font-weight: 600; background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+.result-tabs[data-indicator-ready="true"] button.selected { box-shadow: none; }
+.tab-indicator { border-radius: 10px; background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+
+/* Checkboxes keep the native control; the label row reads as one hit target. */
+input[type="checkbox"] { accent-color: var(--color-accent); }
+
+/* ==================== Input pane ==================== */
+.pane-scroll { padding: 16px 20px; }
+/* The uploader is no longer a card inside a card: the viewer is a well set into the glass. */
+.input-section .radiograph-uploader { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.input-section .radiograph-uploader .ru-toolbar { min-height: 40px; padding: 0 2px 8px; }
+.input-section .radiograph-uploader .ru-stage { overflow: hidden; border-radius: 18px; background: var(--color-viewer); box-shadow: inset 4px 4px 12px rgb(0 0 0 / 45%), inset -2px -2px 8px rgb(255 255 255 / 6%), -4px -4px 12px var(--neu-light), 5px 6px 16px var(--neu-shade); }
+.input-section .radiograph-uploader .ru-preview-action { border-radius: 10px; background: rgb(27 34 39 / 72%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.input-section .radiograph-uploader .ru-thumbnails { padding: 14px 0 0; gap: 10px; }
+.input-section .radiograph-uploader .ru-thumbnail { border: 1px solid rgb(255 255 255 / 70%); border-radius: 12px; background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+.input-section .radiograph-uploader .ru-thumbnail--selected { border-color: var(--color-accent); background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
+.input-section .radiograph-uploader .ru-thumbnail > img { border-radius: 8px; }
+.input-section .radiograph-uploader .ru-image-details, .input-section .radiograph-uploader .ru-upload-row { padding-inline: 2px; }
+.input-section .radiograph-uploader .ru-hint { padding: 6px 2px 4px; color: var(--color-muted); font-size: 11.5px; line-height: 1.7; }
+.input-section .radiograph-uploader .ru-display-controls { margin-top: 8px; padding: 6px 12px; border: 0; border-radius: 14px; background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
+.input-section .radiograph-uploader .ru-processing-note, .input-section .radiograph-uploader .ru-dicom-notes { background: transparent; padding-inline: 2px; }
+.input-section .radiograph-uploader .ru-error { border: 0; border-left: 2px solid var(--color-error); border-radius: 0 10px 10px 0; }
+
+/* Examples appear only before an image is loaded: compact raised tiles. */
+.input-section .example-cases { margin-block: 20px 4px; }
+.input-section .example-cases .ec-card { border: 1px solid rgb(255 255 255 / 70%); border-radius: 14px; background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+.input-section .example-cases .ec-select { border-radius: 14px 14px 0 0; }
+.input-section .example-cases .ec-select:hover:not(:disabled) { background: #f6f8f9; }
+.input-section .example-cases .ec-select:active:not(:disabled) { background: var(--color-surface-well); }
+.input-section .example-cases .ec-image { height: 88px; border-radius: 9px; }
+.input-section .example-cases .ec-source { border-top-color: var(--color-glass-line); }
+
+.supplementary-details { margin-top: 20px; border: 0; border-radius: 0; background: transparent; }
+.supplementary-summary { min-height: 48px; padding: 10px 2px; border-top: 1px solid var(--color-glass-line); border-radius: 0; }
+.supplementary-details[open] > .supplementary-summary { border-bottom: 0; border-radius: 0; }
+.supplementary-summary strong { font-size: 15px; font-weight: 600; }
+.supplementary-summary small { margin-top: 2px; color: var(--color-muted); }
+.supplementary-details > .exam-fields, .supplementary-details > .clinical-card { margin-inline: 2px; }
+.supplementary-details > .clinical-card { margin-bottom: 8px; }
+/* One label style across every field group. */
+.exam-fields legend,
+.clinical-card .card-toolbar > span:first-child { font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--color-muted); }
+.clinical-section-title { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--color-ink); }
+.clinical-card { border: 0; background: transparent; }
+.clinical-card .card-toolbar { border: 0; padding: 0 0 12px; }
+.clinical-card .card-toolbar svg { display: none; }
+.field-label { color: var(--color-ink); font-size: 14px; }
+
+/* Action bar: completeness chips, consent, primary action. */
+.completeness-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.completeness-chips li { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 10px; border-radius: 999px; font-size: 12px; line-height: 1.4; }
+.completeness-chips li.present { color: var(--color-accent); background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+.completeness-chips li.missing { color: var(--color-muted); background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
+.completeness-chips .presence-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .6; }
+.input-action-bar .consent-box { min-height: 0; margin-bottom: 10px; font-size: 12px; line-height: 1.65; }
+
+/* ==================== Result pane: reading order and hierarchy ==================== */
+.result-topline { padding: 14px 20px 4px; }
+.result-mode, .result-mode.live { color: var(--color-accent); }
+.result-exam-context { padding: 0 20px 12px; }
+.result-body { padding: 20px 24px 28px; }
+.result-body > * { max-width: 72ch; }
+.run-record { border-bottom-color: var(--color-glass-line); }
+.run-record > summary { color: var(--color-muted); }
+
+.summary-box { margin-top: 4px; padding: 2px 0 2px 18px; border: 0; border-left: 2px solid var(--color-accent); border-radius: 0; background: transparent; }
+.summary-box > span { color: var(--color-muted); font-size: 12px; font-weight: 600; letter-spacing: .06em; }
+.summary-box p { margin-top: 8px; color: var(--color-ink); font-size: 17px; line-height: 1.85; }
+
+.review-box, .review-box.review-priorities { margin-top: 28px; padding: 2px 0 2px 18px; border: 0; border-left: 2px solid var(--color-warning); border-radius: 0; background: transparent; }
+.review-box h4 { display: flex; align-items: center; gap: 8px; color: var(--color-warning); font-size: 15px; font-weight: 600; }
+.review-box ul { margin-top: 10px; padding-left: 18px; }
+.review-box li { color: var(--color-ink-secondary); }
+.review-box li::marker { color: var(--color-warning); }
+.review-priority-topic { color: var(--color-warning); }
+
+.report-section { margin-top: 32px; }
+.report-section h4 { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--color-glass-line); color: var(--color-ink); font-size: 15px; font-weight: 600; }
+
+/* Findings: region in a fixed column, observation and its caveats beside it. */
+.finding-item { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 16px; padding-block: 14px; border-top-color: var(--color-glass-line); }
+.finding-item > * { grid-column: 2; min-width: 0; }
+.finding-item > .region-tag { grid-column: 1; grid-row: 1 / span 4; align-self: start; justify-self: start; margin-top: 2px; }
+.finding-item > p:first-of-type { margin-top: 0; color: var(--color-ink); font-size: 15px; }
+.region-tag { padding: 3px 9px; border-radius: 999px; color: var(--color-accent); background: var(--color-accent-soft); font-size: 12px; font-weight: 600; }
+.finding-item .finding-uncertainty { margin-top: 4px; color: var(--color-ink-secondary); font-size: 13px; }
+.finding-item .finding-uncertainty strong { color: var(--color-warning); font-weight: 600; }
+
+.differentials details { border-color: var(--color-glass-line); }
+.missing-information { margin-top: 32px; padding: 20px 0 0; border: 0; border-top: 1px solid var(--color-glass-line); border-radius: 0; background: transparent; }
+.limitations-details, .technical-details { border-color: var(--color-glass-line); }
+.next-button { margin-top: 28px; }
+.result-footer { border-top: 1px solid var(--color-glass-line); background: transparent; color: var(--color-muted); }
+
+/* Loading: a fine light band moves along the top of the result pane. */
+.result-section[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 52px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 95%) 45%, rgb(150 186 198 / 90%) 55%, transparent 100%);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: v18-band 1.8s var(--ease-in-out) infinite;
+  pointer-events: none;
+}
+@keyframes v18-band { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.run-stages > li > span { display: grid; place-items: center; width: 26px; height: 26px; margin-top: 0; border-radius: 50%; background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+
+/* Empty state: a short guide instead of a large blank card. */
+.empty-result-symbol { border: 1px solid rgb(255 255 255 / 70%); background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised); }
+.empty-result-content h3 { font-size: 22px; font-weight: 600; }
+
+/* Draft: a sheet of paper inside the glass. */
+.draft-notice { border-color: var(--color-glass-line); }
+.draft-editor { border-radius: 14px; background: var(--color-paper-soft); line-height: 1.85; }
+.review-checkbox { border: 1px solid rgb(255 255 255 / 70%); border-radius: 14px; background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+.review-checkbox.is-reviewed { border-color: var(--color-accent); background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); color: var(--color-accent); }
+
+/* Chat. */
+.chat-form { border-radius: 14px; }
+.chat-form input { background: transparent; border: 0; }
+.chat-message.user > div { background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
+
+/* ==================== Popover and dialog ==================== */
+.topbar-right .workflow-popover { width: min(440px, calc(100vw - 40px)); padding: 18px; border-radius: 18px; background: var(--color-glass-reading); }
+.model-workflow-grid { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
+.model-role-card, .model-role-card:first-child, .model-role-card:last-child { padding: 14px 0; }
+.model-role-card + .model-role-card { border-left: 0; border-top: 1px solid var(--color-glass-line); }
+.model-role-card:first-child { padding-top: 0; }
+.model-config-pill, .model-config-pill.ready, .model-config-pill.human { border-radius: 999px; padding: 1px 8px; background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
+.workflow-caption { border-top: 1px solid var(--color-glass-line); }
+.modal-backdrop { background: var(--color-overlay); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.help-modal { border-radius: 24px; background: var(--color-glass-reading); }
+.help-privacy { border-color: var(--color-glass-line); border-radius: 14px; background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
+.help-limit { color: var(--color-warning); }
+.workspace-meta .mode-notice { color: var(--color-ink-secondary); }
+
+/* ==================== Desktop: give the image room ==================== */
+@media (min-width: 1024px) and (min-height: 600px) {
+  .input-scroll .radiograph-uploader .ru-stage { height: clamp(240px, 40dvh, 500px); }
+  .input-scroll .radiograph-uploader .ru-empty { gap: 8px; padding: 20px; }
+  .input-scroll .radiograph-uploader .ru-empty > svg { width: 34px; height: 34px; }
+  .result-section[aria-busy="true"]::after { top: 52px; }
+}
+
+/* ==================== Tablet and phone ==================== */
+@media (max-width: 1023px), (max-height: 599px) {
+  .topbar { position: relative; top: auto; }
+  .input-action-bar { border-radius: 0 0 var(--radius-workbench) var(--radius-workbench); }
+  .result-section { scroll-margin-top: 12px; }
+}
+
+@media (max-width: 600px) {
+  .topbar { flex-wrap: nowrap; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 16px; }
+  .product-context { display: none; }
+  .brand strong { font-size: 16px; }
+  .topbar-right { width: auto; gap: 6px; margin-left: auto; }
+  .topbar-right .workflow-mode { display: none; }
+  .model-workflow-summary { gap: 6px; padding-inline: 10px; }
+  .model-workflow-summary > span:first-child { font-size: 12px; }
+  .guide-button { width: 40px; padding: 0; justify-content: center; }
+  .guide-button svg { display: block; }
+  .guide-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .topbar-right .workflow-popover { position: absolute; top: calc(100% + 8px); left: 0; right: 0; width: auto; }
+  .topbar-right > .model-workflow { position: static; }
+  .pane-scroll { padding: 12px 14px; }
+  .input-section .radiograph-uploader .ru-stage { height: 260px; }
+  .result-tabs { margin-inline: 12px; }
+  .result-body { padding: 16px 16px 24px; }
+  .summary-box p { font-size: 16px; }
+  .finding-item { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .finding-item > .region-tag { grid-column: 1; grid-row: auto; }
+  .finding-item > * { grid-column: 1; }
+  /* Examples become a horizontal strip instead of three tall cards. */
+  .input-section .example-cases .ec-list { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 4px 10px; margin-inline: -4px; }
+  .input-section .example-cases .ec-card { flex: 0 0 72%; scroll-snap-align: start; }
+  .input-section .example-cases .ec-select { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+  .input-section .example-cases .ec-image { flex: 0 0 72px; width: 72px; height: 72px; }
+  .input-section .example-cases .ec-copy { padding: 0; }
+  .input-section .example-cases .ec-source { padding-bottom: 4px; }
+  .input-section .example-cases .ec-source > span { display: none; }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .topbar, .input-section::before, .result-section::before, .workflow-popover, .help-modal { background: var(--color-paper-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .result-section[aria-busy="true"]::after { animation: none; background-position: 50% 0; }
+}
