@@ -71,8 +71,8 @@ export function useWorkbenchMotion(
   const previousState = useRef({ resultKey, tab, helpOpen, zoomed, uploadedKey });
   const indicatorPose = useRef<{ element: HTMLElement; pose: IndicatorPose } | null>(null);
 
-  // The document is the only vertical scroller. Only decorative glass retreats;
-  // medical pixels, reading text and the controls remain on an unmoving plane.
+  // Surfaces, controls and images keep their natural geometry. The top veil
+  // and background planes are independent from the small text exit effect.
   useGSAP(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -101,21 +101,100 @@ export function useWorkbenchMotion(
     const scheduleNavigation = () => {
       if (!scrollFrame) scrollFrame = requestAnimationFrame(updateNavigation);
     };
-    media.add(MOTION_QUERY, () => {
+    media.add({ motion: MOTION_QUERY, compact: "(max-width: 600px)" }, context => {
+      if (!context.conditions?.motion) return;
+      const compact = Boolean(context.conditions.compact);
+      const amplitude = compact ? .48 : 1;
       const depth = root.querySelector<HTMLElement>(".workbench-depth-field");
-      if (depth) gsap.fromTo(depth, { y: 40 }, {
-        y: -110,
-        ease: "none",
-        scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: .6, invalidateOnRefresh: true },
+      const foreground = root.querySelector<HTMLElement>(".workbench-foreground-mist");
+      const topFade = root.querySelector<HTMLElement>(".workbench-top-fade");
+      const headerEdge = () => {
+        const header = root.querySelector<HTMLElement>(".topbar");
+        if (!header) return 80;
+        const top = Number.parseFloat(getComputedStyle(header).top) || 0;
+        return top + header.offsetHeight;
+      };
+      const measureEdge = () => {
+        const height = headerEdge() + 112;
+        root.style.setProperty("--workbench-edge-height", `${height}px`);
+      };
+      measureEdge();
+      // Keep scenery moving across the whole page, including long reports.
+      // This timeline never targets a module, its text or its controls.
+      const sceneDrift = gsap.timeline({
+        defaults: { ease: "none", duration: 1 },
+        scrollTrigger: {
+          trigger: root, start: "top top",
+          end: () => Math.max(1, document.documentElement.scrollHeight - window.innerHeight),
+          scrub: .45, invalidateOnRefresh: true,
+        },
       });
-      for (const section of modules) {
-        const glass = section.querySelector<HTMLElement>(".module-glass-surface");
-        if (!glass) continue;
-        gsap.fromTo(glass, { y: 0, scale: 1, opacity: 1 }, {
-          y: -22, scale: .982, opacity: .68, ease: "none",
-          scrollTrigger: { trigger: section, start: "top 120px", end: "bottom top", scrub: .45, invalidateOnRefresh: true },
+      const planes = [
+        { name: "far", y: -48, xPercent: -.5 },
+        { name: "middle", y: -110, xPercent: .8 },
+        { name: "near", y: -210, xPercent: -1.2 },
+      ];
+      for (const plane of planes) {
+        const layer = depth?.querySelector<HTMLElement>(`.workbench-scene-layer[data-depth="${plane.name}"]`);
+        if (!layer) continue;
+        sceneDrift.fromTo(layer, { y: 0, xPercent: 0 }, {
+          y: plane.y * amplitude,
+          xPercent: plane.xPercent * amplitude,
+        }, 0);
+      }
+      // The top veil becomes visible early, independently of page length.
+      // It stays local to the navigation edge; no whole-card fade or zoom.
+      const edgeReveal = gsap.timeline({
+        defaults: { ease: "none", duration: 1 },
+        scrollTrigger: {
+          trigger: root, start: "top top", end: compact ? 150 : 190,
+          scrub: .2, invalidateOnRefresh: true,
+          onRefreshInit: measureEdge,
+        },
+      });
+      if (foreground) {
+        edgeReveal.fromTo(foreground, { "--mist-intensity": 0 }, {
+          "--mist-intensity": 1,
+        }, 0);
+        for (const [index, shape] of [...foreground.querySelectorAll<HTMLElement>(".foreground-mist-shape")].entries()) {
+          edgeReveal.fromTo(shape, { xPercent: 0, y: 20 * amplitude }, {
+            xPercent: (index % 2 ? -7 : 6) * amplitude,
+            y: -(32 + index * 18) * amplitude,
+          }, 0);
+        }
+      }
+      if (topFade) edgeReveal.fromTo(topFade, { opacity: .12 }, { opacity: 1 }, 0);
+
+      // Weight the background changes by real section distances. Expanding a
+      // report or the details panel therefore cannot shift the scene's phases.
+      if (depth && modules.length > 1) {
+        gsap.set(depth, { "--scene-phase": 0 });
+        const phases = gsap.timeline({ paused: true, defaults: { ease: "none" } });
+        const phaseTweens: gsap.core.Tween[] = [];
+        for (let index = 1; index < modules.length; index++) {
+          phases.fromTo(depth, { "--scene-phase": index - 1 }, {
+            "--scene-phase": index, duration: 1, immediateRender: false,
+          });
+          phaseTweens.push(phases.recent() as gsap.core.Tween);
+        }
+        const measurePhases = () => {
+          let position = 0;
+          phaseTweens.forEach((tween, index) => {
+            const distance = Math.max(1, modules[index + 1].getBoundingClientRect().top - modules[index].getBoundingClientRect().top);
+            tween.duration(distance).startTime(position);
+            position += distance;
+          });
+        };
+        measurePhases();
+        ScrollTrigger.create({
+          trigger: modules[0], endTrigger: modules.at(-1),
+          start: () => `top ${headerEdge() + 60}px`,
+          end: () => `top ${headerEdge() + 60}px`,
+          animation: phases, scrub: .7,
+          invalidateOnRefresh: true, onRefreshInit: measurePhases,
         });
       }
+      return () => root.style.removeProperty("--workbench-edge-height");
     }, root);
     const scheduleRefresh = () => {
       window.clearTimeout(refreshTimer);
@@ -149,6 +228,68 @@ export function useWorkbenchMotion(
       media.revert();
     };
   }, { scope: rootRef });
+
+  // Short, noninteractive text groups recede as rigid units. The independent
+  // CSS scale property does not compete with reveal()'s transform/opacity.
+  useGSAP(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const media = gsap.matchMedia();
+    media.add(MOTION_QUERY, () => {
+      const protectedRegion = "button, a, input, textarea, select, label, [contenteditable], [aria-live], [role='status'], [role='alert'], [role='dialog']";
+      const selectors = [
+        ".workspace-intro > div", ".workspace-intro > span",
+        ".section-heading > div", ".module-number", ".section-context",
+        ".ru-toolbar > strong", ".ru-count", ".ru-hint", ".ec-heading",
+        ".ec-source > span", ".exam-fields > legend", ".clinical-card .card-toolbar > span",
+        ".empty-result-content > h3", ".empty-result-content > p", ".result-content-guide > div",
+        ".result-topline > span", ".result-exam-context > strong", ".result-exam-context > span",
+        ".summary-box > span", ".summary-box > p", ".report-section > h4", ".report-section > p",
+      ].join(",");
+      const targets = [...root.querySelectorAll<HTMLElement>(selectors)]
+        .filter(element => !element.closest(protectedRegion)
+          && !element.querySelector(`${protectedRegion}, img, picture, canvas, video, iframe`));
+      targets.forEach(element => element.setAttribute("data-edge-copy", ""));
+      let frame = 0;
+      const update = () => {
+        frame = 0;
+        const header = root.querySelector<HTMLElement>(".topbar");
+        const headerBottom = header ? (Number.parseFloat(getComputedStyle(header).top) || 0) + header.offsetHeight : 80;
+        const edgeBottom = headerBottom + 112;
+        // Read before writing. Scaling about the bottom keeps this measurement
+        // stable and prevents a feedback loop between animation and geometry.
+        const poses = targets.map(element => {
+          const rect = element.getBoundingClientRect();
+          const eligible = element.offsetHeight > 0 && element.offsetHeight <= 112
+            && rect.bottom > 0 && rect.bottom < edgeBottom;
+          const progress = eligible ? Math.min(1, (edgeBottom - rect.bottom) / 112) : 0;
+          const eased = progress * progress * (3 - 2 * progress);
+          return { element, scale: progress ? (1 - .012 * eased).toFixed(5) : "" };
+        });
+        for (const { element, scale } of poses) {
+          if (scale) {
+            if (element.style.getPropertyValue("--edge-copy-scale") !== scale) element.style.setProperty("--edge-copy-scale", scale);
+          } else element.style.removeProperty("--edge-copy-scale");
+        }
+      };
+      const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+      window.addEventListener("scroll", schedule, { passive: true });
+      window.addEventListener("resize", schedule);
+      ScrollTrigger.addEventListener("refresh", schedule);
+      schedule();
+      return () => {
+        cancelAnimationFrame(frame);
+        window.removeEventListener("scroll", schedule);
+        window.removeEventListener("resize", schedule);
+        ScrollTrigger.removeEventListener("refresh", schedule);
+        targets.forEach(element => {
+          element.removeAttribute("data-edge-copy");
+          element.style.removeProperty("--edge-copy-scale");
+        });
+      };
+    }, root);
+    return () => media.revert();
+  }, { scope: rootRef, dependencies: [resultKey, tab, uploadedKey, loading], revertOnUpdate: true });
 
   // Only the aria-hidden ambient layers drift. Keep their loops separate from
   // request-driven timelines so uploading or switching tabs never restarts them.

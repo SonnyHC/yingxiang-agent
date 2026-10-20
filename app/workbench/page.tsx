@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import ExampleCases from "@/components/example-cases";
+import WorkbenchLandscape from "@/components/workbench-landscape";
 import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
 import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
@@ -615,8 +616,7 @@ export default function Home() {
   return (
     <div className="app-shell workbench-scroll" ref={workbenchRoot}>
       <div className="ambient-field" aria-hidden="true"><span className="ambient-orb ambient-orb-a"/><span className="ambient-orb ambient-orb-b"/><span className="ambient-orb ambient-orb-c"/></div>
-      <div className="workbench-depth-field" aria-hidden="true"><span className="depth-glass depth-glass-a"/><span className="depth-glass depth-glass-b"/><span className="depth-glass depth-glass-c"/>{Array.from({ length: 18 }, (_, index) => <i key={index} style={{ left: `${8 + (index * 37) % 85}%`, top: `${5 + (index * 23) % 90}%`, width: `${2 + index % 3}px`, height: `${2 + index % 3}px`, opacity: .2 + (index % 4) * .1 }}/>)}</div>
-      <div className="workbench-top-fade" aria-hidden="true"/>
+      <WorkbenchLandscape />
       <WorkbenchMotion rootRef={workbenchRoot} state={{ resultKey: analysis?.generatedAt ?? "", uploadedKey: images.map((image) => image.id).join("|"), loading, tab, helpOpen, zoomed: false }}/>
       <div className="main-shell" inert={helpOpen}>
         <header className="topbar" data-entry="header">
@@ -635,6 +635,7 @@ export default function Home() {
           {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <div className="workspace-grid">
             <section id="image-module" className="input-section scroll-module image-module" data-entry="input" aria-labelledby="input-heading">
+              <div className="module-frame">
               <div className="module-glass-surface" aria-hidden="true"/>
               <div className="section-heading"><span className="module-number" aria-hidden="true">01</span><div><p className="module-eyebrow">影像</p><h2 id="input-heading" tabIndex={-1}>上传与查看影像</h2></div><a className="module-next" href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}>补充资料<ArrowRight size={15}/></a></div>
               <div className="pane-scroll input-scroll">
@@ -642,9 +643,11 @@ export default function Home() {
               {!hasImages && <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>}
               {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
               </div>
+              </div>
             </section>
 
             <section id="details-module" className="input-section scroll-module details-module" aria-labelledby="details-heading">
+              <div className="module-frame">
               <div className="module-glass-surface" aria-hidden="true"/>
               <div className="section-heading"><span className="module-number" aria-hidden="true">02</span><div><p className="module-eyebrow">资料</p><h2 id="details-heading" tabIndex={-1}>补充检查资料</h2></div><span className="section-context">让影像与临床背景相互参照</span></div>
               <div className="pane-scroll">
@@ -685,9 +688,10 @@ export default function Home() {
               </div>
               {(error || uploadError) && <p className="input-footnote input-error-summary" role="alert"><Info size={12}/><span>{error ? "提交未完成，请在结果栏查看原因。" : "部分图片未添加，请在影像区查看原因。"}</span></p>}
               </div>
+              </div>
             </section>
 
-            <section id="result-module" className="result-section scroll-module" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="module-glass-surface" aria-hidden="true"/><div className="section-heading"><span className="module-number" aria-hidden="true">03</span><div><p className="module-eyebrow">结果</p><h2 ref={resultHeading} tabIndex={-1} id="result-heading">分析与复核</h2></div>{analysis && <span className="result-ready"><Check size={12}/>已生成</span>}<a className="module-next" href="#image-module" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><ScanLine size={15}/>{hasImages ? `返回影像 · ${images.length} 张` : "返回影像"}</a>{loading && <button className="result-cancel-button" onClick={cancelAnalysis}><X size={14}/>取消分析</button>}</div>
+            <section id="result-module" className="result-section scroll-module" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="module-frame"><div className="module-glass-surface" aria-hidden="true"/><div className="section-heading"><span className="module-number" aria-hidden="true">03</span><div><p className="module-eyebrow">结果</p><h2 ref={resultHeading} tabIndex={-1} id="result-heading">分析与复核</h2></div>{analysis && <span className="result-ready"><Check size={12}/>已生成</span>}<a className="module-next" href="#image-module" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><ScanLine size={15}/>{hasImages ? `返回影像 · ${images.length} 张` : "返回影像"}</a>{loading && <button className="result-cancel-button" onClick={cancelAnalysis}><X size={14}/>取消分析</button>}</div>
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
                 {pendingReview ? <div ref={studyReviewRegion} className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
@@ -756,7 +760,7 @@ export default function Home() {
                   </div>}
                   <div className="result-footer"><span>{displayTime(analysis.generatedAt)}</span></div></>}
               </div>
-              
+              </div>
             </section>
           </div>
           
