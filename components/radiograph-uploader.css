@@ -18,6 +18,27 @@
 .radiograph-uploader .ru-text-button, .ru-modal .ru-text-button { min-height: 44px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--color-accent); font-size: 12px; }
 .radiograph-uploader .ru-text-button:hover:not(:disabled) { background: var(--color-accent-soft); }
 .radiograph-uploader .ru-stage { position: relative; height: clamp(220px, 30vh, 340px); background: var(--color-viewer); color: var(--color-viewer-ink); }
+.radiograph-uploader .ru-arrival-glow {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  overflow: hidden;
+  border: 2px solid rgb(196 226 233 / 88%);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 80%), inset 0 0 14px -9px #d7f0f4;
+  opacity: 0;
+  pointer-events: none;
+}
+.radiograph-uploader .ru-arrival-glint {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 42%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #fff 48%, #d8edf1 65%, transparent);
+  box-shadow: 0 0 8px rgb(216 237 241 / 65%);
+  pointer-events: none;
+}
 .radiograph-uploader .ru-preview { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 16px; border: 0; border-radius: 0; background: transparent; color: inherit; cursor: zoom-in; }
 .radiograph-uploader .ru-preview:active { transform: none; filter: none; }
 .radiograph-uploader .ru-preview:focus-visible { outline-offset: -4px; }

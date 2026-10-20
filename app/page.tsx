@@ -17,16 +17,16 @@ const PARTICLE_POSTER = Array.from({ length: 44 }, (_, strand) => {
   const v = Math.sin((lane - 0.5) * Math.PI) * 0.5;
   const points = Array.from({ length: 100 }, (_, index) => {
     const u = index / 99 - 0.5;
-    const x = u * 4.8;
+    const x = u * 5.45;
     const taper = 0.22 + 0.78 * Math.pow(Math.max(0, Math.cos(u * Math.PI)), 1.8);
-    const y = v * 1.65 * taper;
-    const z = Math.sin(u * 5.6 + v * 1.2) * 0.16 + Math.cos(v * Math.PI) * 0.32
-      + Math.sin(u * Math.PI * 1.7 + 0.4) * 0.66;
-    const twist = u * 3.6;
-    let py = y * Math.cos(twist) - z * Math.sin(twist) + Math.sin(u * Math.PI * 1.7) * 0.5;
+    const y = v * 2.05 * taper * (1 + 0.12 * Math.sin(u * 2.8));
+    const z = Math.sin(u * 5.6 + v * 1.2) * 0.25 + Math.cos(v * Math.PI) * 0.38
+      + Math.sin(u * Math.PI * 1.7 + 0.4) * 0.88;
+    const twist = u * 3.2;
+    let py = y * Math.cos(twist) - z * Math.sin(twist) + Math.sin(u * Math.PI * 1.7) * 0.62;
     let pz = y * Math.sin(twist) + z * Math.cos(twist);
     [py, pz] = [py * Math.cos(0.32) - pz * Math.sin(0.32), py * Math.sin(0.32) + pz * Math.cos(0.32)];
-    const px = x * Math.cos(-0.3) - py * Math.sin(-0.3) + 1.2;
+    const px = x * Math.cos(-0.3) - py * Math.sin(-0.3) + 1.36;
     py = x * Math.sin(-0.3) + py * Math.cos(-0.3) + 0.08;
     const depth = 6.45 - pz;
     return `${(720 + px * 2.52 * 450 / depth).toFixed(2)},${(450 - py * 2.52 * 450 / depth).toFixed(2)}`;
@@ -57,8 +57,10 @@ export default function LandingPage() {
     };
 
     window.addEventListener("pageshow", resetLaunchState);
+    window.addEventListener("popstate", resetLaunchState);
     return () => {
       window.removeEventListener("pageshow", resetLaunchState);
+      window.removeEventListener("popstate", resetLaunchState);
       if (launchTimerRef.current !== null) {
         window.clearTimeout(launchTimerRef.current);
         launchTimerRef.current = null;
@@ -88,9 +90,9 @@ export default function LandingPage() {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // Navigate immediately if motion is reduced or manually paused.
-    if (prefersReducedMotion || paused) {
-      launchingRef.current = true;
+    // Keyboard activation, reduced motion and pause all keep instant navigation.
+    if (prefersReducedMotion || paused || event.detail === 0) {
+      try { window.sessionStorage.removeItem("landing-workbench-light"); } catch { /* Storage can be unavailable. */ }
       return;
     }
 
@@ -99,6 +101,10 @@ export default function LandingPage() {
     setLaunching(true);
 
     launchTimerRef.current = window.setTimeout(() => {
+      launchTimerRef.current = null;
+      try {
+        window.sessionStorage.setItem("landing-workbench-light", String(Date.now()));
+      } catch { /* Navigation must also work when session storage is disabled. */ }
       router.push("/workbench");
     }, 780);
   }
@@ -131,6 +137,7 @@ export default function LandingPage() {
           ))}
         </svg>
         <canvas ref={canvasRef} className={styles.particleCanvas} />
+        <div className={styles.launchLight} data-launch-light />
       </div>
 
       {/* 内容与交互层 */}
@@ -196,7 +203,7 @@ export default function LandingPage() {
         </footer>
       </div>
 
-      {/* 光纱收成光带后，以工作台底色衔接 */}
+      {/* 光幕展开再收成顶部光带，以工作台底色衔接 */}
       <div
         className={`${styles.transitionVeil} ${launching ? styles.transitionVeilActive : ""}`}
         aria-hidden="true"

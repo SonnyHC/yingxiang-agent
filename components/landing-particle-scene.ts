@@ -9,7 +9,7 @@ export type ParticleFrame = {
   /** START centre in normalized device coordinates (positive Y up). */
   targetX: number;
   targetY: number;
-  /** Launch progress, 0..1. The sheet collapses into a light band at the top. */
+  /** Launch progress, 0..1. The sheet opens into a light curtain, then a top band. */
   exit: number;
   reduced: boolean;
 };
@@ -21,7 +21,7 @@ export type ParticleScene = {
   readonly particleCount: number;
 };
 
-const SAMPLES_PER_STRAND = 192;
+const SAMPLES_PER_STRAND = 224;
 const DESKTOP_PARTICLES = 96 * SAMPLES_PER_STRAND;
 const MOBILE_PARTICLES = 40 * SAMPLES_PER_STRAND;
 
@@ -62,17 +62,18 @@ const float FOCAL = 2.52;
 vec3 sheet(vec2 uv, float t) {
   float u = uv.x - 0.5;
   float v = uv.y - 0.5;
-  float x = u * 4.8;
+  float x = u * 5.45;
   float taper = 0.22 + 0.78 * pow(max(0.0, cos(u * PI)), 1.8);
-  float y = v * 1.65 * taper;
-  float wave = sin(u * 5.6 - t * 0.65 + v * 1.2) * 0.16;
-  float fold = sin(u * PI * 1.7 + 0.4 + 0.22 * sin(t * 0.23)) * 0.66;
-  float curl = cos(v * PI) * 0.32;
+  float breath = 1.0 + 0.12 * sin(t * 0.42 + u * 2.8);
+  float y = v * 2.05 * taper * breath;
+  float wave = sin(u * 5.6 - t * 0.72 + v * 1.2) * 0.25;
+  float fold = sin(u * PI * 1.7 + 0.4 + 0.32 * sin(t * 0.28)) * 0.88;
+  float curl = cos(v * PI) * 0.38;
   float z = wave + curl + fold;
-  float twist = u * 3.6 + 0.22 * sin(t * 0.19);
+  float twist = u * 3.2 + 0.32 * sin(t * 0.25);
   float c = cos(twist), s = sin(twist);
   vec3 p = vec3(x, y * c - z * s, y * s + z * c);
-  p.y += sin(u * PI * 1.7 + t * 0.17) * 0.5;
+  p.y += sin(u * PI * 1.7 + t * 0.24) * 0.62;
   return p;
 }
 
@@ -84,7 +85,8 @@ vec2 ndcToWorld(vec2 ndc) { return ndc * CAMERA / (FOCAL * uAspect); }
 
 void main() {
   float t = uTime;
-  float launch = smoothstep(0.0, 1.0, uExit);
+  float opening = smoothstep(0.0, 0.64, uExit);
+  float gathering = smoothstep(0.48, 1.0, uExit);
   vec2 uv = aSeed.xy;
   uv.x = fract(uv.x + t * 0.025);
   float e = 0.004;
@@ -93,38 +95,59 @@ void main() {
   // A thin layer, not a mathematical surface: a few particles sit just off it.
   p += normal * (aSeed.z - 0.5) * 0.018;
 
-  float scale = mix(1.0, 1.2, uPortrait);
-  mat3 pose = rotateZ(mix(-0.3, -1.12, uPortrait) + 0.04 * sin(t * 0.11))
-    * rotateY(0.22 * sin(t * 0.09) + uPointer.x * 0.16)
-    * rotateX(0.32 + uPointer.y * 0.1);
+  // Near-square windows need a smaller, higher sculpture: a landscape-sized
+  // sheet would otherwise cross the title or disappear past the right edge.
+  // Blend continuously into the portrait pose before CSS changes at 4 / 5.
+  float viewportRatio = uAspect.y / uAspect.x;
+  float portraitPose = max(uPortrait, 1.0 - smoothstep(0.8, 1.28, viewportRatio));
+  float compact = smoothstep(0.8, 1.0, viewportRatio) * (1.0 - smoothstep(1.0, 1.45, viewportRatio));
+  float scale = mix(mix(1.0, 1.04, portraitPose), 0.68, compact);
+  mat3 pose = rotateZ(mix(-0.3, -1.12, portraitPose) + 0.075 * sin(t * 0.18))
+    * rotateY(0.3 * sin(t * 0.16) + uPointer.x * 0.22)
+    * rotateX(0.32 + 0.065 * sin(t * 0.22) + uPointer.y * 0.14);
   p = pose * (p * scale);
   normal = normalize(pose * normal);
   vec3 tangent = pose * normalize(sheet(uv + vec2(e, 0.0), t) - sheet(uv, t));
-  p.xy += mix(vec2(1.2, 0.08), vec2(0.1, 1.55), uPortrait);
+  p.xy += mix(vec2(1.36, 0.08), vec2(0.1, 1.55), portraitPose)
+    + vec2(0.95 * portraitPose, 0.25) * compact;
 
   // Pointer: the sheet lifts toward the viewer with a ring of ripple around it.
   vec2 pointerWorld = ndcToWorld(vec2(uPointer.x, -uPointer.y));
   float dist = length(p.xy - pointerWorld);
   float nearby = exp(-dist * dist * 1.6);
-  p.z += nearby * 0.32 + sin(dist * 9.0 - t * 3.4) * 0.035 * nearby;
+  p.z += nearby * 0.48 + sin(dist * 8.0 - t * 3.0) * 0.055 * nearby;
 
   // START: a few complete strands flow into the badge, leaving the sculpture intact.
-  float streamer = step(0.86, aSeed.w);
-  float phase = fract(aSeed.w * 13.7 + t * 0.32);
+  float streamer = step(0.9, aSeed.w);
+  float phase = fract(uv.x + aSeed.w * 2.7 + t * 0.42);
   // Invert the perspective at the target's actual depth, so projection lands
   // exactly on the badge rather than overshooting it away from screen centre.
   float targetDepth = 0.6;
   vec3 target = vec3(uTarget * (CAMERA - targetDepth) / (FOCAL * uAspect), targetDepth);
-  vec3 bend = vec3(0.0, 0.35 * sin(aSeed.w * 40.0), 0.25);
+  // The nearest tip leans toward START as a whole. Only a few separated
+  // strands leave it, so hover preserves the recognisable silk silhouette.
+  float tip = 1.0 - smoothstep(0.08, 0.48, uv.x);
+  float tipPull = uAttraction * tip * 0.48;
+  p += (target - p) * tipPull;
+  p.z += sin(tip * PI) * uAttraction * 0.2;
+  vec3 bend = vec3(0.12, 0.58 * sin(aSeed.w * 40.0), 0.42);
   float travel = smoothstep(0.0, 1.0, phase);
   vec3 streamed = mix(p, target, travel) + bend * sin(travel * PI);
   float pull = uAttraction * streamer;
   tangent = normalize(mix(tangent, normalize(target - p + vec3(0.0001)), pull));
   p = mix(p, streamed, pull);
 
-  // Launch: flatten, stretch across the screen and settle as the workbench's top hairline.
+  // Launch: first open the silk into a broad, softly curved light curtain.
+  // The same strands then gather at the top; there is no page or UI distortion.
+  vec2 curtainNdc = vec2(
+    (uv.x - 0.5) * 2.6,
+    (uv.y - 0.5) * 1.7 + sin(uv.x * PI) * 0.16
+  );
+  vec3 curtain = vec3(ndcToWorld(curtainNdc), 0.0);
   vec2 band = vec2((uv.x - 0.5) * 2.3 / uAspect.x * CAMERA / FOCAL, ndcToWorld(vec2(0.0, 0.86)).y + (uv.y - 0.5) * 0.05);
-  p = mix(p, vec3(band, 0.0), launch);
+  p = mix(p, curtain, opening);
+  p = mix(p, vec3(band, 0.0), gathering);
+  tangent = normalize(mix(tangent, vec3(1.0, 0.0, 0.0), opening));
 
   float viewDepth = CAMERA - p.z;
   gl_Position = vec4(p.x * FOCAL * uAspect.x, p.y * FOCAL * uAspect.y, 0.0, viewDepth);
@@ -136,21 +159,24 @@ void main() {
   float rim = pow(1.0 - abs(facingSigned), 2.0);
   float back = 1.0 - smoothstep(-0.2, 0.2, facingSigned);
   float diffuse = max(0.0, dot(normal * sign(facingSigned + 0.001), normalize(vec3(-0.5, 0.7, 0.9))));
-  float front = smoothstep(-1.2, 1.2, p.z);
-  vec3 slate = vec3(0.22, 0.39, 0.45);
-  vec3 mist = vec3(0.55, 0.71, 0.76);
+  float front = smoothstep(-1.25, 1.4, p.z);
+  vec3 slate = vec3(0.25, 0.38, 0.44);
+  vec3 mist = vec3(0.58, 0.7, 0.75);
   // The underside of the silk is in shade; the upper face takes the light.
   vec3 base = mix(mix(slate, mist, diffuse), slate * 0.9, back * 0.7);
-  float pulse = pow(0.5 + 0.5 * sin(uv.x * 12.0 - t * 1.1 + uv.y * 3.0), 14.0);
-  float highlight = clamp(rim * 0.8 + pulse * 0.5 + pow(diffuse, 8.0) * 0.45, 0.0, 0.94);
-  highlight = max(highlight, pull * 0.6);
+  float lightWave = 0.5 + 0.5 * sin(uv.x * 8.5 - t * 0.95 + uv.y * 2.2);
+  float pulse = pow(lightWave, 9.0);
+  float silver = pow(lightWave, 28.0);
+  float highlight = clamp(rim * 0.82 + pulse * 0.66 + silver * 0.22 + pow(diffuse, 8.0) * 0.35, 0.0, 0.98);
+  highlight = max(highlight, pull * 0.75);
+  highlight = mix(highlight, 0.96, opening * (1.0 - gathering * 0.55));
   vColor = mix(base, vec3(0.98, 0.99, 1.0), highlight);
   float lane = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uv.y * 21.0 + uv.x * 3.0), 2.0);
   float ends = smoothstep(0.0, 0.05, uv.x) * (1.0 - smoothstep(0.94, 1.0, uv.x));
-  float alpha = mix(0.18, 0.62, front) * lane + rim * 0.14 + pulse * 0.12;
+  float alpha = mix(0.16, 0.7, front) * lane + rim * 0.16 + pulse * 0.2;
   alpha *= ends;
   alpha *= mix(1.0, 1.0 - smoothstep(0.82, 1.0, phase), pull);
-  alpha *= mix(1.0, 1.25, launch) * (1.0 - smoothstep(0.78, 1.0, uExit));
+  alpha *= mix(1.0, 1.8, opening) * (1.0 - smoothstep(0.86, 1.0, uExit));
   float bead = step(0.93, aSeed.z);
   vAlpha = clamp(alpha * mix(1.0, 1.6, bead), 0.0, 0.92);
 
@@ -158,8 +184,9 @@ void main() {
   // beads. Rear strands are broader/softer and quieter than the near fold.
   vTangent = normalize(vec2(tangent.x, -tangent.y) + vec2(0.00001));
   vSpark = bead;
-  vWidth = mix(0.28, 0.12, front);
-  float size = mix(mix(5.2, 6.8, front), 2.0 + front * 1.5 + pulse, bead);
+  vWidth = mix(0.32, 0.14, front);
+  float size = mix(mix(5.8, 7.4, front), 2.0 + front * 1.5 + pulse, bead);
+  size *= 1.0 + opening * (1.0 - gathering) * 0.65;
   size *= mix(1.0, 0.75, uMobile);
   gl_PointSize = clamp(size * uDpr * CAMERA / viewDepth, 1.0, uMaxPointSize);
 }

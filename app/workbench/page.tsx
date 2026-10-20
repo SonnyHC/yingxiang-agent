@@ -4,6 +4,8 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import ExampleCases from "@/components/example-cases";
 import WorkbenchLandscape from "@/components/workbench-landscape";
+import WorkbenchGlass, { ModuleGlassLight, WorkbenchEntryLight, WorkbenchNavLight } from "@/components/workbench-glass";
+import "./feedback.css";
 import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
 import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
@@ -617,11 +619,13 @@ export default function Home() {
     <div className="app-shell workbench-scroll" ref={workbenchRoot}>
       <div className="ambient-field" aria-hidden="true"><span className="ambient-orb ambient-orb-a"/><span className="ambient-orb ambient-orb-b"/><span className="ambient-orb ambient-orb-c"/></div>
       <WorkbenchLandscape />
+      <WorkbenchGlass rootRef={workbenchRoot}/>
       <WorkbenchMotion rootRef={workbenchRoot} state={{ resultKey: analysis?.generatedAt ?? "", uploadedKey: images.map((image) => image.id).join("|"), loading, tab, helpOpen, zoomed: false }}/>
       <div className="main-shell" inert={helpOpen}>
         <header className="topbar" data-entry="header">
+          <WorkbenchEntryLight/>
           <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
-          <nav className="workbench-section-nav" aria-label="工作区模块"><a href="#image-module" aria-current="step" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><span>01</span>影像</a><a href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}><span>02</span>资料</a><a href="#result-module" onClick={(event) => { event.preventDefault(); jumpToModule("result-module"); }}><span>03</span>结果</a></nav>
+          <nav className="workbench-section-nav" aria-label="工作区模块"><WorkbenchNavLight/><a href="#image-module" aria-current="step" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><span>01</span>影像</a><a href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}><span>02</span>资料</a><a href="#result-module" onClick={(event) => { event.preventDefault(); jumpToModule("result-module"); }}><span>03</span>结果</a></nav>
           <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18} aria-hidden="true"/><span className="guide-label">使用说明</span></button></div>
         </header>
         <main id="workspace" className="main-content">
@@ -636,7 +640,7 @@ export default function Home() {
           <div className="workspace-grid">
             <section id="image-module" className="input-section scroll-module image-module" data-entry="input" aria-labelledby="input-heading">
               <div className="module-frame">
-              <div className="module-glass-surface" aria-hidden="true"/>
+              <div className="module-glass-surface" aria-hidden="true"/><ModuleGlassLight/>
               <div className="section-heading"><span className="module-number" aria-hidden="true">01</span><div><p className="module-eyebrow">影像</p><h2 id="input-heading" tabIndex={-1}>上传与查看影像</h2></div><a className="module-next" href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}>补充资料<ArrowRight size={15}/></a></div>
               <div className="pane-scroll input-scroll">
               <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
@@ -648,7 +652,7 @@ export default function Home() {
 
             <section id="details-module" className="input-section scroll-module details-module" aria-labelledby="details-heading">
               <div className="module-frame">
-              <div className="module-glass-surface" aria-hidden="true"/>
+              <div className="module-glass-surface" aria-hidden="true"/><ModuleGlassLight/>
               <div className="section-heading"><span className="module-number" aria-hidden="true">02</span><div><p className="module-eyebrow">资料</p><h2 id="details-heading" tabIndex={-1}>补充检查资料</h2></div><span className="section-context">让影像与临床背景相互参照</span></div>
               <div className="pane-scroll">
               <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
@@ -691,7 +695,7 @@ export default function Home() {
               </div>
             </section>
 
-            <section id="result-module" className="result-section scroll-module" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="module-frame"><div className="module-glass-surface" aria-hidden="true"/><div className="section-heading"><span className="module-number" aria-hidden="true">03</span><div><p className="module-eyebrow">结果</p><h2 ref={resultHeading} tabIndex={-1} id="result-heading">分析与复核</h2></div>{analysis && <span className="result-ready"><Check size={12}/>已生成</span>}<a className="module-next" href="#image-module" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><ScanLine size={15}/>{hasImages ? `返回影像 · ${images.length} 张` : "返回影像"}</a>{loading && <button className="result-cancel-button" onClick={cancelAnalysis}><X size={14}/>取消分析</button>}</div>
+            <section id="result-module" className="result-section scroll-module" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="module-frame"><div className="module-glass-surface" aria-hidden="true"/><ModuleGlassLight/><div className="section-heading"><span className="module-number" aria-hidden="true">03</span><div><p className="module-eyebrow">结果</p><h2 ref={resultHeading} tabIndex={-1} id="result-heading">分析与复核</h2></div>{analysis && <span className="result-ready" key={analysis.generatedAt}><Check size={12}/>已生成</span>}<a className="module-next" href="#image-module" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><ScanLine size={15}/>{hasImages ? `返回影像 · ${images.length} 张` : "返回影像"}</a>{loading && <button className="result-cancel-button" onClick={cancelAnalysis}><X size={14}/>取消分析</button>}</div>
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
                 {pendingReview ? <div ref={studyReviewRegion} className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
@@ -802,7 +806,7 @@ function RunProgress({ progress, outcome, elapsedMs, compact = false }: { progre
   const contents = <>
     <p className="run-evidence-note">阶段由服务端实时返回；配置完成不代表模型已经调用。</p>
     {progress.length ? <ol className="run-stages">{progress.map((item) => <li key={item.stage} data-stage={item.stage} data-status={item.status}>
-      <span aria-hidden="true">{item.status === "done" ? <Check size={15}/> : outcome === "running" ? <LoaderCircle size={15} className="spin"/> : <Info size={15}/>}</span>
+      <span className="run-stage-icon" key={item.status} aria-hidden="true">{item.status === "done" ? <Check size={15}/> : outcome === "running" ? <LoaderCircle size={15} className="spin"/> : <Info size={15}/>}</span>
       <div><strong>{item.label}</strong><small>{item.status === "done" ? "已完成" : outcome === "running" ? "进行中" : "未收到完成记录"} · 服务端 {durationLabel(item.elapsedMs)}</small><p>{item.detail}</p>{item.model && <p className="run-model">调用模型：{item.model}</p>}</div>
     </li>)}</ol> : <p className="run-no-events">{outcome === "running" ? "请求已发出，等待服务端返回首个处理阶段。" : "未收到阶段事件，无法据此确认各模型的调用情况。"}</p>}
     {outcome === "running" && <p className="run-wait-note">{elapsedMs >= 30_000 ? "等待时间较长：影像核对、初读与复核可能需要连续多次模型请求。当前没有收到新的阶段信息时，不代表已完成或失败。可以取消本次分析。" : "正在等待真实处理结果，可随时取消。"}</p>}

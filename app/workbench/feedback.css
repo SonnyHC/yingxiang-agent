@@ -1,0 +1,56 @@
+/* One-shot confirmations. No progress or timing is inferred from animation. */
+.workbench-scroll .run-stage-icon {
+  position: relative;
+  isolation: isolate;
+  transition: background-color 180ms ease, color 180ms ease, box-shadow 220ms ease;
+}
+.workbench-scroll .run-stages > li[data-status="running"] > .run-stage-icon {
+  color: var(--color-accent);
+  background: #edf4f6;
+  box-shadow: 0 0 0 3px rgb(161 187 196 / 14%), inset 0 1px 0 #fff;
+}
+.workbench-scroll .run-stages > li[data-status="done"] > .run-stage-icon {
+  color: #fff;
+  background: var(--color-accent);
+  box-shadow: 0 1px 4px rgb(66 96 108 / 18%), inset 0 1px 0 rgb(255 255 255 / 24%);
+}
+.workbench-scroll .run-stages > li[data-status="done"] > .run-stage-icon::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1px solid rgb(121 164 177 / 65%);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-scroll .run-stages > li[data-status="done"] > .run-stage-icon::after {
+    animation: feedback-confirm-ring 650ms cubic-bezier(.2, .8, .2, 1) both;
+  }
+  .workbench-scroll .run-stages > li[data-status="done"] > .run-stage-icon > svg path {
+    stroke-dasharray: 22;
+    animation: feedback-check 320ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .workbench-scroll .result-ready {
+    animation: feedback-ready 520ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .workbench-scroll .result-ready > svg path {
+    stroke-dasharray: 22;
+    animation: feedback-check 360ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+}
+@keyframes feedback-confirm-ring {
+  from { opacity: .8; transform: scale(.92); }
+  to { opacity: 0; transform: scale(1.65); }
+}
+@keyframes feedback-check {
+  from { stroke-dashoffset: 22; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes feedback-ready {
+  from { opacity: .45; box-shadow: 0 0 0 7px rgb(166 195 203 / 18%); }
+  to { opacity: 1; box-shadow: 0 0 0 0 rgb(166 195 203 / 0%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench-scroll .run-stage-icon { transition: none; }
+}

@@ -282,6 +282,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
       </header>
 
       <div className="ru-stage" aria-busy={processing}>
+        <span className="ru-arrival-glow" aria-hidden="true"><span className="ru-arrival-glint"/></span>
         {active ? <button ref={previewRef} type="button" className="ru-preview" aria-label={`放大预览第 ${value.indexOf(active) + 1} 张影像，${projectionLabel(active.projection)}`} onClick={() => { setZoom(1); setZoomed(true); }}>
           <img src={active.data} alt={`第 ${value.indexOf(active) + 1} 张 X 光影像，${projectionLabel(active.projection)}`} style={displayStyle}/>
           <span className="ru-preview-action"><ZoomIn size={16} aria-hidden="true"/>放大预览</span>
@@ -295,7 +296,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
       </div>
 
       {value.length > 0 && <ol className="ru-thumbnails" aria-label="已选影像，可切换预览">
-        {value.map((item, index) => <li key={item.id}>
+        {value.map((item, index) => <li key={item.id} data-radiograph-id={item.id}>
           <button type="button" ref={(node) => { if (node) thumbRefs.current.set(item.id, node); else thumbRefs.current.delete(item.id); }} className={`ru-thumbnail${active?.id === item.id ? " ru-thumbnail--selected" : ""}`} aria-pressed={active?.id === item.id} aria-label={`查看第 ${index + 1} 张，${projectionLabel(item.projection)}`} title={item.name} onClick={() => { setSelectedId(item.id); setZoom(1); }}>
             <img src={item.data} alt=""/>
             <span><b>{String(index + 1).padStart(2, "0")}</b><span>{projectionLabel(item.projection)}</span>{active?.id === item.id && <Check size={12} aria-hidden="true"/>}</span>

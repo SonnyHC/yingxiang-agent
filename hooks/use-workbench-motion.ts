@@ -25,6 +25,7 @@ const PROTECTED_CONTENT = [
   "img", "picture", "canvas", "video", "iframe", '[role="dialog"]',
   "[aria-live]", '[role="status"]', '[role="alert"]',
   ".tab-indicator", ".processing-track", ".ambient-field", ".ambient-orb", ".upload-arrival-glow",
+  ".module-glass-light", ".workbench-entry-light", ".workbench-nav-light",
 ].join(",");
 
 // A tabpanel is a focus target. Traverse its static contents instead of moving
@@ -368,8 +369,11 @@ export function useWorkbenchMotion(
 
   useGSAP(() => {
     const previous = previousState.current;
-    const resultChanged = previous.resultKey !== resultKey || previous.tab !== tab;
+    const newResult = previous.resultKey !== resultKey;
+    const resultChanged = newResult || previous.tab !== tab;
     const uploadChanged = previous.uploadedKey !== uploadedKey;
+    const previousImages = new Set(previous.uploadedKey.split("|").filter(Boolean));
+    const addedImages = new Set(uploadedKey.split("|").filter(id => id && !previousImages.has(id)));
     const helpOpened = helpOpen && !previous.helpOpen;
     const imageOpened = zoomed && !previous.zoomed;
     previousState.current = { resultKey, tab, helpOpen, zoomed, uploadedKey };
@@ -381,32 +385,44 @@ export function useWorkbenchMotion(
       const timeline = gsap.timeline();
       if (resultChanged && resultKey && !loading && !helpOpen && !zoomed) {
         for (const panel of root.querySelectorAll<HTMLElement>("[data-result-motion]")) {
-          // Reading text stays fixed while only labels and headings introduce
-          // the new view. Never translate a report, draft or chat message.
+          // A new report reveals its static reading groups in quick succession.
+          // Controls, medical pixels and focus targets are always fully present.
+          if (newResult && tab === "findings") {
+            const groups = panel.querySelectorAll<HTMLElement>(":scope > .summary-box, :scope > .review-priorities, :scope > .report-section");
+            groups.forEach((group, index) => {
+              const targets = new Set<HTMLElement>();
+              collectStaticContent(group, targets);
+              reveal(timeline, [...targets], Math.min(index * 0.055, 0.22), 0.38, 0, 0.65);
+            });
+            continue;
+          }
           const headings = new Set<HTMLElement>();
           for (const heading of panel.querySelectorAll<HTMLElement>(".summary-box > span, .draft-notice strong, .chat-intro strong, .report-section > h4, .review-priorities > h4")) {
             collectStaticContent(heading, headings);
           }
-          reveal(timeline, [...headings], 0, 0.34, 12, 0.5);
+          reveal(timeline, [...headings], 0, 0.24, 0, 0.65);
         }
       }
 
-      if (uploadChanged && uploadedKey && !helpOpen && !zoomed) {
-        // Medical pixels only fade. Never translate, scale or filter an image.
-        const image = root.querySelector<HTMLImageElement>("img[data-upload-motion]");
-        if (image) timeline.fromTo(image, { opacity: 0.2 }, {
-          opacity: 1, duration: 0.46, ease: "power2.out", clearProps: "opacity",
-        }, 0);
-        const glow = root.querySelector<HTMLElement>('.image-card .upload-arrival-glow[aria-hidden="true"]');
+      if (uploadChanged && addedImages.size && !helpOpen && !zoomed) {
+        // Confirm only additions, never deletion, metadata edits or selection.
+        // The main radiograph is clear immediately; only its frame catches light.
+        const glow = root.querySelector<HTMLElement>('.ru-stage > .ru-arrival-glow[aria-hidden="true"]');
         if (glow) {
           timeline.fromTo(glow, { opacity: 0 }, {
-            opacity: 1, duration: 0.18, ease: "power2.out",
+            opacity: 1, duration: 0.16, ease: "power2.out",
           }, 0).to(glow, {
-            opacity: 0, duration: 0.7, ease: "power2.inOut", clearProps: "opacity",
-          }, 0.18);
+            opacity: 0, duration: 0.65, ease: "power2.inOut", clearProps: "opacity",
+          }, 0.25);
+          const glint = glow.querySelector<HTMLElement>(".ru-arrival-glint");
+          if (glint) timeline.fromTo(glint, { xPercent: -110 }, {
+            xPercent: 350, duration: 0.8, ease: "power2.inOut", clearProps: "transform",
+          }, 0);
         }
-        const toolbarText = [...root.querySelectorAll<HTMLElement>(".viewer-tools > p, .viewer-tools label > span")];
-        reveal(timeline, toolbarText, 0.08, 0.34, 10);
+        const thumbnails = [...root.querySelectorAll<HTMLElement>(".ru-thumbnails > li[data-radiograph-id]")]
+          .filter(item => addedImages.has(item.dataset.radiographId ?? "") && !item.contains(document.activeElement))
+          .flatMap(item => [...item.querySelectorAll<HTMLElement>(".ru-thumbnail > img, .ru-thumbnail > span")]);
+        reveal(timeline, thumbnails, 0.06, 0.32, 0, 0.45);
       }
 
       if (helpOpened && !zoomed) {

@@ -44,7 +44,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
     return () => media.revert();
   }, { scope: rootRef });
 
-  // The sheet collapses into a light band first; the content follows. Navigation has a separate
+  // The silk opens into a light curtain, then gathers at the top. Navigation has a separate
   // timer in page.tsx, so a failed animation can never trap the START link.
   useGSAP(() => {
     const root = rootRef.current;
@@ -55,7 +55,13 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       const timeline = gsap.timeline({ defaults: { ease: "power2.inOut" } });
       exitRef.current = timeline;
       timeline.addLabel("open", 0)
-        .to(stateRef.current, { unfurl: 1, duration: 0.78 }, "open")
+        .to(stateRef.current, { unfurl: 1, duration: 0.78, ease: "none" }, "open")
+        .fromTo(root.querySelector("[data-launch-light]"),
+          { opacity: 0, scaleX: 0.68, scaleY: 0.45, y: 0 },
+          { opacity: 0.76, scaleX: 1.15, scaleY: 1, duration: 0.35, ease: "power2.out" }, "open")
+        .to(root.querySelector("[data-launch-light]"),
+          { opacity: 0.65, scaleY: 0.025, y: "-40vh", duration: 0.37, ease: "power2.inOut" }, "open+=0.35")
+        .to(root.querySelector("[data-launch-light]"), { opacity: 0, duration: 0.06 }, "open+=0.72")
         .to(root.querySelector("[data-center-stage]"), { opacity: 0, y: -8, duration: 0.24 }, "open+=0.08")
         .to(root.querySelectorAll("[data-top-bar], [data-bottom-bar]"), { opacity: 0, duration: 0.24 }, "open+=0.12");
       return () => { timeline.kill(); exitRef.current = null; };
@@ -140,7 +146,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       pointer.x += (pointer.targetX - pointer.x) * ease;
       pointer.y += (pointer.targetY - pointer.y) * ease;
       const targetAttraction = startHovered || startFocused ? 1 : 0;
-      attraction += (targetAttraction - attraction) * (1 - Math.exp(-dt * 4.5));
+      attraction += (targetAttraction - attraction) * (1 - Math.exp(-dt * 6.5));
       // The badge translates on hover; track its rendered position as well as
       // resize changes. Read geometry before writing the ambient transforms.
       if (targetAttraction && !stateRef.current.launching) updateStartTarget();
