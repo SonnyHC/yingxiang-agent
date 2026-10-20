@@ -102,11 +102,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       if (root!.dataset.motionReady !== ready) root!.dataset.motionReady = ready;
     }
 
-    function measure() {
-      width = root!.clientWidth || window.innerWidth;
-      height = root!.clientHeight || window.innerHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, width < 768 ? 1.5 : 2);
-      scene?.resize(width, height, dpr);
+    function updateStartTarget() {
       // The START stream aims at the arrow badge, in normalized device coordinates.
       const bounds = root!.getBoundingClientRect();
       const badge = (start?.querySelector("[data-start-badge]") ?? start)?.getBoundingClientRect();
@@ -114,6 +110,14 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
         startTarget.x = ((badge.left + badge.width / 2 - bounds.left) / width) * 2 - 1;
         startTarget.y = 1 - ((badge.top + badge.height / 2 - bounds.top) / height) * 2;
       }
+    }
+
+    function measure() {
+      width = root!.clientWidth || window.innerWidth;
+      height = root!.clientHeight || window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, width < 768 ? 1.5 : 2);
+      scene?.resize(width, height, dpr);
+      updateStartTarget();
       root!.dataset.particleCount = String(scene?.particleCount ?? 0);
       renderScene();
     }
@@ -137,6 +141,9 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       pointer.y += (pointer.targetY - pointer.y) * ease;
       const targetAttraction = startHovered || startFocused ? 1 : 0;
       attraction += (targetAttraction - attraction) * (1 - Math.exp(-dt * 4.5));
+      // The badge translates on hover; track its rendered position as well as
+      // resize changes. Read geometry before writing the ambient transforms.
+      if (targetAttraction && !stateRef.current.launching) updateStartTarget();
       updatePointerStyles();
       renderScene();
       frameId = window.requestAnimationFrame(tick);

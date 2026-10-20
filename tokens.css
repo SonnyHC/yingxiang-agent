@@ -1,4 +1,4 @@
-/* Shared visual tokens · mist-slate glass surfaces with soft-relief controls (landing + workbench). */
+/* Shared visual tokens · mist-slate glass surfaces with lightly raised controls (landing + workbench). */
 :root {
   --color-canvas: #eef2f4;
   --color-paper: #ffffff;
@@ -47,18 +47,18 @@
   --color-ambient-blue: rgb(200 196 216 / 62%);
   --color-ambient-sand: rgb(216 210 200 / 58%);
   --color-upload-glow: rgb(150 186 198 / 75%);
-  /* Soft relief: controls share the surface tone; light from the upper left. */
+  /* Shallow surfaces: a fine highlight and contact shadow, without a surrounding white halo. */
   --color-surface: #e9eef1;
-  --color-surface-raised: #f1f4f6;
-  --color-surface-well: #e5ebee;
-  --neu-light: rgb(255 255 255 / 92%);
-  --neu-shade: rgb(94 112 124 / 24%);
-  --shadow-neu-raised: -6px -6px 14px var(--neu-light), 6px 6px 16px var(--neu-shade);
-  --shadow-neu-raised-sm: -3px -3px 8px var(--neu-light), 3px 3px 9px var(--neu-shade);
-  --shadow-neu-inset: inset 3px 3px 7px var(--neu-shade), inset -3px -3px 7px var(--neu-light);
-  --shadow-neu-accent: -4px -4px 10px var(--neu-light), 5px 6px 14px rgb(40 70 80 / 30%), inset 0 1px 0 rgb(255 255 255 / 18%);
-  --shadow-neu-accent-pressed: inset 3px 3px 8px rgb(16 32 38 / 38%), inset -2px -2px 6px rgb(255 255 255 / 10%);
-  --shadow-glass: inset 0 1px 0 rgb(255 255 255 / 80%), 0 24px 48px -24px rgb(40 60 70 / 28%);
+  --color-surface-raised: #f7f9fa;
+  --color-surface-well: #edf2f4;
+  --neu-light: rgb(255 255 255 / 62%);
+  --neu-shade: rgb(65 88 100 / 9%);
+  --shadow-neu-raised: inset 0 1px 0 var(--neu-light), 0 2px 5px var(--neu-shade);
+  --shadow-neu-raised-sm: inset 0 1px 0 var(--neu-light), 0 1px 2px var(--neu-shade);
+  --shadow-neu-inset: inset 0 1px 2px rgb(65 88 100 / 7%), inset 0 -1px 0 rgb(255 255 255 / 45%);
+  --shadow-neu-accent: inset 0 1px 0 rgb(255 255 255 / 16%), 0 2px 4px rgb(40 70 80 / 16%);
+  --shadow-neu-accent-pressed: inset 0 1px 2px rgb(16 32 38 / 20%);
+  --shadow-glass: inset 0 1px 0 rgb(255 255 255 / 70%), 0 8px 24px -12px rgb(40 60 70 / 16%);
   --radius-workbench: 22px;
   --blur-workbench: 28px;
   --font-display: "IBM Plex Sans", "MiSans", "PingFang SC", "Microsoft YaHei", sans-serif;

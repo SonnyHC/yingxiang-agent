@@ -3,8 +3,9 @@
 import { useRef, type RefObject } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-gsap.registerPlugin(useGSAP);
+gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 type WorkbenchMotionState = {
   resultKey: string;
@@ -69,6 +70,85 @@ export function useWorkbenchMotion(
 ) {
   const previousState = useRef({ resultKey, tab, helpOpen, zoomed, uploadedKey });
   const indicatorPose = useRef<{ element: HTMLElement; pose: IndicatorPose } | null>(null);
+
+  // The document is the only vertical scroller. Only decorative glass retreats;
+  // medical pixels, reading text and the controls remain on an unmoving plane.
+  useGSAP(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const modules = [...root.querySelectorAll<HTMLElement>(".scroll-module")];
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".workbench-section-nav a")];
+    const media = gsap.matchMedia();
+    let active = true;
+    let scrollFrame = 0;
+    let refreshTimer = 0;
+    const updateNavigation = () => {
+      scrollFrame = 0;
+      if (!active) return;
+      const topbar = root.querySelector<HTMLElement>(".topbar");
+      const threshold = (topbar?.getBoundingClientRect().bottom ?? 80) + 100;
+      let current = modules[0]?.id;
+      for (const section of modules) {
+        if (section.getBoundingClientRect().top <= threshold) current = section.id;
+      }
+      // A short last module may reach the page bottom before the threshold.
+      if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8) current = modules.at(-1)?.id ?? current;
+      for (const link of links) {
+        if (link.hash === `#${current}`) link.setAttribute("aria-current", "step");
+        else link.removeAttribute("aria-current");
+      }
+    };
+    const scheduleNavigation = () => {
+      if (!scrollFrame) scrollFrame = requestAnimationFrame(updateNavigation);
+    };
+    media.add(MOTION_QUERY, () => {
+      const depth = root.querySelector<HTMLElement>(".workbench-depth-field");
+      if (depth) gsap.fromTo(depth, { y: 40 }, {
+        y: -110,
+        ease: "none",
+        scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: .6, invalidateOnRefresh: true },
+      });
+      for (const section of modules) {
+        const glass = section.querySelector<HTMLElement>(".module-glass-surface");
+        if (!glass) continue;
+        gsap.fromTo(glass, { y: 0, scale: 1, opacity: 1 }, {
+          y: -22, scale: .982, opacity: .68, ease: "none",
+          scrollTrigger: { trigger: section, start: "top 120px", end: "bottom top", scrub: .45, invalidateOnRefresh: true },
+        });
+      }
+    }, root);
+    const scheduleRefresh = () => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        if (!active) return;
+        ScrollTrigger.refresh();
+        updateNavigation();
+      }, 100);
+    };
+    // Details, uploaded images, reports and chat can all change module heights.
+    // Observe layout, never animation transforms, and coalesce content updates.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleRefresh);
+    modules.forEach(section => observer?.observe(section));
+    observer?.observe(root);
+    const header = root.querySelector<HTMLElement>(".topbar");
+    if (header) observer?.observe(header);
+    window.addEventListener("scroll", scheduleNavigation, { passive: true });
+    window.addEventListener("resize", scheduleRefresh);
+    root.addEventListener("load", scheduleRefresh, true);
+    void document.fonts.ready.then(() => { if (active) scheduleRefresh(); });
+    updateNavigation();
+    scheduleRefresh();
+    return () => {
+      active = false;
+      cancelAnimationFrame(scrollFrame);
+      window.clearTimeout(refreshTimer);
+      observer?.disconnect();
+      window.removeEventListener("scroll", scheduleNavigation);
+      window.removeEventListener("resize", scheduleRefresh);
+      root.removeEventListener("load", scheduleRefresh, true);
+      media.revert();
+    };
+  }, { scope: rootRef });
 
   // Only the aria-hidden ambient layers drift. Keep their loops separate from
   // request-driven timelines so uploading or switching tabs never restarts them.

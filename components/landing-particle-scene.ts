@@ -21,8 +21,9 @@ export type ParticleScene = {
   readonly particleCount: number;
 };
 
-const DESKTOP_PARTICLES = 26_000;
-const MOBILE_PARTICLES = 10_000;
+const SAMPLES_PER_STRAND = 192;
+const DESKTOP_PARTICLES = 96 * SAMPLES_PER_STRAND;
+const MOBILE_PARTICLES = 40 * SAMPLES_PER_STRAND;
 
 /** Tall viewports place the sheet in the upper half; the CSS uses the same threshold. */
 export function isPortraitViewport(width: number, height: number) {
@@ -48,27 +49,30 @@ uniform float uMaxPointSize;
 
 varying vec3 vColor;
 varying float vAlpha;
+varying vec2 vTangent;
+varying float vWidth;
+varying float vSpark;
 
 const float PI = 3.14159265359;
 const float CAMERA = 6.45;
 const float FOCAL = 2.52;
 
-// A ribbon of silk: long in u, short in v, folded once and twisted along its
-// length, with a slow wave travelling from one end to the other.
+// Tapered, folded strands: quiet gaps between streams expose the depth of the
+// fold. Advancing the seeds along u gives the surface a visible direction.
 vec3 sheet(vec2 uv, float t) {
   float u = uv.x - 0.5;
   float v = uv.y - 0.5;
   float x = u * 4.8;
-  float y = v * 2.1 * (0.72 + 0.38 * cos(u * PI));
-  float wave = sin(u * 4.6 - t * 0.85 + v * 1.4) * 0.22
-    + sin(u * 9.0 + t * 0.55 - v * 3.0) * 0.05;
-  float fold = sin(u * PI * 1.15 + 0.6 + 0.25 * sin(t * 0.21)) * 0.5;
-  float curl = cos(v * PI) * 0.38;
-  float z = wave + curl + fold * (0.55 + 0.45 * cos(v * PI));
-  float twist = u * 2.7 + 0.25 * sin(t * 0.17);
+  float taper = 0.22 + 0.78 * pow(max(0.0, cos(u * PI)), 1.8);
+  float y = v * 1.65 * taper;
+  float wave = sin(u * 5.6 - t * 0.65 + v * 1.2) * 0.16;
+  float fold = sin(u * PI * 1.7 + 0.4 + 0.22 * sin(t * 0.23)) * 0.66;
+  float curl = cos(v * PI) * 0.32;
+  float z = wave + curl + fold;
+  float twist = u * 3.6 + 0.22 * sin(t * 0.19);
   float c = cos(twist), s = sin(twist);
   vec3 p = vec3(x, y * c - z * s, y * s + z * c);
-  p.y += sin(u * PI * 0.9 + t * 0.13) * 0.32;
+  p.y += sin(u * PI * 1.7 + t * 0.17) * 0.5;
   return p;
 }
 
@@ -82,11 +86,12 @@ void main() {
   float t = uTime;
   float launch = smoothstep(0.0, 1.0, uExit);
   vec2 uv = aSeed.xy;
+  uv.x = fract(uv.x + t * 0.025);
   float e = 0.004;
   vec3 p = sheet(uv, t);
   vec3 normal = normalize(cross(sheet(uv + vec2(e, 0.0), t) - p, sheet(uv + vec2(0.0, e), t) - p));
   // A thin layer, not a mathematical surface: a few particles sit just off it.
-  p += normal * (aSeed.z - 0.5) * 0.07;
+  p += normal * (aSeed.z - 0.5) * 0.018;
 
   float scale = mix(1.0, 1.2, uPortrait);
   mat3 pose = rotateZ(mix(-0.3, -1.12, uPortrait) + 0.04 * sin(t * 0.11))
@@ -94,6 +99,7 @@ void main() {
     * rotateX(0.32 + uPointer.y * 0.1);
   p = pose * (p * scale);
   normal = normalize(pose * normal);
+  vec3 tangent = pose * normalize(sheet(uv + vec2(e, 0.0), t) - sheet(uv, t));
   p.xy += mix(vec2(1.2, 0.08), vec2(0.1, 1.55), uPortrait);
 
   // Pointer: the sheet lifts toward the viewer with a ring of ripple around it.
@@ -102,14 +108,18 @@ void main() {
   float nearby = exp(-dist * dist * 1.6);
   p.z += nearby * 0.32 + sin(dist * 9.0 - t * 3.4) * 0.035 * nearby;
 
-  // START: a quarter of the particles keep flowing from the sheet into the button.
-  float streamer = step(0.74, aSeed.w);
+  // START: a few complete strands flow into the badge, leaving the sculpture intact.
+  float streamer = step(0.86, aSeed.w);
   float phase = fract(aSeed.w * 13.7 + t * 0.32);
-  vec3 target = vec3(ndcToWorld(uTarget), 0.6);
+  // Invert the perspective at the target's actual depth, so projection lands
+  // exactly on the badge rather than overshooting it away from screen centre.
+  float targetDepth = 0.6;
+  vec3 target = vec3(uTarget * (CAMERA - targetDepth) / (FOCAL * uAspect), targetDepth);
   vec3 bend = vec3(0.0, 0.35 * sin(aSeed.w * 40.0), 0.25);
   float travel = smoothstep(0.0, 1.0, phase);
   vec3 streamed = mix(p, target, travel) + bend * sin(travel * PI);
   float pull = uAttraction * streamer;
+  tangent = normalize(mix(tangent, normalize(target - p + vec3(0.0001)), pull));
   p = mix(p, streamed, pull);
 
   // Launch: flatten, stretch across the screen and settle as the workbench's top hairline.
@@ -119,27 +129,38 @@ void main() {
   float viewDepth = CAMERA - p.z;
   gl_Position = vec4(p.x * FOCAL * uAspect.x, p.y * FOCAL * uAspect.y, 0.0, viewDepth);
 
-  // Light from upper left. Edges that turn away from the viewer catch a white rim.
+  // Slate in the fold, silver at grazing angles; travelling highlights reveal
+  // curvature without bleaching the entire sheet into a uniform pale cloud.
   vec3 view = vec3(0.0, 0.0, 1.0);
   float facingSigned = dot(normal, view);
-  float rim = pow(1.0 - abs(facingSigned), 2.4);
+  float rim = pow(1.0 - abs(facingSigned), 2.0);
   float back = 1.0 - smoothstep(-0.2, 0.2, facingSigned);
   float diffuse = max(0.0, dot(normal * sign(facingSigned + 0.001), normalize(vec3(-0.5, 0.7, 0.9))));
   float front = smoothstep(-1.2, 1.2, p.z);
-  vec3 slate = vec3(0.25, 0.34, 0.39);
-  vec3 mist = vec3(0.50, 0.59, 0.65);
+  vec3 slate = vec3(0.22, 0.39, 0.45);
+  vec3 mist = vec3(0.55, 0.71, 0.76);
   // The underside of the silk is in shade; the upper face takes the light.
   vec3 base = mix(mix(slate, mist, diffuse), slate * 0.9, back * 0.7);
-  float highlight = clamp(rim * 1.3 + step(0.55, aSeed.w) * pow(diffuse, 3.0) * (1.0 - back) * 0.9, 0.0, 1.0);
-  highlight = max(highlight, pull * 0.8);
+  float pulse = pow(0.5 + 0.5 * sin(uv.x * 12.0 - t * 1.1 + uv.y * 3.0), 14.0);
+  float highlight = clamp(rim * 0.8 + pulse * 0.5 + pow(diffuse, 8.0) * 0.45, 0.0, 0.94);
+  highlight = max(highlight, pull * 0.6);
   vColor = mix(base, vec3(0.98, 0.99, 1.0), highlight);
-  float alpha = mix(0.22, 0.6, front) * mix(1.0, 0.75, back) + highlight * 0.35;
+  float lane = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uv.y * 21.0 + uv.x * 3.0), 2.0);
+  float ends = smoothstep(0.0, 0.05, uv.x) * (1.0 - smoothstep(0.94, 1.0, uv.x));
+  float alpha = mix(0.18, 0.62, front) * lane + rim * 0.14 + pulse * 0.12;
+  alpha *= ends;
   alpha *= mix(1.0, 1.0 - smoothstep(0.82, 1.0, phase), pull);
   alpha *= mix(1.0, 1.25, launch) * (1.0 - smoothstep(0.78, 1.0, uExit));
-  vAlpha = clamp(alpha, 0.0, 0.92);
+  float bead = step(0.93, aSeed.z);
+  vAlpha = clamp(alpha * mix(1.0, 1.6, bead), 0.0, 0.92);
 
-  float size = mix(1.5, 2.6, aSeed.w) * mix(0.75, 1.15, front) + highlight * 0.8;
-  size *= mix(1.0, 0.85, uMobile);
+  // Anisotropic sprites join into fine flowing strands, with occasional crisp
+  // beads. Rear strands are broader/softer and quieter than the near fold.
+  vTangent = normalize(vec2(tangent.x, -tangent.y) + vec2(0.00001));
+  vSpark = bead;
+  vWidth = mix(0.28, 0.12, front);
+  float size = mix(mix(5.2, 6.8, front), 2.0 + front * 1.5 + pulse, bead);
+  size *= mix(1.0, 0.75, uMobile);
   gl_PointSize = clamp(size * uDpr * CAMERA / viewDepth, 1.0, uMaxPointSize);
 }
 `;
@@ -148,12 +169,18 @@ const FRAGMENT_SHADER = `
 precision mediump float;
 varying vec3 vColor;
 varying float vAlpha;
+varying vec2 vTangent;
+varying float vWidth;
+varying float vSpark;
 
 void main() {
-  float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+  vec2 point = (gl_PointCoord - vec2(0.5)) * 2.0;
+  float along = dot(point, vTangent);
+  float across = dot(point, vec2(-vTangent.y, vTangent.x));
+  float width = mix(vWidth, 1.0, vSpark);
+  float d = along * along + across * across / (width * width);
   if (d > 1.0 || vAlpha < 0.01) discard;
-  // A soft sprite rather than a hard dot: reads as light, not as dust.
-  float coverage = exp(-d * d * 3.2);
+  float coverage = exp(-d * 2.0) * (1.0 - smoothstep(0.65, 1.0, d));
   gl_FragColor = vec4(vColor, vAlpha * coverage);
 }
 `;
@@ -214,8 +241,8 @@ export function createParticleScene(canvas: HTMLCanvasElement): ParticleScene | 
   let particleCount = DESKTOP_PARTICLES;
   let resources: Resources | null = null;
 
-  // An irrational sequence spreads every prefix evenly across the sheet,
-  // so reducing draw count on mobile never cuts off a section of it.
+  // Each complete strand gets a stable position across the fold. Prefixes
+  // retain full-length strands on mobile instead of a sparse dust texture.
   const seeds = new Float32Array(DESKTOP_PARTICLES * 4);
   let randomState = 0x5713a95;
   for (let i = 0; i < DESKTOP_PARTICLES; i++) {
@@ -223,11 +250,12 @@ export function createParticleScene(canvas: HTMLCanvasElement): ParticleScene | 
     const random = randomState / 4294967296;
     randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
     const jitter = randomState / 4294967296;
-    // A small jitter breaks the lattice an additive sequence would otherwise show.
-    seeds[i * 4] = ((i + 0.5) * 0.754877666246693 + (jitter - 0.5) * 0.008 + 1) % 1;
-    seeds[i * 4 + 1] = ((i + 0.5) * 0.569840290998053 + (random - 0.5) * 0.012 + 1) % 1;
+    const strand = Math.floor(i / SAMPLES_PER_STRAND);
+    const lane = ((strand + 0.5) * 0.618033988749895) % 1;
+    seeds[i * 4] = ((i % SAMPLES_PER_STRAND) + (strand * 0.381966) % 1) / SAMPLES_PER_STRAND;
+    seeds[i * 4 + 1] = 0.5 + Math.sin((lane - 0.5) * Math.PI) * 0.5 + (random - 0.5) * 0.0006;
     seeds[i * 4 + 2] = jitter;
-    seeds[i * 4 + 3] = random;
+    seeds[i * 4 + 3] = ((strand + 0.5) * 0.754877666246693) % 1;
   }
 
   function deleteResources(current: Resources | null) {

@@ -165,8 +165,6 @@ export default function Home() {
   const requestVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
   const chatBottom = useRef<HTMLDivElement>(null);
-  const chatScroll = useRef<HTMLDivElement>(null);
-  const inputScroll = useRef<HTMLDivElement>(null);
   const supplementaryDetails = useRef<HTMLDetailsElement>(null);
   const consentInput = useRef<HTMLInputElement>(null);
   const configurationButton = useRef<HTMLButtonElement>(null);
@@ -274,15 +272,14 @@ export default function Home() {
   }, []);
   useEffect(() => {
     if (tab !== "chat") return;
-    if (isDesktopWorkbench()) chatScroll.current?.scrollTo({ top: chatScroll.current.scrollHeight, behavior: scrollBehavior() });
-    else if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+    if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
   }, [messages, tab]);
   useEffect(() => {
-    if (!analysis && !pendingReview && !error) return;
+    if (!analysis && !pendingReview && !error && !loading) return;
     resultHeading.current?.focus({ preventScroll: true });
-    // On a single-column layout the result sits below the whole form; bring it into view.
-    if (!isDesktopWorkbench()) resultHeading.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  }, [analysis, pendingReview, error]);
+    // All viewports share the document scroller, including the result module.
+    resultHeading.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  }, [analysis, pendingReview, error, loading]);
   useEffect(() => {
     const closeWorkflow = (event: PointerEvent | KeyboardEvent | FocusEvent) => {
       const workflow = workbenchRoot.current?.querySelector<HTMLDetailsElement>(".model-workflow[open]");
@@ -376,11 +373,12 @@ export default function Home() {
   function focusInput(target: HTMLElement | null) {
     if (!target) return;
     target.focus({ preventScroll: true });
-    if (isDesktopWorkbench() && inputScroll.current?.contains(target)) {
-      const container = inputScroll.current;
-      const offset = Math.max(16, (container.clientHeight - target.offsetHeight) / 2);
-      container.scrollTo({ top: container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - offset, behavior: scrollBehavior() });
-    } else target.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+    target.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+  }
+  function jumpToModule(id: string) {
+    const section = document.getElementById(id);
+    section?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    section?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }
   function revealSupplementary(id: string) {
     setSupplementaryOpen(true);
@@ -615,16 +613,19 @@ export default function Home() {
   const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
 
   return (
-    <div className="app-shell" ref={workbenchRoot}>
+    <div className="app-shell workbench-scroll" ref={workbenchRoot}>
       <div className="ambient-field" aria-hidden="true"><span className="ambient-orb ambient-orb-a"/><span className="ambient-orb ambient-orb-b"/><span className="ambient-orb ambient-orb-c"/></div>
+      <div className="workbench-depth-field" aria-hidden="true"><span className="depth-glass depth-glass-a"/><span className="depth-glass depth-glass-b"/><span className="depth-glass depth-glass-c"/>{Array.from({ length: 18 }, (_, index) => <i key={index} style={{ left: `${8 + (index * 37) % 85}%`, top: `${5 + (index * 23) % 90}%`, width: `${2 + index % 3}px`, height: `${2 + index % 3}px`, opacity: .2 + (index % 4) * .1 }}/>)}</div>
+      <div className="workbench-top-fade" aria-hidden="true"/>
       <WorkbenchMotion rootRef={workbenchRoot} state={{ resultKey: analysis?.generatedAt ?? "", uploadedKey: images.map((image) => image.id).join("|"), loading, tab, helpOpen, zoomed: false }}/>
       <div className="main-shell" inert={helpOpen}>
         <header className="topbar" data-entry="header">
           <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
-          <span className="product-context">多部位 X 线影像辅助分析工作台</span>
+          <nav className="workbench-section-nav" aria-label="工作区模块"><a href="#image-module" aria-current="step" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><span>01</span>影像</a><a href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}><span>02</span>资料</a><a href="#result-module" onClick={(event) => { event.preventDefault(); jumpToModule("result-module"); }}><span>03</span>结果</a></nav>
           <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18} aria-hidden="true"/><span className="guide-label">使用说明</span></button></div>
         </header>
         <main id="workspace" className="main-content">
+          <div className="workspace-intro" data-entry="heading"><div><p>阅片工作区</p><h1>从影像出发，逐步核实。</h1></div><span>影像与资料在前，分析与复核随后。<br/>向下浏览，完成本次阅片。</span></div>
           <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看AI 分析结果、编辑报告草稿或继续追问。" : ""}</p>
           {(statusLoading || statusError || !status.configured) && <div className="workspace-meta"><div className="workspace-status">
             {(statusLoading || statusError || !status.configured) && <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>}
@@ -633,14 +634,23 @@ export default function Home() {
           </div>}
           {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
           <div className="workspace-grid">
-            <section className="input-section" data-entry="input" aria-labelledby="input-heading">
-              <div className="section-heading"><h2 id="input-heading">检查资料</h2></div>
-              <div className="pane-scroll input-scroll" ref={inputScroll} tabIndex={0} role="region" aria-label="检查资料滚动区域">
+            <section id="image-module" className="input-section scroll-module image-module" data-entry="input" aria-labelledby="input-heading">
+              <div className="module-glass-surface" aria-hidden="true"/>
+              <div className="section-heading"><span className="module-number" aria-hidden="true">01</span><div><p className="module-eyebrow">影像</p><h2 id="input-heading" tabIndex={-1}>上传与查看影像</h2></div><a className="module-next" href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}>补充资料<ArrowRight size={15}/></a></div>
+              <div className="pane-scroll input-scroll">
               <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
               {!hasImages && <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>}
               {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
+              </div>
+            </section>
+
+            <section id="details-module" className="input-section scroll-module details-module" aria-labelledby="details-heading">
+              <div className="module-glass-surface" aria-hidden="true"/>
+              <div className="section-heading"><span className="module-number" aria-hidden="true">02</span><div><p className="module-eyebrow">资料</p><h2 id="details-heading" tabIndex={-1}>补充检查资料</h2></div><span className="section-context">让影像与临床背景相互参照</span></div>
+              <div className="pane-scroll">
               <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
-                <summary className="supplementary-summary"><span><strong>补充信息{hasImages ? "（选填）" : ""}</strong>{!supplementaryOpen && <small>{supplementarySummary}</small>}</span><ChevronDown size={16} aria-hidden="true"/></summary>
+                <summary className="supplementary-summary"><span><strong>检查信息与临床资料{hasImages ? "（选填）" : ""}</strong>{!supplementaryOpen && <small>{supplementarySummary}</small>}</span><ChevronDown size={16} aria-hidden="true"/></summary>
+              <div className="supplementary-content">
               <fieldset className="exam-fields">
                 <legend>检查部位与体位</legend>
                 {images.some((image) => image.studyHints) && <div className="dicom-study-hints" role="note"><strong>DICOM 文件中的检查提示</strong>{images.map((image, index) => image.studyHints && <p key={image.id}>影像 {index + 1}：{[image.studyHints.bodyPart, image.studyHints.anatomy, image.studyHints.laterality, image.studyHints.projection].filter(Boolean).join(" · ") || "未提供可用提示"}</p>)}<small>提示仅供核实，不自动视为已确认部位；仍以本次影像核对为准。</small></div>}
@@ -663,6 +673,7 @@ export default function Home() {
                   <label className="field-label"><span className="clinical-section-title">需重点关注的问题</span><span className="optional">选填</span><input value={question} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/></label>
                 </div>
               </div>
+              </div>
               </details>
               </div>
               <div className="input-action-bar">
@@ -676,7 +687,7 @@ export default function Home() {
               </div>
             </section>
 
-            <section className="result-section" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="section-heading"><h2 ref={resultHeading} tabIndex={-1} id="result-heading">AI 辅助分析结果</h2>{analysis && <span className="result-ready"><Check size={12}/>已生成</span>}</div>
+            <section id="result-module" className="result-section scroll-module" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="module-glass-surface" aria-hidden="true"/><div className="section-heading"><span className="module-number" aria-hidden="true">03</span><div><p className="module-eyebrow">结果</p><h2 ref={resultHeading} tabIndex={-1} id="result-heading">分析与复核</h2></div>{analysis && <span className="result-ready"><Check size={12}/>已生成</span>}<a className="module-next" href="#image-module" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><ScanLine size={15}/>{hasImages ? `返回影像 · ${images.length} 张` : "返回影像"}</a>{loading && <button className="result-cancel-button" onClick={cancelAnalysis}><X size={14}/>取消分析</button>}</div>
               <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
                 {pendingReview ? <div ref={studyReviewRegion} className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
@@ -727,7 +738,7 @@ export default function Home() {
                   </div>}
                   {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><div className="draft-notice"><FileText size={18}/><div><strong>编辑与复核报告</strong><p>请对照原始资料修改草稿。修改后需重新勾选复核。</p></div></div><label className="draft-label" htmlFor="draft-editor">报告草稿<span>可直接编辑</span></label><textarea id="draft-editor" className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setReviewed(false); }} rows={17}/><label className={`review-checkbox ${reviewed ? "is-reviewed" : ""}`}><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)}/><span>我已对照原始资料复核本草稿，并理解其仅供教学科研使用，不代表正式医师签署。</span></label><button className="export-button" onClick={exportReport}><ArrowDownToLine size={17}/>导出完整记录<span>.TXT</span></button><p className="export-note">包含检查部位、侧别、体位与影像数量、当前草稿、模型与初读复核记录（如有）、待核实事项、局限与参考资料及人工复核状态，不包含追问对话。</p></div>}
                   {tab === "chat" && <div data-result-motion role="tabpanel" tabIndex={0} id="chat-panel" aria-labelledby="chat-tab" className="result-body chat-body">
-                    <div className="chat-thread-scroll" ref={chatScroll} tabIndex={0} role="region" aria-label="追问对话滚动区域">
+                    <div className="chat-thread-scroll" role="region" aria-label="追问对话">
                     <div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>{hasImages ? "沿用本次检查的全部影像与部位资料；每轮标明是否读取影像，内容需人工复核。" : "沿用本次检查的人工观察与部位资料；未提供影像，不读取影像像素。"}</p></div></div>
                     <div className="suggestion-chips">{CHAT_SUGGESTIONS.map((item, index) => <button key={index} disabled={chatLoading} onClick={() => void sendChat(undefined, item)}>{item}<ArrowRight size={12}/></button>)}</div>
                     <div className="chat-messages" aria-live="polite">

@@ -10,33 +10,28 @@ import styles from "./landing.module.css";
 // GSAP initializes a timer on import. Keep its module out of Workers SSR.
 const LandingMotion = dynamic(() => import("@/components/landing-motion"), { ssr: false });
 
-// A deterministic projection of the silk sheet keeps the opening complete before
-// WebGL loads, and remains visible where a graphics context is unavailable.
-// It mirrors the shader in landing-particle-scene.ts at t = 0 on a 1440 × 900 frame.
-const PARTICLE_POSTER = Array.from({ length: 1400 }, (_, index) => {
-  const u = ((index + 0.5) * 0.754877666246693) % 1 - 0.5;
-  const v = ((index + 0.5) * 0.569840290998053) % 1 - 0.5;
-  const x = u * 4.8;
-  const y = v * 2.1 * (0.72 + 0.38 * Math.cos(u * Math.PI));
-  const wave = Math.sin(u * 4.6 + v * 1.4) * 0.22 + Math.sin(u * 9 - v * 3) * 0.05;
-  const fold = Math.sin(u * Math.PI * 1.15 + 0.6) * 0.5;
-  const z = wave + Math.cos(v * Math.PI) * 0.38 + fold * (0.55 + 0.45 * Math.cos(v * Math.PI));
-  const twist = u * 2.7;
-  let py = y * Math.cos(twist) - z * Math.sin(twist) + Math.sin(u * Math.PI * 0.9) * 0.32;
-  let pz = y * Math.sin(twist) + z * Math.cos(twist);
-  // Tilt toward the viewer, then turn the ribbon onto its diagonal.
-  [py, pz] = [py * Math.cos(0.32) - pz * Math.sin(0.32), py * Math.sin(0.32) + pz * Math.cos(0.32)];
-  const px = x * Math.cos(-0.3) - py * Math.sin(-0.3) + 1.2;
-  py = x * Math.sin(-0.3) + py * Math.cos(-0.3) + 0.08;
-  const depth = 6.45 - pz;
-  const front = Math.min(1, Math.max(0, (pz + 1.1) / 2.2));
-  return {
-    // Round away tiny differences between server and browser trig implementations.
-    x: (720 + (px * 2.52 * 0.625 / depth) * 720).toFixed(2),
-    y: (450 - (py * 2.52 / depth) * 450).toFixed(2),
-    radius: (0.7 + front * 0.6).toFixed(2),
-    opacity: (0.22 + front * 0.36).toFixed(2),
-  };
+// Static strands keep the composition intact before WebGL starts or when it is
+// unavailable. Fixed precision gives identical server and browser markup.
+const PARTICLE_POSTER = Array.from({ length: 44 }, (_, strand) => {
+  const lane = ((strand + 0.5) * 0.618033988749895) % 1;
+  const v = Math.sin((lane - 0.5) * Math.PI) * 0.5;
+  const points = Array.from({ length: 100 }, (_, index) => {
+    const u = index / 99 - 0.5;
+    const x = u * 4.8;
+    const taper = 0.22 + 0.78 * Math.pow(Math.max(0, Math.cos(u * Math.PI)), 1.8);
+    const y = v * 1.65 * taper;
+    const z = Math.sin(u * 5.6 + v * 1.2) * 0.16 + Math.cos(v * Math.PI) * 0.32
+      + Math.sin(u * Math.PI * 1.7 + 0.4) * 0.66;
+    const twist = u * 3.6;
+    let py = y * Math.cos(twist) - z * Math.sin(twist) + Math.sin(u * Math.PI * 1.7) * 0.5;
+    let pz = y * Math.sin(twist) + z * Math.cos(twist);
+    [py, pz] = [py * Math.cos(0.32) - pz * Math.sin(0.32), py * Math.sin(0.32) + pz * Math.cos(0.32)];
+    const px = x * Math.cos(-0.3) - py * Math.sin(-0.3) + 1.2;
+    py = x * Math.sin(-0.3) + py * Math.cos(-0.3) + 0.08;
+    const depth = 6.45 - pz;
+    return `${(720 + px * 2.52 * 450 / depth).toFixed(2)},${(450 - py * 2.52 * 450 / depth).toFixed(2)}`;
+  }).join(" ");
+  return { points, opacity: (0.16 + lane * 0.24).toFixed(2) };
 });
 
 export default function LandingPage() {
@@ -131,8 +126,8 @@ export default function LandingPage() {
       {/* 粒子光纱；静态投影保证脚本/显卡不可用时仍有完整首屏。 */}
       <div className={styles.midLayer} data-intro="mid" aria-hidden="true">
         <svg className={styles.particleFallback} viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
-          {PARTICLE_POSTER.map((point, index) => (
-            <circle key={index} cx={point.x} cy={point.y} r={point.radius} fill="#55707b" opacity={point.opacity} />
+          {PARTICLE_POSTER.map((strand, index) => (
+            <polyline key={index} points={strand.points} fill="none" stroke="#5a8998" strokeWidth="1" opacity={strand.opacity} />
           ))}
         </svg>
         <canvas ref={canvasRef} className={styles.particleCanvas} />
