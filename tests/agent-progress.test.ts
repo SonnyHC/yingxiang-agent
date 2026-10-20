@@ -9,6 +9,7 @@ import { demoAnalysis } from '../lib/demo';
 import { POST as analyzePost } from '../app/api/analyze/route';
 import { POST as chatPost } from '../app/api/chat/route';
 import { acquire } from '../lib/server';
+import { syntheticSessionCookie } from './auth-fixture.mjs';
 
 // Synthetic bytes test contracts only. No patient data, credentials or network.
 globalThis.fetch = async () => { throw new Error('External network disabled'); };
@@ -49,7 +50,7 @@ const expectCode = (code: string) => (error: unknown) => error instanceof StudyR
 function resolve(candidate = checks(), material = input) { return resolveStudyReview(candidate, inputImages(material), studyContext(material), !!material.studyConfirmed, { autoDetectStudy: material.autoDetectStudy, projection: material.projection }); }
 let sequence = 0;
 function request(material: unknown = input, accept = 'application/x-ndjson', signal?: AbortSignal, ip = 'v17-' + sequence++) {
-  return new Request('https://local.invalid/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', accept, 'cf-connecting-ip': ip }, body: JSON.stringify(material), signal });
+  return new Request('https://local.invalid/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', accept, 'cf-connecting-ip': ip, cookie: syntheticSessionCookie() }, body: JSON.stringify(material), signal });
 }
 async function streamed(material: unknown, fetcher: typeof fetch) {
   const previous = globalThis.fetch; globalThis.fetch = fetcher;

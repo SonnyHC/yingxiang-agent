@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { ArrowRight, ScanLine } from "lucide-react";
+import LoginForm from "@/components/login-form";
 import styles from "./landing.module.css";
 
 // GSAP initializes a timer on import. Keep its module out of Workers SSR.
@@ -35,17 +35,25 @@ const PARTICLE_POSTER = Array.from({ length: 44 }, (_, strand) => {
 });
 
 export default function LandingPage() {
-  const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const launchingRef = useRef(false);
   const launchTimerRef = useRef<number | null>(null);
+  const sessionRequestRef = useRef<AbortController | null>(null);
+  const instantLaunchRef = useRef(false);
 
   const [paused, setPaused] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(false);
 
   useEffect(() => {
-    router.prefetch?.("/workbench");
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("login") === "1") {
+      setLoginOpen(true);
+      url.searchParams.delete("login");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
 
     const resetLaunchState = () => {
       if (launchTimerRef.current !== null) {
@@ -54,6 +62,7 @@ export default function LandingPage() {
       }
       launchingRef.current = false;
       setLaunching(false);
+      setCheckingSession(false);
     };
 
     window.addEventListener("pageshow", resetLaunchState);
@@ -61,14 +70,34 @@ export default function LandingPage() {
     return () => {
       window.removeEventListener("pageshow", resetLaunchState);
       window.removeEventListener("popstate", resetLaunchState);
+      sessionRequestRef.current?.abort();
       if (launchTimerRef.current !== null) {
         window.clearTimeout(launchTimerRef.current);
         launchTimerRef.current = null;
       }
     };
-  }, [router]);
+  }, []);
 
-  function handleStartClick(event: ReactMouseEvent<HTMLAnchorElement>) {
+  function startWorkbench() {
+    if (launchingRef.current) return;
+    if (instantLaunchRef.current || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      try { window.sessionStorage.removeItem("landing-workbench-light"); } catch { /* Storage can be unavailable. */ }
+      window.location.assign("/workbench");
+      return;
+    }
+    launchingRef.current = true;
+    setLaunching(true);
+    launchTimerRef.current = window.setTimeout(() => {
+      launchTimerRef.current = null;
+      try {
+        window.sessionStorage.setItem("landing-workbench-light", String(Date.now()));
+      } catch { /* Navigation must also work when session storage is disabled. */ }
+      // A fresh request prevents a previously cached anonymous redirect being reused.
+      window.location.assign("/workbench");
+    }, 780);
+  }
+
+  async function handleStartClick(event: ReactMouseEvent<HTMLAnchorElement>) {
     // Preserve native link behavior for modified clicks (new tab / window / middle click).
     if (
       event.defaultPrevented ||
@@ -81,32 +110,25 @@ export default function LandingPage() {
       return;
     }
 
-    if (launchingRef.current) {
-      event.preventDefault();
-      return;
-    }
-
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // Keyboard activation, reduced motion and pause all keep instant navigation.
-    if (prefersReducedMotion || paused || event.detail === 0) {
-      try { window.sessionStorage.removeItem("landing-workbench-light"); } catch { /* Storage can be unavailable. */ }
-      return;
-    }
-
     event.preventDefault();
-    launchingRef.current = true;
-    setLaunching(true);
-
-    launchTimerRef.current = window.setTimeout(() => {
-      launchTimerRef.current = null;
-      try {
-        window.sessionStorage.setItem("landing-workbench-light", String(Date.now()));
-      } catch { /* Navigation must also work when session storage is disabled. */ }
-      router.push("/workbench");
-    }, 780);
+    if (launchingRef.current || sessionRequestRef.current || loginOpen) return;
+    instantLaunchRef.current = event.detail === 0;
+    const controller = new AbortController();
+    sessionRequestRef.current = controller;
+    setCheckingSession(true);
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin", signal: controller.signal });
+      const session: unknown = await response.json();
+      if (response.ok && session && typeof session === "object" && "authenticated" in session && session.authenticated === true) startWorkbench();
+      else setLoginOpen(true);
+    } catch {
+      setLoginOpen(true);
+    } finally {
+      window.clearTimeout(timeout);
+      sessionRequestRef.current = null;
+      setCheckingSession(false);
+    }
   }
 
   return (
@@ -118,7 +140,7 @@ export default function LandingPage() {
       <LandingMotion
         rootRef={rootRef}
         canvasRef={canvasRef}
-        paused={paused}
+        paused={paused || loginOpen}
         launching={launching}
       />
 
@@ -180,14 +202,17 @@ export default function LandingPage() {
           <div className={styles.startZone} data-intro-item>
             <Link
               href="/workbench"
+              prefetch={false}
               className={`${styles.startButton} ${launching ? styles.startButtonLaunching : ""}`}
               onClick={handleStartClick}
+              aria-disabled={checkingSession || launching}
+              aria-haspopup="dialog"
               data-start-control
             >
               <span className={styles.startTextCol}>
                 <span className={styles.startLabel}>START</span>
                 <span className={styles.startDivider} aria-hidden="true" />
-                <span className={styles.startHelper}>进入阅片工作台</span>
+                <span className={styles.startHelper} aria-live="polite">{checkingSession ? "正在验证登录…" : "进入阅片工作台"}</span>
               </span>
               <span className={styles.startIconBadge} aria-hidden="true" data-start-badge>
                 <ArrowRight size={18} />
@@ -208,6 +233,10 @@ export default function LandingPage() {
         className={`${styles.transitionVeil} ${launching ? styles.transitionVeilActive : ""}`}
         aria-hidden="true"
       />
+      {loginOpen && <LoginForm
+        onClose={() => setLoginOpen(false)}
+        onSuccess={() => { setLoginOpen(false); startWorkbench(); }}
+      />}
     </div>
   );
 }

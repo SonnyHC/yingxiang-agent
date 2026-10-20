@@ -9,6 +9,7 @@ import { resolveConfig } from '../lib/providers';
 import { demoAnalysis } from '../lib/demo';
 import { POST as analyzePost } from '../app/api/analyze/route';
 import { POST as chatPost } from '../app/api/chat/route';
+import { syntheticSessionCookie } from './auth-fixture.mjs';
 
 // No patient data or external requests. All pixels below are synthetic signature
 // bytes; they test transport and contracts, never radiographic interpretation.
@@ -74,7 +75,7 @@ async function route(post: typeof analyzePost, material: AnalyzeInput, fetcher: 
   const saved = globalThis.fetch;
   globalThis.fetch = fetcher;
   try {
-    const response = await post(new Request('https://local-test.invalid/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `test-${routeId++}` }, body: JSON.stringify({ ...material, ...extra }) }));
+    const response = await post(new Request('https://local-test.invalid/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `test-${routeId++}`, cookie: syntheticSessionCookie() }, body: JSON.stringify({ ...material, ...extra }) }));
     return { status: response.status, body: await response.json() as RouteResponse };
   } finally { globalThis.fetch = saved; }
 }

@@ -1,0 +1,68 @@
+.controls {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted, #606b67);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.button:not(:disabled):hover {
+  border-color: #d5dfd975;
+  background: #ffffff66;
+  color: var(--ink, #25302e);
+}
+
+.button:disabled {
+  opacity: .6;
+}
+
+.error {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 9px);
+  right: 0;
+  width: 210px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #d9c8ba;
+  border-radius: 9px;
+  background: #fbf8f4;
+  color: #845a40;
+  box-shadow: 0 8px 20px -12px #273a323d;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 640px) {
+  .button { width: 36px; padding: 0; }
+  .label { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+  .button:not(:disabled):active { transform: none; }
+  .spinner { animation: none; }
+}

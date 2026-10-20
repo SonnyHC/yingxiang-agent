@@ -5,6 +5,7 @@ import { acquire, config, json, readBody, safeError } from '@/lib/server';
 import { StudyReviewError } from '@/lib/study-review';
 import { abortable, abortError, cancellationResponse, operation } from '@/lib/analysis-operation';
 import type { Analysis, AnalysisProgress, AnalysisStreamEvent } from '@/lib/contracts';
+import { requireApiSession } from '@/lib/auth-server';
 
 function wantsStream(request: Request) {
   return (request.headers.get('accept') || '').split(',').some(value => {
@@ -15,6 +16,8 @@ function wantsStream(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireApiSession(request);
+  if (denied) return denied;
   const scope = operation(request.signal);
   let release: (() => void) | undefined;
   const releasePermit = () => { const current = release; release = undefined; current?.(); };
