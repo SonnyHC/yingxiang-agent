@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowRight, ScanLine } from "lucide-react";
+import { ArrowRight, LoaderCircle, ScanLine } from "lucide-react";
 import LoginForm from "@/components/login-form";
 import styles from "./landing.module.css";
 
@@ -41,13 +41,16 @@ export default function LandingPage() {
   const launchTimerRef = useRef<number | null>(null);
   const sessionRequestRef = useRef<AbortController | null>(null);
   const instantLaunchRef = useRef(false);
+  const mountedRef = useRef(false);
 
   const [paused, setPaused] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [checkingSession, setCheckingSession] = useState(false);
+  const [loginScenePaused, setLoginScenePaused] = useState(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     const url = new URL(window.location.href);
     if (url.searchParams.get("login") === "1") {
       setLoginOpen(true);
@@ -55,19 +58,24 @@ export default function LandingPage() {
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }
 
-    const resetLaunchState = () => {
+    const resetLaunchState = (event: Event) => {
+      if (event.type === "pageshow" && !(event as PageTransitionEvent).persisted) return;
       if (launchTimerRef.current !== null) {
         window.clearTimeout(launchTimerRef.current);
         launchTimerRef.current = null;
       }
       launchingRef.current = false;
+      sessionRequestRef.current?.abort();
+      sessionRequestRef.current = null;
       setLaunching(false);
+      setLoginOpen(false);
       setCheckingSession(false);
     };
 
     window.addEventListener("pageshow", resetLaunchState);
     window.addEventListener("popstate", resetLaunchState);
     return () => {
+      mountedRef.current = false;
       window.removeEventListener("pageshow", resetLaunchState);
       window.removeEventListener("popstate", resetLaunchState);
       sessionRequestRef.current?.abort();
@@ -78,15 +86,22 @@ export default function LandingPage() {
     };
   }, []);
 
-  function startWorkbench() {
+  useEffect(() => {
+    if (!loginOpen) { setLoginScenePaused(false); return; }
+    // Let the silk continue while the dialog settles, then stop work behind it.
+    const timer = window.setTimeout(() => setLoginScenePaused(true), 280);
+    return () => window.clearTimeout(timer);
+  }, [loginOpen]);
+
+  function startWorkbench(fromLogin = false) {
     if (launchingRef.current) return;
-    if (instantLaunchRef.current || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    launchingRef.current = true;
+    setLaunching(true);
+    if ((!fromLogin && instantLaunchRef.current) || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       try { window.sessionStorage.removeItem("landing-workbench-light"); } catch { /* Storage can be unavailable. */ }
       window.location.assign("/workbench");
       return;
     }
-    launchingRef.current = true;
-    setLaunching(true);
     launchTimerRef.current = window.setTimeout(() => {
       launchTimerRef.current = null;
       try {
@@ -94,7 +109,7 @@ export default function LandingPage() {
       } catch { /* Navigation must also work when session storage is disabled. */ }
       // A fresh request prevents a previously cached anonymous redirect being reused.
       window.location.assign("/workbench");
-    }, 780);
+    }, fromLogin ? 300 : 780);
   }
 
   async function handleStartClick(event: ReactMouseEvent<HTMLAnchorElement>) {
@@ -120,14 +135,17 @@ export default function LandingPage() {
     try {
       const response = await fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin", signal: controller.signal });
       const session: unknown = await response.json();
+      if (!mountedRef.current || sessionRequestRef.current !== controller) return;
       if (response.ok && session && typeof session === "object" && "authenticated" in session && session.authenticated === true) startWorkbench();
       else setLoginOpen(true);
     } catch {
-      setLoginOpen(true);
+      if (mountedRef.current && sessionRequestRef.current === controller) setLoginOpen(true);
     } finally {
       window.clearTimeout(timeout);
-      sessionRequestRef.current = null;
-      setCheckingSession(false);
+      if (sessionRequestRef.current === controller) {
+        sessionRequestRef.current = null;
+        if (mountedRef.current) setCheckingSession(false);
+      }
     }
   }
 
@@ -136,12 +154,14 @@ export default function LandingPage() {
       ref={rootRef}
       className={`${styles.landingRoot} ${paused ? styles.paused : ""}`}
       data-landing-root
+      data-auth-state={launching ? "leaving" : loginOpen ? "login" : checkingSession ? "checking" : "idle"}
+      data-login-open={loginOpen || undefined}
     >
       <LandingMotion
         rootRef={rootRef}
         canvasRef={canvasRef}
-        paused={paused || loginOpen}
-        launching={launching}
+        paused={paused || loginScenePaused || (launching && loginOpen)}
+        launching={launching && !loginOpen}
       />
 
       {/* 远层：雾蓝与浅灰紫的柔光缓慢流动，让玻璃有可透的明暗 */}
@@ -215,7 +235,7 @@ export default function LandingPage() {
                 <span className={styles.startHelper} aria-live="polite">{checkingSession ? "正在验证登录…" : "进入阅片工作台"}</span>
               </span>
               <span className={styles.startIconBadge} aria-hidden="true" data-start-badge>
-                <ArrowRight size={18} />
+                {checkingSession ? <LoaderCircle size={18} className={styles.sessionSpinner} /> : <ArrowRight size={18} />}
               </span>
             </Link>
           </div>
@@ -230,12 +250,13 @@ export default function LandingPage() {
 
       {/* 光幕展开再收成顶部光带，以工作台底色衔接 */}
       <div
-        className={`${styles.transitionVeil} ${launching ? styles.transitionVeilActive : ""}`}
+        className={`${styles.transitionVeil} ${launching ? styles.transitionVeilActive : ""} ${launching && loginOpen ? styles.transitionVeilFromLogin : ""}`}
         aria-hidden="true"
       />
       {loginOpen && <LoginForm
+        leaving={launching}
         onClose={() => setLoginOpen(false)}
-        onSuccess={() => { setLoginOpen(false); startWorkbench(); }}
+        onSuccess={() => startWorkbench(true)}
       />}
     </div>
   );

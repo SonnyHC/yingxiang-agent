@@ -11,7 +11,8 @@ function retryDelay(value: string | null): number {
   return Number.isFinite(delay) ? Math.max(0, Math.ceil(delay)) : 0;
 }
 
-export default function LoginForm({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+export default function LoginForm({ onClose, onSuccess, leaving = false }: { onClose: () => void; onSuccess: () => void; leaving?: boolean }) {
+  const [phase, setPhase] = useState<"opening" | "open" | "closing">("opening");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -22,6 +23,8 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
   const passwordRef = useRef<HTMLInputElement>(null);
   const backdropPointerRef = useRef(false);
   const pendingRef = useRef(false);
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<number | undefined>(undefined);
   const requestRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
@@ -29,10 +32,21 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
     mountedRef.current = true;
     const previousFocus = document.activeElement;
     const dialog = dialogRef.current;
+    let enterFrame = 0;
+    let readyFrame = 0;
     if (dialog && !dialog.open) dialog.showModal();
     usernameRef.current?.focus({ preventScroll: true });
+    // Paint the initial hidden pose before promoting the card to its open pose.
+    enterFrame = window.requestAnimationFrame(() => {
+      readyFrame = window.requestAnimationFrame(() => {
+        if (!closingRef.current) setPhase("open");
+      });
+    });
     return () => {
       mountedRef.current = false;
+      window.cancelAnimationFrame(enterFrame);
+      window.cancelAnimationFrame(readyFrame);
+      window.clearTimeout(closeTimerRef.current);
       requestRef.current?.abort();
       dialog?.close();
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
@@ -47,9 +61,21 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
     return () => window.clearTimeout(timer);
   }, [retrySeconds]);
 
+  function requestClose() {
+    if (closingRef.current || leaving) return;
+    closingRef.current = true;
+    setPhase("closing");
+    requestRef.current?.abort();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+    } else {
+      closeTimerRef.current = window.setTimeout(onClose, 160);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pendingRef.current || retrySeconds > 0) return;
+    if (pendingRef.current || closingRef.current || leaving || retrySeconds > 0) return;
     const formData = new FormData(event.currentTarget);
     const username = String(formData.get("username") ?? "");
     const password = String(formData.get("password") ?? "");
@@ -72,7 +98,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
         signal: controller.signal,
       });
       const data: unknown = await response.json().catch(() => null);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || closingRef.current) return;
 
       if (response.status === 200 && data && typeof data === "object" && "ok" in data && data.ok === true) {
         authenticated = true;
@@ -97,7 +123,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
         setError("暂时无法登录，请稍后重试。");
       }
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && !closingRef.current) {
         setError(controller.signal.aborted ? "连接超时，请重新登录。" : "连接未成功，请检查网络后重试。");
       }
     } finally {
@@ -114,17 +140,18 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
     <dialog
       ref={dialogRef}
       className={styles.dialog}
+      data-state={leaving ? "leaving" : phase}
       aria-labelledby="login-title"
       aria-describedby="login-description"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onPointerDown={(event) => { backdropPointerRef.current = event.target === event.currentTarget; }}
       onClick={(event) => {
-        if (event.target === event.currentTarget && backdropPointerRef.current) onClose();
+        if (event.target === event.currentTarget && backdropPointerRef.current) requestClose();
         backdropPointerRef.current = false;
       }}
     >
       <section className={styles.card}>
-        <button className={styles.closeButton} type="button" aria-label="关闭登录" onClick={onClose}>
+        <button className={styles.closeButton} type="button" aria-label="关闭登录" onClick={requestClose} disabled={phase === "closing" || leaving}>
           <X size={19} aria-hidden="true" />
         </button>
         <div className={styles.brand}>
@@ -137,7 +164,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
           <p id="login-description">请输入管理员提供的账号密码</p>
         </header>
 
-        <form className={styles.form} onSubmit={handleSubmit} aria-busy={submitting}>
+        <form className={styles.form} onSubmit={handleSubmit} aria-busy={submitting || leaving}>
           <div className={styles.field}>
             <label htmlFor="login-username">账号</label>
             <input
@@ -151,7 +178,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
               spellCheck={false}
               required
               maxLength={128}
-              readOnly={submitting}
+              readOnly={submitting || phase === "closing" || leaving}
               aria-invalid={invalidCredentials || undefined}
               aria-describedby={error ? "login-description login-error" : "login-description"}
             />
@@ -168,7 +195,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
                 autoComplete="current-password"
                 required
                 maxLength={1024}
-                readOnly={submitting}
+                readOnly={submitting || phase === "closing" || leaving}
                 aria-invalid={invalidCredentials || undefined}
                 aria-describedby={error ? "login-description login-error" : "login-description"}
               />
@@ -178,7 +205,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
                 aria-label={passwordVisible ? "隐藏密码" : "显示密码"}
                 aria-pressed={passwordVisible}
                 aria-controls="login-password"
-                disabled={submitting}
+                disabled={submitting || phase === "closing" || leaving}
                 onClick={() => setPasswordVisible((visible) => !visible)}
               >
                 {passwordVisible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
@@ -191,7 +218,7 @@ export default function LoginForm({ onClose, onSuccess }: { onClose: () => void;
               {retrySeconds > 0 && <p className={styles.retry}>可在 {retrySeconds} 秒后重试。</p>}
             </div>
           )}
-          <button className={styles.submit} type="submit" disabled={submitting || retrySeconds > 0}>
+          <button className={styles.submit} type="submit" disabled={submitting || phase === "closing" || leaving || retrySeconds > 0}>
             <span>{submitting ? "正在登录" : "登录"}</span>
             {submitting
               ? <LoaderCircle size={18} className={styles.spinner} aria-hidden="true" />

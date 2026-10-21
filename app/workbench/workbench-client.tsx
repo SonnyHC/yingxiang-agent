@@ -6,7 +6,6 @@ import ExampleCases from "@/components/example-cases";
 import WorkbenchLandscape from "@/components/workbench-landscape";
 import SessionControls, { authenticatedFetch } from "@/components/session-controls";
 import WorkbenchGlass, { ModuleGlassLight, WorkbenchEntryLight, WorkbenchNavLight } from "@/components/workbench-glass";
-import "./feedback.css";
 import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
 import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";

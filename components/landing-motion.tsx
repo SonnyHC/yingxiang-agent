@@ -77,6 +77,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
     const scene = createParticleScene(canvas);
     const reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const finePointerQuery = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const farLayer = root.querySelector<HTMLElement>('[data-intro="bg"]');
     const start = root.querySelector<HTMLAnchorElement>("[data-start-control]");
     const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
     const startTarget = { x: 0, y: 0 };
@@ -90,6 +91,10 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
     let startHovered = false;
     let startFocused = false;
     let attraction = 0;
+    let startTrackingUntil = 0;
+    let lastAmbientTransform = "";
+    let rootLeft = 0;
+    let rootTop = 0;
 
     const suspended = () => stateRef.current.paused || reducedQuery.matches || document.hidden || contextLost;
 
@@ -119,6 +124,9 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
     }
 
     function measure() {
+      const bounds = root!.getBoundingClientRect();
+      rootLeft = bounds.left;
+      rootTop = bounds.top;
       width = root!.clientWidth || window.innerWidth;
       height = root!.clientHeight || window.innerHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, width < 768 ? 1.5 : 2);
@@ -133,8 +141,13 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       const y = pointer.y;
       // The sheet responds in 3D. Only the ambient light layer shifts in CSS;
       // the heading and the real link remain fixed in the page.
-      root!.style.setProperty("--parallax-far-x", (-x * 10).toFixed(2) + "px");
-      root!.style.setProperty("--parallax-far-y", (-y * 8).toFixed(2) + "px");
+      // Keep per-frame writes on the decorative layer. Inherited CSS variables
+      // on the page root forced style recalculation through the whole login UI.
+      const transform = `translate3d(${(-x * 10).toFixed(2)}px, ${(-y * 8).toFixed(2)}px, 0)`;
+      if (farLayer && transform !== lastAmbientTransform) {
+        farLayer.style.transform = transform;
+        lastAmbientTransform = transform;
+      }
     }
 
     function tick(timestamp: number) {
@@ -149,7 +162,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       attraction += (targetAttraction - attraction) * (1 - Math.exp(-dt * 6.5));
       // The badge translates on hover; track its rendered position as well as
       // resize changes. Read geometry before writing the ambient transforms.
-      if (targetAttraction && !stateRef.current.launching) updateStartTarget();
+      if (targetAttraction && !stateRef.current.launching && timestamp < startTrackingUntil) updateStartTarget();
       updatePointerStyles();
       renderScene();
       frameId = window.requestAnimationFrame(tick);
@@ -174,15 +187,15 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
 
     const onPointerMove = (event: PointerEvent) => {
       if (!active || !finePointerQuery.matches || event.pointerType === "touch") return;
-      const bounds = root.getBoundingClientRect();
-      pointer.targetX = Math.max(-1, Math.min(1, (event.clientX - bounds.left) / width * 2 - 1));
-      pointer.targetY = Math.max(-1, Math.min(1, (event.clientY - bounds.top) / height * 2 - 1));
+      pointer.targetX = Math.max(-1, Math.min(1, (event.clientX - rootLeft) / width * 2 - 1));
+      pointer.targetY = Math.max(-1, Math.min(1, (event.clientY - rootTop) / height * 2 - 1));
     };
     const resetPointer = () => { pointer.targetX = 0; pointer.targetY = 0; };
     const updateStartState = () => { root.dataset.startActive = String(active && (startHovered || startFocused)); };
-    const onStartEnter = () => { if (finePointerQuery.matches) startHovered = true; updateStartState(); };
+    const trackStartTransition = () => { startTrackingUntil = performance.now() + 320; updateStartTarget(); };
+    const onStartEnter = () => { if (finePointerQuery.matches) startHovered = true; updateStartState(); trackStartTransition(); };
     const onStartLeave = () => { startHovered = false; updateStartState(); };
-    const onStartFocus = () => { startFocused = true; updateStartState(); };
+    const onStartFocus = () => { startFocused = true; updateStartState(); trackStartTransition(); };
     const onStartBlur = () => { startFocused = false; updateStartState(); };
     const onVisibility = () => {
       if (document.hidden) { resetPointer(); startHovered = false; }
@@ -236,7 +249,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       delete root.dataset.motionSuspended;
       delete root.dataset.startActive;
       delete root.dataset.particleCount;
-      for (const property of ["--parallax-far-x", "--parallax-far-y"]) root.style.removeProperty(property);
+      farLayer?.style.removeProperty("transform");
     };
   }, [canvasRef, rootRef]);
 

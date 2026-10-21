@@ -1,0 +1,8 @@
+/* Keep the base and its overrides in one stylesheet. Separate client-side CSS
+ * injections must not briefly restore an earlier workbench layout on hydration. */
+@import "./globals.css";
+@import "./workbench-v9.css";
+@import "./workbench-v10.css";
+@import "./workbench-v12.css";
+@import "./workbench-v18.css";
+@import "./workbench/feedback.css";

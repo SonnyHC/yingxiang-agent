@@ -1,32 +1,53 @@
 .dialog {
   position: fixed;
   inset: 0;
-  width: min(436px, calc(100% - 36px));
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   max-width: none;
-  max-height: calc(100vh - 32px);
-  max-height: calc(100svh - 32px);
-  margin: auto;
-  padding: 0;
+  max-height: none;
+  margin: 0;
+  padding: 16px 18px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;
-  border-radius: 25px;
   color: var(--ink, #25302e);
   background: transparent;
-  box-shadow: 0 32px 80px -32px #3140393d;
+}
+
+.dialog[open] {
+  display: flex;
 }
 
 .dialog::backdrop {
-  background: #d5dfd753;
-  backdrop-filter: blur(7px);
-  -webkit-backdrop-filter: blur(7px);
+  background: #f5f6f8;
+  opacity: 0;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  transition: opacity 240ms cubic-bezier(.23, 1, .32, 1);
+}
+
+.dialog[data-state="open"]::backdrop {
+  opacity: .38;
+}
+
+.dialog[data-state="closing"]::backdrop {
+  opacity: 0;
+  transition-duration: 160ms;
+}
+
+.dialog[data-state="leaving"]::backdrop {
+  opacity: 1;
+  transition-duration: 220ms;
 }
 
 .card {
   position: relative;
+  flex-shrink: 0;
   width: 100%;
   max-width: 436px;
+  margin: auto;
   padding: 38px 38px 25px;
   border: 1px solid #ffffffed;
   border-radius: 25px;
@@ -35,8 +56,29 @@
     0 32px 80px -42px #3d504939,
     0 8px 24px -16px #3b514722,
     inset 0 1px 0 #fff;
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  opacity: 0;
+  transform: translateY(12px) scale(.97);
+  transform-origin: center;
+  transition: opacity 240ms cubic-bezier(.23, 1, .32, 1), transform 240ms cubic-bezier(.23, 1, .32, 1);
+}
+
+.dialog[data-state="open"] .card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.dialog[data-state="closing"] .card {
+  opacity: 0;
+  transform: translateY(8px) scale(.98);
+  transition-duration: 160ms;
+  pointer-events: none;
+}
+
+.dialog[data-state="leaving"] .card {
+  opacity: 0;
+  transform: translateY(-8px) scale(.985);
+  transition-duration: 180ms;
+  pointer-events: none;
 }
 
 .closeButton {
@@ -260,7 +302,6 @@
 }
 
 @media (max-width: 480px) {
-  .dialog { border-radius: 21px; }
   .card { padding: 29px 25px 22px; border-radius: 21px; }
   .heading { margin-top: 30px; }
   .heading h2 { font-size: 26px; }
@@ -269,6 +310,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dialog::backdrop, .card { transition: none; }
+  .dialog[data-state] .card { transform: none; }
   .field input, .submit { transition: none; }
   .spinner { animation: none; }
   .dialog button:not(:disabled):active { transform: none; }

@@ -325,47 +325,9 @@ export function useWorkbenchMotion(
     return () => media.revert();
   }, { scope: rootRef });
 
-  // Entry motion only visits presentation nodes. Form controls, their wrappers,
-  // live regions and the focusable result heading retain their exact positions.
-  useGSAP(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const media = gsap.matchMedia();
-    media.add(MOTION_QUERY, () => {
-      const timeline = gsap.timeline();
-      const stages = ["header", "heading", "workflow", "input", "result"];
-      stages.forEach((stage, index) => {
-        const region = root.querySelector<HTMLElement>(`[data-entry="${stage}"]`);
-        if (!region) return;
-        const targets = new Set<HTMLElement>();
-        if (stage === "workflow") {
-          // The summary remains stationary and focusable; only its text moves.
-          for (const text of region.querySelectorAll<HTMLElement>(":scope > summary > span")) {
-            collectStaticContent(text, targets);
-          }
-        } else if (stage === "input") {
-          // The independent scroller is focusable. Select presentation nodes
-          // explicitly without moving the pane, its controls or medical image.
-          for (const content of region.querySelectorAll<HTMLElement>(".section-heading > h2, .section-heading > .section-context, .image-empty")) {
-            collectStaticContent(content, targets);
-          }
-        } else if (stage === "result") {
-          for (const content of region.querySelectorAll<HTMLElement>(".section-heading > .section-context, .result-ready, .empty-result-symbol, .empty-result-content > h3")) {
-            collectStaticContent(content, targets);
-          }
-        } else {
-          collectStaticContent(region, targets);
-          if (stage === "header") {
-            for (const mark of region.querySelectorAll<HTMLElement>(".brand-mark, .brand strong")) {
-              collectStaticContent(mark, targets);
-            }
-          }
-        }
-        reveal(timeline, [...targets], index * 0.06, 0.58, 24);
-      });
-    }, root);
-    return () => media.revert();
-  }, { scope: rootRef });
+  // First-paint entry lives in feedback.css. This optional bundle can arrive
+  // after the page is visible, so it must never rewind existing content to an
+  // opacity/position "from" state during hydration.
 
   useGSAP(() => {
     const previous = previousState.current;

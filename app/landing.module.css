@@ -19,9 +19,6 @@
   --landing-mist-lilac: rgb(204 198 220 / 62%);
   --landing-mist-warm: rgb(220 213 202 / 55%);
 
-  --parallax-far-x: 0px;
-  --parallax-far-y: 0px;
-
   position: relative;
   width: 100%;
   max-width: 100vw;
@@ -46,7 +43,7 @@
   inset: -6%;
   z-index: 1;
   pointer-events: none;
-  transform: translate3d(var(--parallax-far-x), var(--parallax-far-y), 0);
+  transform: translate3d(0, 0, 0);
   will-change: transform, opacity;
 }
 
@@ -96,6 +93,7 @@
   inset: 0;
   z-index: 2;
   pointer-events: none;
+  transition: opacity 280ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .particleFallback {
@@ -143,6 +141,7 @@
   flex-direction: column;
   min-height: 0;
   pointer-events: none;
+  transition: opacity 240ms cubic-bezier(0.23, 1, 0.32, 1), transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .topBar {
@@ -415,19 +414,48 @@
 }
 
 /* ==================== 光纱收成光带后，以工作台底色衔接 ==================== */
+.landingRoot[data-auth-state="checking"] .uiLayer {
+  opacity: .86;
+  transform: translate3d(0, -2px, 0);
+}
+
+.landingRoot[data-login-open="true"] .uiLayer {
+  opacity: .65;
+  transform: translate3d(-8px, 0, 0) scale(.99);
+}
+
+.landingRoot[data-login-open="true"] .midLayer {
+  opacity: .65;
+}
+
+.landingRoot:has(dialog[data-state="closing"]) .uiLayer,
+.landingRoot:has(dialog[data-state="closing"]) .midLayer {
+  opacity: 1;
+  transform: none;
+  transition-duration: 160ms;
+}
+
+.sessionSpinner { animation: sessionSpin 700ms linear infinite; }
+@keyframes sessionSpin { to { transform: rotate(360deg); } }
+
 .transitionVeil {
   position: absolute;
   inset: 0;
   z-index: 10;
   pointer-events: none;
   opacity: 0;
-  background: var(--landing-canvas);
+  background: #f5f6f8;
   transition: opacity 0.26s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .transitionVeilActive {
   opacity: 1;
   transition-delay: 0.52s;
+}
+
+.transitionVeilFromLogin {
+  transition-duration: 220ms;
+  transition-delay: 0s;
 }
 
 /* ==================== 暂停与减少动态效果 ==================== */
@@ -465,9 +493,14 @@
 
   .startButton,
   .startIconBadge,
-  .transitionVeil {
+  .transitionVeil,
+  .uiLayer,
+  .midLayer {
     transition: none !important;
   }
+
+  .landingRoot[data-auth-state] .uiLayer { transform: none; }
+  .sessionSpinner { animation: none; }
 }
 
 /* ==================== 竖向画面：光纱在上，START 在拇指区 ==================== */
