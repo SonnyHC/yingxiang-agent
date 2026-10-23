@@ -6,6 +6,7 @@ import { analyzeSchema, assertImage, validateLiveInput, reportSchema } from '../
 import type { AnalyzeInput } from '../lib/contracts';
 import { officialBaseUrl, publicStatus, resolveConfig, type Environment } from '../lib/providers';
 import { getRadiographyProfile } from '../lib/radiography';
+import { parseReportJson, hasReportStopSignal } from '../lib/report-json';
 
 // These existing regressions isolate the report/review stages behind a successful
 // preflight fixture. study-review.test.ts tests the real preflight ordering,
@@ -64,6 +65,107 @@ const observed = (material: AnalyzeInput = pixelInput) => {
 };
 const reviewed = (material: AnalyzeInput = pixelInput, useImage = true) => ({ ...reportFor(material, useImage), review: { agreements: ['投照条件待核实'], disagreements: [{ topic: '心影宽度', initial: '可能显宽', review: '无法从资料确定原因', action: '医师核实原始片' }], unresolved: ['缺少既往片'] } });
 const sequenceReply = (index: number, material: AnalyzeInput = pixelInput, reviewImages = true) => index === 1 ? completion({ content: JSON.stringify(observed(material)) }) : index === 2 ? completion(tool('get_review_checklist')) : index === 3 ? completion(tool('lookup_reference')) : completion({ content: JSON.stringify(reviewed(material, reviewImages)) });
+
+test('report parser preserves text, escapes and negative gates while accepting presentation-only JSON errors', () => {
+  const value = { draft: '不能排除异常。\n请核实侧别。\t"引号"、\\路径、,} 与 ,] 均为原文。', evidenceGate: { textApplicable: false, imageChecks: [] } };
+  const json = JSON.stringify(value);
+  assert.deepEqual(parseReportJson(json), { value, normalized: false });
+  const presentation = '```JSON\n' + json.replace('\\n', '\n').replace('\\t', '\t').replace('[]', '[\n]').slice(0, -1) + ',\n}\n```';
+  assert.deepEqual(parseReportJson(presentation), { value, normalized: true });
+  assert.deepEqual(parseReportJson('{"list":["完整原文",],"flag":false,}').value, { list: ['完整原文'], flag: false });
+  for (const invalid of [json.slice(0, -1), json + json, '以下为报告：' + json, '{"draft":"未闭合', '{"list":[,]}', '{"a":1 "b":2}']) {
+    assert.throws(() => parseReportJson(invalid));
+  }
+  assert.equal(hasReportStopSignal('{"summary":"不完整格式" "evidenceGate":{"textApplicable":false}}'), true);
+  assert.equal(hasReportStopSignal('{"evidenceGate":{"imageChecks":[{"readable":null}]}'), true);
+  assert.equal(hasReportStopSignal('{"evidenceGate":{"textApplicable":falseXYZ}}'), false);
+  assert.equal(hasReportStopSignal(JSON.stringify({ draft: '例子："readable":false', evidenceGate: gate(input) })), false);
+});
+
+test('final report syntax normalization avoids another model call and preserves uncertainty', async t => {
+  t.mock.method(console, 'warn', () => {});
+  let calls = 0;
+  const expected = reviewed(pixelInput);
+  expected.draft = '【影像所见】合成材料，不能排除异常。\n【必要局限】侧别待核实。';
+  const result = await runAgent(pixelInput, dualConfig(), async () => {
+    calls++;
+    return calls < 4 ? sequenceReply(calls) : completion({ content: '```JSON\n' + JSON.stringify(expected).replace('\\n', '\n').slice(0, -1) + ',}\n```' });
+  });
+  assert.equal(calls, 4);
+  assert.ok(result.report.draft.endsWith(expected.draft));
+  assert.deepEqual(result.collaboration?.review.disagreements, expected.review.disagreements);
+});
+
+test('one final format correction retains completed tools, pixel permissions and DeepSeek thinking context', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  for (const reviewImages of [true, false]) {
+    const requests: any[] = [];
+    const expected = reviewed(pixelInput, reviewImages);
+    const malformed = JSON.stringify(expected).replace(',"quality":', ' "quality":');
+    const result = await runAgent(pixelInput, dualConfig({ REVIEW_THINKING: 'true', REVIEW_IMAGE_INPUT: String(reviewImages) }), async (_url, init) => {
+      const body = JSON.parse(String(init?.body)); requests.push(body);
+      if (requests.length < 4) return sequenceReply(requests.length, pixelInput, reviewImages);
+      if (requests.length === 4) return completion({ content: malformed, reasoning_content: 'PRIVATE_FORMAT_REASONING' });
+      assert.equal(requests.length, 5, 'never repeat tools or initial observation');
+      assert.equal(body.tools, undefined); assert.equal(body.tool_choice, undefined);
+      assert.deepEqual(body.response_format, { type: 'json_object' });
+      assert.deepEqual(body.messages.slice(0, -2), requests[3].messages);
+      assert.equal(body.messages.at(-2).content, malformed);
+      assert.equal(body.messages.at(-2).reasoning_content, 'PRIVATE_FORMAT_REASONING');
+      assert.match(body.messages.at(-1).content, /FINAL_REPORT_FORMAT_RETRY/);
+      assert.equal(JSON.stringify(body).includes(pixelInput.imageData), reviewImages);
+      return completion({ content: JSON.stringify(expected) });
+    });
+    assert.equal(requests.length, 5);
+    assert.equal(result.collaboration?.review.usesImage, reviewImages);
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE_FORMAT_REASONING/);
+  }
+  assert.equal(warn.mock.callCount(), 2);
+  for (const call of warn.mock.calls) assert.deepEqual(call.arguments, ['REPORT_FORMAT_DIAGNOSTIC', '{"attempts":[{"attempt":1,"status":"invalid_json"}]}']);
+});
+
+test('format correction stops after one attempt and does not leak malformed report content', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  let calls = 0;
+  await assert.rejects(runAgent(input, config, async () => {
+    calls++;
+    return calls === 1 ? completion(tool('get_review_checklist')) : calls === 2 ? completion(tool('lookup_reference')) : completion({ content: '{"draft":"PRIVATE_MALFORMED_CONTENT' });
+  }), /一次自动格式纠正后仍不完整/);
+  assert.equal(calls, 4);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls.map(call => call.arguments)), /PRIVATE_MALFORMED_CONTENT|unit-test-secret/);
+});
+
+test('invalid JSON with an explicit negative or unknown gate cannot trigger a format retry', async t => {
+  t.mock.method(console, 'warn', () => {});
+  for (const rejected of ['"textApplicable":false', '"ordinaryRadiograph":false', '"matchesRequestedRegion":false', '"readable":null']) {
+    let calls = 0;
+    await assert.rejects(runAgent(pixelInput, dualConfig(), async () => {
+      calls++;
+      return calls < 4 ? sequenceReply(calls) : completion({ content: '{"evidenceGate":{' + rejected + '},"draft":"未闭合' });
+    }), /材料不适用或无法判断/);
+    assert.equal(calls, 4);
+  }
+});
+
+test('format-corrected report must still pass draft, review and exact image evidence validation', async t => {
+  t.mock.method(console, 'warn', () => {});
+  for (const corrected of [
+    { ...reviewed(pixelInput), draft: '' },
+    { ...reviewed(pixelInput), review: undefined },
+    { ...reviewed(pixelInput), evidenceGate: undefined },
+    { ...reviewed(pixelInput), evidenceGate: gate(input) },
+    { ...reviewed(pixelInput), evidenceGate: { ...gate(pixelInput), textApplicable: false } },
+    { ...reviewed(pixelInput), evidenceGate: { textApplicable: true, imageChecks: [{ ...gate(pixelInput).imageChecks[0], readable: false }] } },
+  ]) {
+    let calls = 0;
+    await assert.rejects(runAgent(pixelInput, dualConfig(), async () => {
+      calls++;
+      return calls < 4 ? sequenceReply(calls) : completion({ content: calls === 4 ? '{"draft":"无法解析' : JSON.stringify(corrected) });
+    }));
+    assert.equal(calls, 5);
+  }
+});
 
 test('legacy configuration still resolves a single DeepSeek model without exposing secrets', () => {
   const c = resolveConfig({ DEEPSEEK_API_KEY: 'legacy-secret' });

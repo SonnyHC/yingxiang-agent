@@ -285,6 +285,63 @@ test('partial stream ends with one safe upstream error, no result or fabricated 
   assert.ok(!events.some(event => event.type === 'progress' && event.progress.stage === 'vision' && event.progress.status === 'done'));
 });
 
+test('final JSON format retry produces progress and one valid terminal result in stream and JSON routes', async t => {
+  t.mock.method(console, 'warn', () => {});
+  for (const accept of ['application/x-ndjson', 'application/json']) {
+    let finals = 0;
+    const mock = transport(undefined, wire => {
+      if (preflight(wire) || initial(wire) || wire.tools?.length) return;
+      if (++finals === 1) return completion('{"draft":"PRIVATE_REPORT_FORMAT_TEST');
+    });
+    if (accept === 'application/x-ndjson') {
+      const events = await streamed(input, mock.fetcher);
+      const retry = events.findIndex(event => event.type === 'progress' && event.progress.stage === 'review' && /自动纠正一次/.test(event.progress.detail));
+      assert.ok(retry > 0);
+      assert.equal(events.at(-1)?.type, 'result');
+      assert.equal(events.at(-2)?.type, 'progress');
+      assert.ok(events.some(event => event.type === 'progress' && event.progress.stage === 'review' && event.progress.status === 'done'));
+      assert.doesNotMatch(JSON.stringify(events), /PRIVATE_REPORT_FORMAT_TEST/);
+    } else {
+      const saved = globalThis.fetch; globalThis.fetch = mock.fetcher;
+      try {
+        const response = await analyzePost(request(input, accept));
+        assert.equal(response.status, 200);
+        assert.match((await response.json() as { report: { draft: string } }).report.draft, /合成流程测试/);
+      } finally { globalThis.fetch = saved; }
+    }
+    assert.equal(finals, 2);
+    assert.equal(mock.sent.filter(preflight).length, 1);
+    assert.equal(mock.sent.filter(initial).length, 1);
+    assert.equal(mock.sent.filter(wire => wire.tools?.length).length, 2);
+  }
+});
+
+test('failed final JSON correction emits one error and never a review completion or result', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const mock = transport(undefined, wire => !preflight(wire) && !initial(wire) && !wire.tools?.length ? completion('{"draft":"PRIVATE_INVALID_REPORT') : undefined);
+  const events = await streamed(input, mock.fetcher);
+  assert.equal(events.at(-1)?.type, 'error');
+  assert.equal(mock.sent.length, 6);
+  assert.ok(!events.some(event => event.type === 'result' || event.type === 'progress' && event.progress.stage === 'review' && event.progress.status === 'done'));
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_INVALID_REPORT/);
+});
+
+test('cancelling during final format correction aborts upstream and releases the stream permit', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const stuck = stall(); let finals = 0;
+  const mock = transport(undefined, (wire, init) => {
+    if (preflight(wire) || initial(wire) || wire.tools?.length) return;
+    return ++finals === 1 ? completion('{"draft":"格式错误') : stuck.fetcher('https://local.invalid', init);
+  });
+  const saved = globalThis.fetch; globalThis.fetch = mock.fetcher;
+  const controller = new AbortController(); const req = request(input, 'application/x-ndjson', controller.signal);
+  try {
+    const response = await analyzePost(req); const upstream = await stuck.signal;
+    await response.body!.cancel();
+    assert.equal(upstream.aborted, true); assert.equal(finals, 2); assertPermitsFree(req);
+  } finally { controller.abort(); globalThis.fetch = saved; }
+});
+
 test('invalid stream input terminates without calling any model; text cannot auto-select region', async () => {
   const mock = transport(); assert.equal((await streamed({ ...input, autoDetectStudy: 'yes' }, mock.fetcher))[0].type, 'error');
   const events = await streamed({ ...input, images: [], observations: '人工文字' }, mock.fetcher);
