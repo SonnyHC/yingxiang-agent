@@ -1,0 +1,18 @@
+.draft-sections { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin: 20px 0; }
+.draft-section { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.draft-section-findings { grid-row: span 2; }
+.draft-section > span { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 550; color: var(--color-ink); }
+.draft-section small { font-size: 11px; font-weight: 400; color: var(--color-ink-secondary); font-variant-numeric: tabular-nums; }
+.draft-section textarea { width: 100%; min-height: 150px; flex: 1; resize: vertical; padding: 16px; border: 1px solid var(--color-glass-edge); border-radius: 10px; background: var(--color-glass-chrome); color: var(--color-ink); font: inherit; font-size: 16px; line-height: 1.8; }
+.draft-section textarea:focus-visible, .draft-export-text:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+.draft-section textarea::placeholder { color: var(--color-ink-secondary); font-size: 13px; }
+.draft-export-actions { display: flex; align-items: stretch; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+.draft-export-actions .export-button { width: auto; flex: 1 1 220px; margin: 0; min-height: 48px; }
+.draft-export-actions .export-button > span { margin: 0; color: inherit; font-size: inherit; }
+.draft-export-text { border: 1px solid var(--color-glass-edge); border-radius: 10px; padding: 10px 18px; background: transparent; color: var(--color-ink); font: inherit; font-size: 13px; cursor: pointer; min-height: 48px; }
+.draft-export-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.draft-export-error { color: var(--color-danger, #9f3027); font-size: 13px; }
+.draft-export-spinner { animation: draft-export-spin 1s linear infinite; }
+@keyframes draft-export-spin { to { transform: rotate(360deg); } }
+@media (max-width: 680px) { .draft-sections { grid-template-columns: minmax(0, 1fr); } .draft-section-findings { grid-row: auto; } }
+@media (prefers-reduced-motion: reduce) { .draft-export-spinner { animation: none; } }

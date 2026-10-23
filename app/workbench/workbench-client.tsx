@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import ReportDraftEditor from "@/components/report-draft-editor";
+import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
 import ExampleCases from "@/components/example-cases";
 import WorkbenchLandscape from "@/components/workbench-landscape";
 import SessionControls, { authenticatedFetch } from "@/components/session-controls";
@@ -12,7 +14,7 @@ import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudyS
 import RadiographUploader, { type UploadedRadiograph } from "@/components/radiograph-uploader";
 import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, RADIOGRAPHY_PROFILES, type BodyPart } from "@/lib/radiography";
 import {
-  ArrowDownToLine, ArrowRight, BookOpen, Check, CheckCheck,
+  ArrowRight, BookOpen, Check, CheckCheck,
   ChevronDown, CircleHelp, ClipboardCheck,
   FileText, Focus, Info, Layers3, LoaderCircle,
   LockKeyhole, MessageSquare, RotateCcw, ScanLine, Send, ShieldCheck,
@@ -145,7 +147,10 @@ export default function Home() {
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [studyConfirmed, setStudyConfirmed] = useState(false);
   const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number } | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draftSections, setDraftSections] = useState<DraftSections>({ ...EMPTY_DRAFT });
+  const draft = joinDraft(draftSections);
+  const [pdfExporting, setPdfExporting] = useState(false);
+  const [pdfError, setPdfError] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<AnalysisProgress[]>([]);
@@ -345,7 +350,7 @@ export default function Home() {
     setPendingReview(null); setStudyConfirmed(false);
     setProgress([]); setRunOutcome("idle"); setElapsedMs(0);
     setExampleLoading(false); setPendingExampleFile(null);
-    setAnalysis(null); setDraft(""); setReviewed(false); setError(""); setUploadError("");
+    setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setError(""); setUploadError("");
     setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setTab("findings");
   }
   function invalidateInput() {
@@ -418,7 +423,7 @@ export default function Home() {
       ...candidate, suggestedStudy, status: canConfirm ? "needs_confirmation" : "rejected",
       reason: confirmation && !canConfirm ? "核对记录不完整，或类别与可读性尚未明确，不能通过确认继续。请修改资料后重新提交。" : candidate.reason,
     };
-    setAnalysis(null); setDraft(""); setReviewed(false); setMessages([]); setChatInput(""); setChatError("");
+    setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setMessages([]); setChatInput(""); setChatError("");
     setStudyConfirmed(false); setPendingReview({ review, input, version });
     setRunOutcome(canConfirm ? "confirmation" : "rejected");
     return true;
@@ -484,7 +489,7 @@ export default function Home() {
           throw new Error(finalEvent.error || "本次处理未完成，请重试。");
         }
         if (!response.ok) throw new Error("本次处理响应失败，未采用报告。");
-        setAnalysis(finalEvent.analysis); setDraft(finalEvent.analysis.report.draft); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
+        setAnalysis(finalEvent.analysis); setDraftSections(splitDraft(finalEvent.analysis.report.draft)); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
       } else {
         // Compatibility with JSON servers; no inferred stage or provider-call success.
         const data = await readBoundedJSON(response, controller.signal) as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
@@ -494,7 +499,7 @@ export default function Home() {
           throw new Error(data.error || "本次分析未完成，请重试。");
         }
         assertAnalysis(data, input);
-        setAnalysis(data); setDraft(data.report.draft); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
+        setAnalysis(data); setDraftSections(splitDraft(data.report.draft)); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
       }
     } catch (err) {
       if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
@@ -583,8 +588,29 @@ export default function Home() {
       setChatError(err instanceof Error ? err.message : "追问未完成，请稍后重试。"); setChatInput(content);
     } finally { if (requestVersion.current === version) { setChatLoading(false); activeController.current = null; } }
   }
+  async function exportPdf() {
+    if (!analysis || pdfExporting || !draft.trim()) return;
+    const version = requestVersion.current;
+    setPdfExporting(true); setPdfError("");
+    try {
+      const { downloadReportPdf } = await import("@/lib/report-pdf");
+      await downloadReportPdf({
+        generatedAt: displayTime(analysis.generatedAt),
+        metadata: [
+          { label: "检查部位", value: [displayStudy.bodyPart, displayStudy.anatomy, displayStudy.laterality].join(" · ") },
+          { label: "体位", value: projectionLabel(displayStudy.projection) },
+          { label: "输入", value: hasImages ? `${displayImages.length} 张影像与文字` : "仅人工文字，未读取影像像素" },
+          ...displayImages.map((image, index) => ({ label: `影像 ${index + 1}`, value: `${projectionLabel(image.projection)} · ${image.width} × ${image.height} px${image.redacted ? " · 已应用本地遮盖" : ""}` })),
+        ],
+        draft: { ...draftSections }, reviewed,
+        priorities: reviewPriorities.map(item => item.text), limitations: analysis.report.limitations,
+        references: analysis.report.references,
+      }, () => requestVersion.current === version);
+    } catch (cause) { if (version === requestVersion.current) setPdfError(cause instanceof Error ? cause.message : "PDF 导出失败，请重试或导出 TXT。"); }
+    finally { setPdfExporting(false); }
+  }
   function exportReport() {
-    if (!analysis) return;
+    if (!analysis || !draft.trim()) return;
     const { report } = analysis;
     const trace = analysis.collaboration;
     const collaborationText = trace ? ["", "【初读与复核记录】", trace.isDemo ? "预设文本协作示例，未调用模型、未分析影像。" : "以下保留两阶段输出，不代表独立诊断或临床验证。", `初读模型：${trace.initial.model}`, `初读输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.initial.usesImage)}`, `初读总结：${trace.initial.summary}`, "初读质量限制：", ...trace.initial.quality.map((item) => `· ${item}`), "初读观察：", ...trace.initial.findings.map((item) => `· ${item.region}：${item.observation}\n  依据：${item.basis}\n  待核实：${item.uncertainty}`), "初读局限：", ...trace.initial.limitations.map((item) => `· ${item}`), `复核模型：${trace.review.model}`, `复核输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.review.usesImage)}`, "一致意见（不等于事实已证实）：", ...trace.review.agreements.map((item) => `· ${item}`), "分歧与处理建议：", ...(trace.review.disagreements.length ? trace.review.disagreements.map((item) => `· ${item.topic}\n  初读：${item.initial}\n  复核：${item.review}\n  人工核实：${item.action}`) : ["未列出分歧，不代表结果正确。"]), "仍无法确定：", ...trace.review.unresolved.map((item) => `· ${item}`)] : [];
@@ -744,7 +770,7 @@ export default function Home() {
                     </details>
                     <button className="secondary-button next-button" onClick={() => setTab("draft")}><FileText size={15}/>查看并编辑报告草稿<ArrowRight size={14}/></button>
                   </div>}
-                  {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><div className="draft-notice"><FileText size={18}/><div><strong>编辑与复核报告</strong><p>请对照原始资料修改草稿。修改后需重新勾选复核。</p></div></div><label className="draft-label" htmlFor="draft-editor">报告草稿<span>可直接编辑</span></label><textarea id="draft-editor" className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setReviewed(false); }} rows={17}/><label className={`review-checkbox ${reviewed ? "is-reviewed" : ""}`}><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)}/><span>我已对照原始资料复核本草稿，并理解其仅供教学科研使用，不代表正式医师签署。</span></label><button className="export-button" onClick={exportReport}><ArrowDownToLine size={17}/>导出完整记录<span>.TXT</span></button><p className="export-note">包含检查部位、侧别、体位与影像数量、当前草稿、模型与初读复核记录（如有）、待核实事项、局限与参考资料及人工复核状态，不包含追问对话。</p></div>}
+                  {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><ReportDraftEditor value={draftSections} onChange={next => { setDraftSections(next); setReviewed(false); setPdfError(""); }} reviewed={reviewed} onReviewedChange={setReviewed} exporting={pdfExporting} exportError={pdfError} onPdf={() => void exportPdf()} onText={exportReport}/></div>}
                   {tab === "chat" && <div data-result-motion role="tabpanel" tabIndex={0} id="chat-panel" aria-labelledby="chat-tab" className="result-body chat-body">
                     <div className="chat-thread-scroll" role="region" aria-label="追问对话">
                     <div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>{hasImages ? "沿用本次检查的全部影像与部位资料；每轮标明是否读取影像，内容需人工复核。" : "沿用本次检查的人工观察与部位资料；未提供影像，不读取影像像素。"}</p></div></div>
