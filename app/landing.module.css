@@ -270,6 +270,17 @@
   pointer-events: auto;
 }
 
+.downloadLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.downloadLinks a {
+  text-decoration: none;
+}
+
 /* START：一块厚玻璃透镜，背后的粒子被模糊、提亮；只有箭头是实心强调色。 */
 .startButton {
   position: relative;

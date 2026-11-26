@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowRight, LoaderCircle, ScanLine } from "lucide-react";
+import { ArrowRight, Download, LoaderCircle, ScanLine } from "lucide-react";
 import LoginForm from "@/components/login-form";
 import styles from "./landing.module.css";
 
@@ -238,6 +238,14 @@ export default function LandingPage() {
                 {checkingSession ? <LoaderCircle size={18} className={styles.sessionSpinner} /> : <ArrowRight size={18} />}
               </span>
             </Link>
+            <div className={styles.downloadLinks}>
+              <a className={styles.motionToggle} href="https://github.com/SonnyHC/yuepiandazi-site/releases/latest/download/YuepianDazi-macOS-arm64.dmg" title="macOS · Apple 芯片">
+                <Download size={15} aria-hidden="true" />下载macOS版
+              </a>
+              <a className={styles.motionToggle} href="https://github.com/SonnyHC/yuepiandazi-site/releases/latest/download/YuepianDazi-Windows-x64.exe" title="Windows · x64">
+                <Download size={15} aria-hidden="true" />下载windows版
+              </a>
+            </div>
           </div>
         </main>
 
