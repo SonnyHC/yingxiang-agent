@@ -1,29 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, io::{self, Write}, path::Path, process::Stdio, sync::Mutex, time::Duration};
+use std::{collections::HashMap, io::{self, Write}, process::Stdio, sync::Mutex, time::Duration};
 use tauri::{ipc::{Channel, InvokeBody, Request}, AppHandle, Manager, State};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::Command, sync::oneshot};
 use uuid::Uuid;
 
 struct Desktop {
-    install_id: String,
     jobs: Mutex<HashMap<String, Option<oneshot::Sender<()>>>>,
-}
-
-fn install_id(directory: &Path) -> io::Result<String> {
-    fs::create_dir_all(directory)?;
-    let path = directory.join("installation-id");
-    if !path.exists() {
-        let mut pending = tempfile::NamedTempFile::new_in(directory)?;
-        write!(pending, "{}", Uuid::new_v4())?;
-        if let Err(e) = pending.persist_noclobber(&path) {
-            if e.error.kind() != io::ErrorKind::AlreadyExists { return Err(e.error); }
-        }
-    }
-    let id = Uuid::parse_str(fs::read_to_string(path)?.trim())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "安装标识文件损坏。"))?;
-    Ok(id.to_string())
 }
 
 async fn run_sidecar(app: &AppHandle, payload: Vec<u8>, events: &Channel<Value>) -> Result<Value, String> {
@@ -62,7 +46,7 @@ async fn run_sidecar(app: &AppHandle, payload: Vec<u8>, events: &Channel<Value>)
 #[tauri::command]
 async fn run_operation(app: AppHandle, state: State<'_, Desktop>, id: String, method: String, input: Value, events: Channel<Value>) -> Result<Value, String> {
     if Uuid::parse_str(&id).is_err() || !matches!(method.as_str(), "status" | "analyze" | "chat") { return Err("请求格式有误。".into()); }
-    let payload = serde_json::to_vec(&json!({"method": method, "input": input, "installId": state.install_id})).map_err(|_| "输入格式有误。")?;
+    let payload = serde_json::to_vec(&json!({"method": method, "input": input})).map_err(|_| "输入格式有误。")?;
     if payload.len() > 12_001_024 { return Err("检查资料超过大小限制。".into()); }
     let (stop, cancelled) = oneshot::channel();
     {
@@ -122,8 +106,7 @@ fn open_external(url: String) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let directory = app.path().app_local_data_dir()?;
-            app.manage(Desktop { install_id: install_id(&directory)?, jobs: Mutex::default() });
+            app.manage(Desktop { jobs: Mutex::default() });
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .on_navigation(|url| (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
                     || (matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost")))

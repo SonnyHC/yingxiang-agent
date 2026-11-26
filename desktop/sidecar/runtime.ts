@@ -15,8 +15,7 @@ const pipeline: PipelineConfig = {
   review: { provider: 'deepseek', model: 'deepseek-flash', baseUrl: officialBaseUrl('deepseek'), apiKey: '', configured: true, imageInput: true, thinking: true },
 };
 
-export async function execute(method: string, input: unknown, installId: string, onProgress: (p: AnalysisProgress) => void, send = fetch, signal?: AbortSignal) {
-  if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(installId)) throw new Error('安装标识无效，请重新启动。');
+export async function execute(method: string, input: unknown, onProgress: (p: AnalysisProgress) => void, send = fetch, signal?: AbortSignal) {
   if (method === 'status') {
     const timeout = AbortSignal.timeout(12_000);
     const response = await send(gateway + '/v1/status', { redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
@@ -33,7 +32,7 @@ export async function execute(method: string, input: unknown, installId: string,
       : String(endpoint) === pipeline.review!.baseUrl + '/chat/completions' ? 'review' : undefined;
     if (!role || !init || init.method !== 'POST' || typeof init.body !== 'string') throw new Error('未知的模型请求。');
     return send(gateway + '/v1/chat/completions?role=' + role, {
-      method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', 'X-Install-ID': installId },
+      method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
       body: init.body, signal: init.signal,
     });
   };

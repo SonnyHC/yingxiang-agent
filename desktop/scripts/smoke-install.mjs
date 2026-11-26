@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,7 +41,7 @@ try {
 } finally { rmSync(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
 
 function checkOperation() {
-  const msg = { method: 'analyze', input: { bodyPart: '胸部', mode: 'demo' }, installId: randomUUID() };
+  const msg = { method: 'analyze', input: { bodyPart: '胸部', mode: 'demo' } };
   const stdout = execFileSync(node, [agent], { input: JSON.stringify(msg), encoding: 'utf8', timeout: 20_000 });
   const result = JSON.parse(stdout);
   assert.equal(result.type, 'result');

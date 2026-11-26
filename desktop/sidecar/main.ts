@@ -5,7 +5,7 @@ function emit(event: unknown) {
 }
 
 // Each sidecar serves one operation. Closing the window or cancelling terminates
-// that process and its outbound connections. Only the anonymous install ID persists.
+// that process and its outbound connections.
 try {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -16,7 +16,7 @@ try {
     chunks.push(bytes);
   }
   const request = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  const data = await execute(request.method, request.input, request.installId, progress => emit({ type: 'progress', progress }));
+  const data = await execute(request.method, request.input, progress => emit({ type: 'progress', progress }));
   emit({ type: 'result', data });
 } catch (error) {
   emit({ type: 'error', ...errorBody(error) });
