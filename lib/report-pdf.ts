@@ -1,5 +1,6 @@
 import { PDFDocument, PageSizes, rgb, type PDFFont } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { downloadReportFile, type SaveReportFile } from './report-file';
 import { DRAFT_LABELS, type DraftSections, type ReportDocument } from './report-draft';
 
 /** Character-aware wrapping covers Chinese and long identifiers/URLs without clipping. */
@@ -67,14 +68,11 @@ export async function createReportPdf(report: ReportDocument, fontBytes: Uint8Ar
 }
 
 let fontRequest: Promise<Uint8Array> | undefined;
-export async function downloadReportPdf(report: ReportDocument, isCurrent: () => boolean = () => true) {
+export async function downloadReportPdf(report: ReportDocument, isCurrent: () => boolean = () => true, saveFile: SaveReportFile = downloadReportFile) {
   fontRequest ??= fetch('/fonts/noto-pdf/YuepianPDFSansSC-Regular.ttf', { cache: 'force-cache', signal: AbortSignal.timeout(60_000) })
     .then(async response => { if (!response.ok) throw new Error('无法载入 PDF 中文字体，请检查连接后重试。'); return new Uint8Array(await response.arrayBuffer()); })
     .catch(error => { fontRequest = undefined; throw error; });
   const bytes = await createReportPdf(report, await fontRequest);
   if (!isCurrent()) return;
-  const objectUrl = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], { type: 'application/pdf' }));
-  const link = document.createElement('a'); link.href = objectUrl;
-  link.download = `阅片搭子_报告草稿_${new Date().toISOString().slice(0, 10)}.pdf`;
-  link.click(); setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  await saveFile(`阅片搭子_报告草稿_${new Date().toISOString().slice(0, 10)}.pdf`, bytes);
 }

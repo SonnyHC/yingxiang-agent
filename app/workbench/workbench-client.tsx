@@ -1,12 +1,10 @@
 "use client";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import Link from "next/link";
-import dynamic from "next/dynamic";
+import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
 import ExampleCases from "@/components/example-cases";
 import WorkbenchLandscape from "@/components/workbench-landscape";
-import SessionControls, { authenticatedFetch } from "@/components/session-controls";
+import { downloadReportFile, type SaveReportFile } from "@/lib/report-file";
 import WorkbenchGlass, { ModuleGlassLight, WorkbenchEntryLight, WorkbenchNavLight } from "@/components/workbench-glass";
 import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
@@ -21,8 +19,14 @@ import {
   X,
 } from "lucide-react";
 
-// GSAP initializes a timer on import. Keep its module out of Workers SSR.
-const WorkbenchMotion = dynamic(() => import("@/components/workbench-motion"), { ssr: false });
+type WorkbenchProps = {
+  request: (path: string, init?: RequestInit) => Promise<Response>;
+  WorkbenchMotion: ComponentType<ComponentProps<typeof import("@/components/workbench-motion").default>>;
+  host: "web" | "desktop";
+  BrandLink: ComponentType<{ children: ReactNode }>;
+  sessionControls?: ReactNode;
+  saveFile?: SaveReportFile;
+};
 
 type Mode = "demo" | "live";
 type ResultTab = "findings" | "draft" | "chat";
@@ -129,7 +133,7 @@ function collectReviewPriorities(analysis: Analysis) {
   analysis.collaboration?.review.unresolved.forEach((item) => add(item));
   return items;
 }
-export default function Home() {
+export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, host, sessionControls, saveFile = downloadReportFile }: WorkbenchProps) {
   const [clinicalContext, setClinicalContext] = useState("");
   const [observations, setObservations] = useState("");
   const [projection, setProjection] = useState("体位不明");
@@ -182,6 +186,7 @@ export default function Home() {
   const busy = loading || chatLoading || processing || exampleLoading || Boolean(pendingExampleFile);
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
+  const destination = (host === "desktop" ? "团队模型网关，再转交" : "") + (recipients || "配置后显示的模型服务");
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
   const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
@@ -263,7 +268,7 @@ export default function Home() {
     clearResult(); setConsent(false);
     setStatusLoading(true); setStatusError("");
     try {
-      const response = await authenticatedFetch("/api/status", { cache: "no-store" });
+      const response = await request("/api/status", { cache: "no-store" });
       if (!response.ok) throw new Error("暂时无法读取模型状态");
       setStatus(await response.json()); setConsent(false);
     } catch { setStatus(EMPTY_STATUS); setStatusError("模型配置状态读取失败，可重试。"); }
@@ -271,13 +276,13 @@ export default function Home() {
   }
   useEffect(() => {
     let cancelled = false;
-    authenticatedFetch("/api/status", { cache: "no-store" }).then(async (response) => {
+    request("/api/status", { cache: "no-store" }).then(async (response) => {
       if (!response.ok) throw new Error("无法读取模型状态");
       const data = await response.json() as Status;
       if (!cancelled) setStatus(data);
     }).catch(() => { if (!cancelled) setStatusError("模型配置状态读取失败，可重试。"); }).finally(() => { if (!cancelled) setStatusLoading(false); });
     return () => { cancelled = true; activeController.current?.abort(); };
-  }, []);
+  }, [request]);
   useEffect(() => {
     if (tab !== "chat") return;
     if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
@@ -439,7 +444,7 @@ export default function Home() {
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 600_000);
     const current = () => !controller.signal.aborted && requestVersion.current === version;
     try {
-      const response = await authenticatedFetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify(input), signal: controller.signal });
+      const response = await request("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify(input), signal: controller.signal });
       if (!current()) return;
       if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
         if (!response.body) throw new Error("未收到处理流，请重新提交。");
@@ -574,7 +579,7 @@ export default function Home() {
     const controller = new AbortController(); activeController.current = controller;
     try {
       const reportContext = JSON.stringify({ label: "当前分析及用户编辑草稿，均为待人工复核上下文", summary: analysis.report.summary, findings: analysis.report.findings, differentials: analysis.report.differentials, collaboration: analysis.collaboration, draft }).slice(0, 20000);
-      const response = await authenticatedFetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, messages: next.map(({ role, content }) => ({ role, content })), reportContext }), signal: controller.signal });
+      const response = await request("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, messages: next.map(({ role, content }) => ({ role, content })), reportContext }), signal: controller.signal });
       const data = await readBoundedJSON(response, controller.signal) as { reply: string; error?: string; model?: string; usesImage?: boolean; code?: string; studyReview?: StudyReview };
       if (controller.signal.aborted || requestVersion.current !== version) return;
       if (!response.ok) {
@@ -605,20 +610,24 @@ export default function Home() {
         draft: { ...draftSections }, reviewed,
         priorities: reviewPriorities.map(item => item.text), limitations: analysis.report.limitations,
         references: analysis.report.references,
-      }, () => requestVersion.current === version);
+      }, () => requestVersion.current === version, saveFile);
     } catch (cause) { if (version === requestVersion.current) setPdfError(cause instanceof Error ? cause.message : "PDF 导出失败，请重试或导出 TXT。"); }
     finally { setPdfExporting(false); }
   }
-  function exportReport() {
+  async function exportReport() {
     if (!analysis || !draft.trim()) return;
     const { report } = analysis;
     const trace = analysis.collaboration;
     const collaborationText = trace ? ["", "【初读与复核记录】", trace.isDemo ? "预设文本协作示例，未调用模型、未分析影像。" : "以下保留两阶段输出，不代表独立诊断或临床验证。", `初读模型：${trace.initial.model}`, `初读输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.initial.usesImage)}`, `初读总结：${trace.initial.summary}`, "初读质量限制：", ...trace.initial.quality.map((item) => `· ${item}`), "初读观察：", ...trace.initial.findings.map((item) => `· ${item.region}：${item.observation}\n  依据：${item.basis}\n  待核实：${item.uncertainty}`), "初读局限：", ...trace.initial.limitations.map((item) => `· ${item}`), `复核模型：${trace.review.model}`, `复核输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.review.usesImage)}`, "一致意见（不等于事实已证实）：", ...trace.review.agreements.map((item) => `· ${item}`), "分歧与处理建议：", ...(trace.review.disagreements.length ? trace.review.disagreements.map((item) => `· ${item.topic}\n  初读：${item.initial}\n  复核：${item.review}\n  人工核实：${item.action}`) : ["未列出分歧，不代表结果正确。"]), "仍无法确定：", ...trace.review.unresolved.map((item) => `· ${item}`)] : [];
     const content = ["普通 X 光辅助阅片记录", "阅片搭子 · 教学科研原型", "", `运行模式：${analysis.mode === "demo" ? "预设文本示例，未进行图像推理" : "实时模型辅助分析"}`, `模型：${analysis.model}`, `生成时间：${displayTime(analysis.generatedAt)}`, `检查部位：${displayStudy.bodyPart}`, `具体部位：${displayStudy.anatomy}`, `左右侧：${displayStudy.laterality}`, `检查整体体位：${projectionLabel(displayStudy.projection)}`, `检查资料来源：${resolvedStudy?.source === "model" ? "模型自动识别，仍需医师核实" : "用户提供资料"}`, `部位确认：${studyConfirmed ? "用户已核对并确认检查资料（不代表模型核对正确）" : "未经过额外人工部位确认"}`, `输入方式：${hasImages ? `${images.length} 张影像与文字` : "仅人工观察文字，未读取影像像素"}`, ...displayImages.map((image, index) => `影像 ${index + 1}（${image.id}）：${projectionLabel(image.projection)}，处理尺寸 ${image.width} × ${image.height} px${image.sourceFormat === "dicom" ? "，DICOM 在本地解码并重绘为 JPEG" : ""}`), `人工复核状态：${reviewed ? "用户已勾选人工复核（不代表医师签署）" : "尚未人工复核"}`, "", "【报告草稿】", draft, ...collaborationText, "", "【优先复核】", ...report.priorityReview.map((item) => `· ${item}`), "", "【待使用者补充的信息】", ...report.questions.map((item) => `· ${item}`), "", "【局限与不确定性】", ...report.limitations.map((item) => `· ${item}`), "", "【参考资料】", ...report.references.map((item) => `${item.title}\n${item.url}\n${item.note}`), "", "本文件为教学科研辅助内容，不构成正式影像报告或诊断结论。最终判断须由具备资质的医师完成。"].join("\n");
-    const link = document.createElement("a");
-    const objectUrl = URL.createObjectURL(new Blob(["\ufeff", content], { type: "text/plain;charset=utf-8" }));
-    link.href = objectUrl; link.download = `阅片搭子_${analysis.mode === "demo" ? "教学示例" : "辅助报告"}_${new Date().toISOString().slice(0, 10)}.txt`; link.click();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    const filename = `阅片搭子_${analysis.mode === "demo" ? "教学示例" : "辅助报告"}_${new Date().toISOString().slice(0, 10)}.txt`;
+    const version = requestVersion.current;
+    setPdfError("");
+    try {
+      await saveFile(filename, new TextEncoder().encode("\ufeff" + content));
+    } catch (cause) {
+      if (version === requestVersion.current) setPdfError(cause instanceof Error ? cause.message : "TXT 导出失败，请重试。");
+    }
   }
   const selectionRequired = bodyPart === "部位不明" && !hasImages;
   const customAnatomyRequired = Boolean(profile.allowCustomAnatomy) && (!anatomy.trim() || ["不明", "未知", "部位不明", "其他", "其他部位"].includes(anatomy.trim()));
@@ -650,9 +659,9 @@ export default function Home() {
       <div className="main-shell" inert={helpOpen}>
         <header className="topbar" data-entry="header">
           <WorkbenchEntryLight/>
-          <Link className="brand" href="/" aria-label="阅片搭子首页"><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></Link>
+          <BrandLink><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></BrandLink>
           <nav className="workbench-section-nav" aria-label="工作区模块"><WorkbenchNavLight/><a href="#image-module" aria-current="step" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><span>01</span>影像</a><a href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}><span>02</span>资料</a><a href="#result-module" onClick={(event) => { event.preventDefault(); jumpToModule("result-module"); }}><span>03</span>结果</a></nav>
-          <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18} aria-hidden="true"/><span className="guide-label">使用说明</span></button><SessionControls /></div>
+          <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18} aria-hidden="true"/><span className="guide-label">使用说明</span></button>{sessionControls}</div>
         </header>
         <main id="workspace" className="main-content">
           <div className="workspace-intro" data-entry="heading"><div><p>阅片工作区</p><h1>从影像出发，逐步核实。</h1></div><span>影像与资料在前，分析与复核随后。<br/>向下浏览，完成本次阅片。</span></div>
@@ -711,7 +720,7 @@ export default function Home() {
               </div>
               <div className="input-action-bar">
               <ul className="completeness-chips" aria-label="资料填写情况">{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12} aria-hidden="true"/> : <span className="presence-dot" aria-hidden="true"/>}{item.label}<span className="visually-hidden">{item.present ? "已提供" : "未提供"}</span></li>)}</ul>
-              <label className="consent-box"><input ref={consentInput} type="checkbox" checked={consent} aria-describedby="analysis-readiness" onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); setConsentNotice(""); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {recipients || "配置后显示的模型服务"} 处理，并由医师复核结果。</span></label>
+              <label className="consent-box"><input ref={consentInput} type="checkbox" checked={consent} aria-describedby="analysis-readiness" onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); setConsentNotice(""); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {destination} 处理，并由医师复核结果。</span></label>
               <div className="input-action-row">
               <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
               <p id="analysis-readiness" className="action-readiness" role="status" aria-live="polite" aria-atomic="true">{canAnalyze ? <Check size={14} aria-hidden="true"/> : <Info size={14} aria-hidden="true"/>}<span>{actionReadiness}</span></p>
@@ -810,10 +819,10 @@ export default function Home() {
             <p>普通图片支持 PNG、JPEG、WebP，每张不超过 8 MiB。DICOM 原文件不超过 64 MiB，仅支持单帧 CR/DX 原生未压缩灰度片，其中 DX 限 For Presentation 类型。处理后的图片合计不超过 8 MiB。</p>
             <p>工作台仅支持普通 X 光，不支持 CT、MRI、乳腺摄影、牙科专用影像或透视。类别不支持、不可读或部位冲突的影像需更换或补正；资料待确认时，您需对照原图核实后继续。</p>
             <p>无影像时，您需选择检查部位、填写人工观察并确认授权，系统仅整理文字。资料更改后，旧结果与追问会清除，您需重新授权并分析。草稿修改后，原复核勾选会清除；导出文件保留当前复核状态，不含追问对话。</p>
-            <p>图片在提交前仅由浏览器处理，原 DICOM 和文件元数据不会提交；画面内的个人信息需您自行遮除。各模型接收的内容见右上角“AI 分析流程”。</p>
+            <p>图片在提交前仅由{host === "web" ? "浏览器" : "本机"}处理，原 DICOM 和文件元数据不会提交；画面内的个人信息需您自行遮除。各模型接收的内容见右上角“AI 分析流程”。</p>
             <p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p>
           </details>
-          <div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p>您需先遮除姓名等个人信息。提交后，资料会发送至 {recipients || "配置后显示的模型服务"}；本站不持久保存病例，模型服务按各自政策处理。</p></div>
+          <div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p>您需先遮除姓名等个人信息。提交后，资料会发送至 {destination}；{host === "web" ? "本站" : "桌面版"}不持久保存病例，模型服务按各自政策处理。</p></div>
           <p className="help-limit" data-help-motion>当前版本仅供教学科研，未经临床验证，不能用于真实患者的诊断、分诊或治疗决策。</p>
           <button className="analyze-button" onClick={() => setHelpOpen(false)}>返回工作台<ArrowRight size={16}/></button>
         </section>

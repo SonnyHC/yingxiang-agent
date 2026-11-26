@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "types": ["node", "vite/client"],
+    "plugins": []
+  },
+  "include": ["*.ts", "*.tsx", "../bridge.ts", "../../vite-env.d.ts"],
+  "exclude": ["dist", "node_modules"]
+}

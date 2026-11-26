@@ -1,0 +1,19 @@
+{
+  "name": "yuepiandazi-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:app": "node scripts/prepare.mjs",
+    "build": "tauri build",
+    "test": "node --test tests/runtime.test.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6",
+    "esbuild": "0.28.0"
+  },
+  "description": "阅片搭子桌面工作台"
+}
