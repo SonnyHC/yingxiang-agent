@@ -6,6 +6,9 @@ const { tmpdir } = require('node:os');
 const { mkdtempSync } = require('node:fs');
 
 const desktop = path.resolve(__dirname, '..');
+// Finder and Launch Services can start Electron with "/" as its working directory.
+// Run Vite and its CSS scanners relative to this checkout.
+process.chdir(path.resolve(desktop, '..'));
 const operations = new Map();
 let server;
 let workbench;
