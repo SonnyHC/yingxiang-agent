@@ -1,10 +1,11 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Local medical-image data URLs must not pass through an image service. */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { Dialog } from "radix-ui";
-import { AlertCircle, Check, FileImage, ImagePlus, LoaderCircle, ShieldCheck, Trash2, Upload, X, ZoomIn } from "lucide-react";
+import { AlertCircle, Expand, Images, ImagePlus, Info, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, X } from "lucide-react";
 import RadiographViewer from './radiograph-viewer';
+import ExampleCases, { type ExampleCase } from './example-cases';
 import { redactImage, type RedactionRect } from '@/lib/image-redaction';
 import { MAX_RADIOGRAPH_BYTES, MAX_RADIOGRAPH_IMAGES } from "@/lib/radiography";
 import { MAX_DICOM_BYTES, type DicomStudyHints } from "@/lib/dicom";
@@ -31,6 +32,10 @@ type Props = {
   onChange: (next: UploadedRadiograph[]) => void;
   projections: readonly string[];
   disabled?: boolean;
+  studyLabel?: string;
+  studyProjection?: string;
+  onSelectExample?: (example: ExampleCase) => void;
+  examplesDisabled?: boolean;
   onError: (message: string) => void;
   onProcessingChange?: (processing: boolean) => void;
 };
@@ -102,7 +107,7 @@ async function prepareImage(file: File, signal: AbortSignal): Promise<Omit<Uploa
   }
 }
 
-export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange }: Props) {
+export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection, onSelectExample, examplesDisabled }: Props) {
   const uid = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
@@ -120,6 +125,8 @@ export default function RadiographUploader({ value, onChange, projections, disab
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [zoomed, setZoomed] = useState(false);
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const privacyRef = useRef(false);
   const active = value.find((item) => item.id === selectedId) ?? value[0];
@@ -137,6 +144,16 @@ export default function RadiographUploader({ value, onChange, projections, disab
     return true;
   }
 
+  const changePrivacy = useCallback((next: boolean) => {
+    privacyRef.current = next;
+    setPrivacy(next);
+    callbacks.current.onProcessingChange?.(next);
+  }, []);
+  const closeViewer = useCallback((open: boolean) => {
+    setZoomed(open);
+    if (!open && privacyRef.current) changePrivacy(false);
+  }, [changePrivacy]);
+
   useLayoutEffect(() => {
     callbacks.current = { onChange, onError, onProcessingChange };
     if (privacyRef.current && valueRef.current !== value) closeViewer(false);
@@ -144,7 +161,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
     // An external reset/replacement cancels even when both arrays are empty.
     // Parent state changes caused only by onProcessingChange do not cancel work.
     if (batchRef.current && batchRef.current.base !== value) cancelBatch();
-  }, [value, onChange, onError, onProcessingChange]);
+  }, [value, onChange, onError, onProcessingChange, closeViewer]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -157,11 +174,6 @@ export default function RadiographUploader({ value, onChange, projections, disab
     };
   }, []);
 
-  function changePrivacy(next: boolean) {
-    privacyRef.current = next; setPrivacy(next);
-    callbacks.current.onProcessingChange?.(next);
-  }
-  function closeViewer(open: boolean) { setZoomed(open); if (!open && privacyRef.current) changePrivacy(false); }
   async function saveRedactions(rectangles: RedactionRect[], signal: AbortSignal) {
     const original = active;
     if (!original) return;
@@ -279,73 +291,97 @@ export default function RadiographUploader({ value, onChange, projections, disab
     void addFiles(Array.from(event.dataTransfer.files));
   }
 
+  const activeIndex = active ? value.indexOf(active) : -1;
+  const displayProjection = (item: UploadedRadiograph) => projectionLabel(
+    item.projection && item.projection !== UNKNOWN_PROJECTION ? item.projection : value.length === 1 ? studyProjection : undefined
+  );
+  const seriesTitle = (item: UploadedRadiograph, index: number) => {
+    const projection = displayProjection(item);
+    if (projection.startsWith("PA（")) return "后前位 · PA";
+    if (projection.startsWith("AP（")) return "前后位 · AP";
+    return projection === "自动识别" ? `影像 ${String(index + 1).padStart(2, "0")}` : projection;
+  };
+  const importDisabled = disabled || processing || value.length >= MAX_RADIOGRAPH_IMAGES;
+  const openFilePicker = () => inputRef.current?.click();
+
   return (
     <section className={`radiograph-uploader${dragging ? " radiograph-uploader--dragging" : ""}`} aria-label="同次检查影像"
-      onDragEnter={(event) => { if (!isFileDrag(event)) return; event.preventDefault(); dragDepth.current++; if (!disabled && !processing) setDragging(true); }}
-      onDragOver={(event) => { if (!isFileDrag(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = disabled || processing ? "none" : "copy"; }}
+      onDragEnter={(event) => { if (!isFileDrag(event)) return; event.preventDefault(); dragDepth.current++; if (!importDisabled) setDragging(true); }}
+      onDragOver={(event) => { if (!isFileDrag(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = importDisabled ? "none" : "copy"; }}
       onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); }}
       onDrop={onDrop}>
-      <header className="ru-toolbar">
-        <span><FileImage size={16} aria-hidden="true"/>同次检查影像</span>
-        <span className="ru-count">{value.length} / {MAX_RADIOGRAPH_IMAGES} 张</span>
-        {(value.length > 0 || processing) && <button type="button" className="ru-text-button" disabled={disabled} onClick={clearImages}>清空</button>}
-      </header>
+      <aside className="ru-series" aria-label="影像序列">
+        <div className="ru-series-head">
+          <h2>影像序列</h2>
+          <input ref={inputRef} id={`${uid}-files`} type="file" multiple accept={ACCEPTED_FILES.join(",")} className="ru-file-input" tabIndex={-1} aria-label="选择脱敏 X 光图片或 DICOM" disabled={importDisabled} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void addFiles(files); }}/>
+          <button ref={addRef} type="button" className="ru-import" disabled={importDisabled} onClick={openFilePicker}><Plus size={17}/>导入影像</button>
+        </div>
+        {value.length > 0 && <ol className="ru-thumbnails" aria-label="已选影像，可切换预览">
+          {value.map((item, index) => <li key={item.id} data-radiograph-id={item.id}>
+            <button type="button" ref={(node) => { if (node) thumbRefs.current.set(item.id, node); else thumbRefs.current.delete(item.id); }} className="ru-thumbnail" aria-pressed={active?.id === item.id} aria-label={`查看第 ${index + 1} 张，${displayProjection(item)}`} title={item.name} onClick={() => setSelectedId(item.id)}>
+              <span className="ru-thumb-image"><img src={item.data} alt=""/></span>
+              <span className="ru-thumb-copy"><strong>{seriesTitle(item, index)}</strong><small>{index + 1} / {value.length}</small></span>
+            </button>
+          </li>)}
+        </ol>}
+        <div className="ru-series-actions">
+          {active && <button type="button" disabled={disabled || processing} onClick={() => { setZoomed(true); changePrivacy(true); }}><ShieldCheck size={16}/>{active.redacted ? "继续隐私遮盖" : "隐私遮盖"}</button>}
+          {onSelectExample && !active && <button type="button" disabled={examplesDisabled || importDisabled} onClick={() => setExamplesOpen(true)}><Images size={16}/>教学示例</button>}
+          <button type="button" onClick={() => setInfoOpen(true)}><Info size={16}/>{active ? "影像信息" : "导入说明"}</button>
+        </div>
+      </aside>
 
       <div className="ru-stage" aria-busy={processing}>
-        <span className="ru-arrival-glow" aria-hidden="true"><span className="ru-arrival-glint"/></span>
-        {active ? <button ref={previewRef} type="button" className="ru-preview" aria-label={`放大预览第 ${value.indexOf(active) + 1} 张影像，${projectionLabel(active.projection)}`} onClick={() => { setZoomed(true); }}>
-          <img src={active.data} alt={`第 ${value.indexOf(active) + 1} 张 X 光影像，${projectionLabel(active.projection)}`}/>
-          <span className="ru-preview-action"><ZoomIn size={16} aria-hidden="true"/>放大预览</span>
-        </button> : <button type="button" className="ru-empty" aria-label="选择同次检查影像" disabled={disabled || processing} onClick={() => inputRef.current?.click()}>
-          <ImagePlus size={36} strokeWidth={1.25} aria-hidden="true"/>
-          <strong>添加同一次检查的 X 光片</strong>
-          <p>点击此处选择，或拖入图片</p>
-          <span>最多 {MAX_RADIOGRAPH_IMAGES} 张 · PNG / JPEG / WebP / DICOM</span>
-        </button>}
-        {dragging && <div className="ru-drag-hint"><Upload size={24} aria-hidden="true"/><span>松开以添加到本次检查</span></div>}
+        {active ? <>
+          <div className="ru-film-header">
+            <div><strong>{studyLabel || "普通 X 光片"}</strong><span>{displayProjection(active)}</span></div>
+            <button type="button" ref={previewRef} aria-label={`放大预览第 ${activeIndex + 1} 张影像，${displayProjection(active)}`} title="全屏阅片" onClick={() => setZoomed(true)}><Expand size={17}/></button>
+          </div>
+          {zoomed ? <div className="ru-film-backdrop"><img src={active.data} alt=""/></div> :
+            <RadiographViewer key={active.id + active.data.slice(-48)} image={active} privacy={false} onPrivacyChange={changePrivacy} onSave={saveRedactions} embedded filmCount={`${activeIndex + 1} / ${value.length}`}/>}
+        </> : <div className="ru-empty">
+          <ImagePlus size={42} strokeWidth={1.15} aria-hidden="true"/>
+          <h3>导入同一次检查的影像</h3>
+          <p>拖入 X 光片，或选择本机文件</p>
+          <button type="button" className="ru-empty-import" disabled={importDisabled} onClick={openFilePicker}><Plus size={16}/>选择文件</button>
+          <small>PNG、JPEG、WebP 或 DICOM</small>
+        </div>}
+        {dragging && <div className="ru-drag-hint"><Upload size={26}/><span>松开以添加到本次检查</span></div>}
+        {processing && <div className="ru-processing"><span role="status"><LoaderCircle size={15} className="ru-spinner"/>正在处理 {progress.current} / {progress.total}</span><button type="button" disabled={disabled} onClick={() => { cancelBatch(); setNotice("已取消本批处理。"); addRef.current?.focus(); }}>取消处理</button></div>}
+        {error && <div className="ru-error" role="alert"><AlertCircle size={16}/><p>{error}</p><button type="button" aria-label="关闭图片错误提示" onClick={() => reportError("")}><X size={15}/></button></div>}
       </div>
+      <span className="ru-sr-only" role="status" aria-live="polite">{notice}</span>
 
-      {value.length > 0 && <ol className="ru-thumbnails" aria-label="已选影像，可切换预览">
-        {value.map((item, index) => <li key={item.id} data-radiograph-id={item.id}>
-          <button type="button" ref={(node) => { if (node) thumbRefs.current.set(item.id, node); else thumbRefs.current.delete(item.id); }} className={`ru-thumbnail${active?.id === item.id ? " ru-thumbnail--selected" : ""}`} aria-pressed={active?.id === item.id} aria-label={`查看第 ${index + 1} 张，${projectionLabel(item.projection)}`} title={item.name} onClick={() => { setSelectedId(item.id); }}>
-            <img src={item.data} alt=""/>
-            <span><b>{String(index + 1).padStart(2, "0")}</b><span>{projectionLabel(item.projection)}</span>{active?.id === item.id && <Check size={12} aria-hidden="true"/>}</span>
-          </button>
-        </li>)}
-      </ol>}
-
-      {active && <div className="ru-image-details">
-        <div className="ru-file-details"><strong title={active.name}>{active.name}</strong><span>处理后 {active.width} × {active.height} px · {formatBytes(active.processedSize)}</span></div>
-        <div className="ru-projection-row">
-          <label htmlFor={`${uid}-projection`}>第 {value.indexOf(active) + 1} 张体位</label>
-          <select id={`${uid}-projection`} disabled={disabled || processing} value={active.projection} onChange={(event) => { cancelBatch(); publish(valueRef.current.map((item) => item.id === active.id ? { ...item, projection: event.target.value } : item)); }}>
-            {projectionOptions.map((option) => <option key={option} value={option}>{projectionLabel(option)}</option>)}
-          </select>
-          <button type="button" className="ru-icon-button ru-delete" aria-label={`删除第 ${value.indexOf(active) + 1} 张影像`} title="删除当前影像" disabled={disabled} onClick={() => removeImage(active.id)}><Trash2 size={16} aria-hidden="true"/></button>
-        </div>
-      </div>}
-
-      <div className="ru-upload-row">
-        <input ref={inputRef} id={`${uid}-files`} type="file" multiple accept={ACCEPTED_FILES.join(",")} className="ru-file-input" tabIndex={-1} aria-label="选择脱敏 X 光图片或 DICOM" disabled={disabled || processing || value.length >= MAX_RADIOGRAPH_IMAGES} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void addFiles(files); }}/>
-        <button ref={addRef} type="button" className="ru-add-button" aria-describedby={`${uid}-limits`} disabled={disabled || processing || value.length >= MAX_RADIOGRAPH_IMAGES} onClick={() => inputRef.current?.click()}><Upload size={15} aria-hidden="true"/>{value.length ? "继续添加" : "选择图片"}</button>
-        <span className="ru-total">合计 {formatBytes(totalBytes)} / {formatBytes(MAX_RADIOGRAPH_BYTES)}</span>
-      </div>
-      {processing && <div className="ru-processing"><span role="status"><LoaderCircle size={15} className="ru-spinner" aria-hidden="true"/>正在处理 {progress.current} / {progress.total}</span><button type="button" className="ru-text-button" disabled={disabled} onClick={() => { cancelBatch(); setNotice("已取消本批处理，已选图片保持不变。"); requestAnimationFrame(() => addRef.current?.focus()); }}>取消处理</button></div>}
-      <p id={`${uid}-limits`} className="ru-hint">图片原文件 ≤ {formatBytes(MAX_RADIOGRAPH_BYTES)}，DICOM ≤ {formatBytes(MAX_DICOM_BYTES)}；重绘后总量 ≤ {formatBytes(MAX_RADIOGRAPH_BYTES)}。DICOM 暂限单帧 CR/DX 原生未压缩灰度片，不支持压缩、多帧及 CT/MRI 等其他类别。请只添加同次检查的脱敏影像。</p>
-
-      {active && <>
-        <div className="ru-local-tools"><button type="button" className="ru-text-button" disabled={disabled || processing} onClick={() => { setZoomed(true); changePrivacy(true); }}><ShieldCheck size={15}/>{active.redacted ? "继续隐私遮盖" : "隐私遮盖"}</button>{active.redacted && <span>已保存本地遮盖 · 请核对完整性</span>}</div>
-        <p className="ru-hint ru-processing-note">图片在浏览器重绘为 JPEG（长边 ≤ {MAX_EDGE} px）。可在“隐私遮盖”中遮除画面里的姓名、编号；原始文件保持不变。</p>
-        {active.sourceFormat === 'dicom' && <div className="ru-dicom-notes" role="note">{active.processingNotes?.map((note) => <p key={note}>{note}</p>)}<p>只提交当前重绘 JPEG；不提交原 DICOM、患者标签或文件名。元数据提示不等于图像核对结果。</p></div>}
-      </>}
-      <p className="ru-sr-only" role="status" aria-live="polite">{notice}</p>
-      {error && <div className="ru-error" role="alert"><AlertCircle size={16} aria-hidden="true"/><p>{error}</p><button type="button" className="ru-icon-button" aria-label="关闭图片错误提示" onClick={() => reportError("")}><X size={15} aria-hidden="true"/></button></div>}
-
+      <Dialog.Root open={infoOpen} onOpenChange={setInfoOpen}>
+        <Dialog.Portal><Dialog.Overlay className="ru-modal-overlay"/><Dialog.Content className="ru-sheet" onCloseAutoFocus={event => { event.preventDefault(); addRef.current?.focus(); }}>
+          <div className="ru-sheet-head"><Dialog.Title>{active ? "影像信息" : "导入说明"}</Dialog.Title><Dialog.Close asChild><button type="button" aria-label="关闭影像信息"><X size={18}/></button></Dialog.Close></div>
+          <Dialog.Description>每次检查最多 {MAX_RADIOGRAPH_IMAGES} 张。已用 {formatBytes(totalBytes)} / {formatBytes(MAX_RADIOGRAPH_BYTES)}。</Dialog.Description>
+          {active && <div className="ru-image-details">
+            <strong>{active.name}</strong><span>{active.width} × {active.height} px · {formatBytes(active.processedSize)}</span>
+            <label htmlFor={`${uid}-projection`}>第 {activeIndex + 1} 张体位</label>
+            <select id={`${uid}-projection`} disabled={disabled || processing} value={active.projection} onChange={event => { cancelBatch(); publish(valueRef.current.map(item => item.id === active.id ? { ...item, projection: event.target.value } : item)); }}>
+              {projectionOptions.map(option => <option key={option} value={option}>{projectionLabel(option)}</option>)}
+            </select>
+            <div className="ru-manage"><button type="button" disabled={disabled} aria-label={`删除第 ${activeIndex + 1} 张影像`} onClick={() => { setInfoOpen(false); removeImage(active.id); }}><Trash2 size={15}/>删除当前影像</button>
+              {value.length > 1 && <button type="button" disabled={disabled} onClick={() => { setInfoOpen(false); clearImages(); }}>清空序列</button>}</div>
+          </div>}
+          <p>请添加同次检查的脱敏影像。单张图片原文件上限 {formatBytes(MAX_RADIOGRAPH_BYTES)}，DICOM 上限 {formatBytes(MAX_DICOM_BYTES)}，支持单帧、原生未压缩的 CR/DX 灰度片。</p>
+          <p>图片在本机转换为 JPEG，长边最多 {MAX_EDGE} 像素。隐私遮盖可移除画面中的姓名或编号。</p>
+          {active?.sourceFormat === 'dicom' && <div className="ru-dicom-notes">{active.processingNotes?.map(note => <p key={note}>{note}</p>)}<p>分析使用转换后的 JPEG，原始 DICOM 和患者标签保留在本机。</p></div>}
+        </Dialog.Content></Dialog.Portal>
+      </Dialog.Root>
+      {onSelectExample && <Dialog.Root open={examplesOpen} onOpenChange={setExamplesOpen}>
+        <Dialog.Portal><Dialog.Overlay className="ru-modal-overlay"/><Dialog.Content className="ru-sheet ru-example-sheet" onCloseAutoFocus={event => { event.preventDefault(); addRef.current?.focus(); }}>
+          <div className="ru-sheet-head"><Dialog.Title>教学示例</Dialog.Title><Dialog.Close asChild><button type="button" aria-label="关闭教学示例"><X size={18}/></button></Dialog.Close></div>
+          <Dialog.Description>选择公开影像，载入本次检查。</Dialog.Description>
+          <ExampleCases disabled={examplesDisabled || processing} onSelect={example => { setExamplesOpen(false); onSelectExample(example); }} hideHeading/>
+        </Dialog.Content></Dialog.Portal>
+      </Dialog.Root>}
       <Dialog.Root open={zoomed && Boolean(active)} onOpenChange={closeViewer}>
         <Dialog.Portal>
           <Dialog.Overlay className="ru-modal-overlay"/>
           <Dialog.Content className="ru-modal ru-tools-modal" onCloseAutoFocus={(event) => { event.preventDefault(); (previewRef.current ?? addRef.current)?.focus(); }}>
-            <div className="ru-modal-heading"><div><Dialog.Title>影像放大预览 · 第 {active ? value.indexOf(active) + 1 : 1} 张</Dialog.Title><Dialog.Description>{projectionLabel(active?.projection)} · {active?.width} × {active?.height} px · 请以原始医学影像为准</Dialog.Description></div><Dialog.Close asChild><button type="button" className="ru-icon-button" aria-label="关闭放大预览"><X size={20} aria-hidden="true"/></button></Dialog.Close></div>
+            <div className="ru-modal-heading"><div><Dialog.Title>影像放大预览 · 第 {activeIndex + 1} 张</Dialog.Title><Dialog.Description>{active && displayProjection(active)} · {active?.width} × {active?.height} px · 请以原始医学影像为准</Dialog.Description></div><Dialog.Close asChild><button type="button" className="ru-icon-button" aria-label="关闭放大预览"><X size={20} aria-hidden="true"/></button></Dialog.Close></div>
             {active && <RadiographViewer key={active.id + active.data.slice(-48)} image={active} privacy={privacy} onPrivacyChange={changePrivacy} onSave={saveRedactions}/>}
           </Dialog.Content>
         </Dialog.Portal>

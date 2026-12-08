@@ -25,3 +25,31 @@
 .rv-save-row > span { margin-right: auto; font-size: 13px; }
 .rv-error { color: var(--color-danger, #9f3027); font-size: 13px; }
 @media (max-width: 600px) { .rv-coordinates { grid-template-columns: repeat(2, 1fr); } .rv-coordinates button { grid-column: span 2; } .rv-adjustments { gap: 0; justify-content: space-between; } .rv-adjustments input { width: 80px; } .rv-viewport { height: 38dvh; min-height: 180px; } }
+
+/* Docked reading surface shared by the web and desktop workbenches. */
+.rv-tools.rv-embedded { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 0; overflow: hidden; color: #f5f5f7; background: #070809; }
+.rv-embedded .rv-viewport { flex: 1 1 0; width: 100%; min-height: 0; height: 0; background: #070809; scrollbar-width: none; }
+.rv-embedded .rv-viewport::-webkit-scrollbar { display: none; }
+.rv-embedded .rv-viewport:focus-visible { outline-offset: -3px; }
+.rv-embedded .rv-image-layer img { max-width: none; }
+.rv-film-count { padding: 4px; background: #070809; text-align: center; font-size: 11px; line-height: 1.1; color: #dddddf; font-variant-numeric: tabular-nums; }
+.rv-film-tools {
+  position: relative; display: flex; flex: none; align-items: center; justify-content: center;
+  gap: clamp(4px, 2.1vw, 34px); min-height: 50px; padding: 4px 9px;
+  background: #242529; border-top: 1px solid #3a3b3e; color: #f7f7f8;
+}
+.rv-film-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; min-width: 0; padding: 5px 9px; color: inherit; background: transparent; border: 0; border-radius: 5px; font-size: 13px; white-space: nowrap; }
+.rv-film-tools button[aria-pressed="true"] { background: transparent; color: #fff; }
+.rv-film-tools button:hover:not(:disabled), .rv-film-tools button[aria-expanded="true"] { color: #fff; background: #404146; }
+.rv-film-panel {
+  position: absolute; z-index: 3; bottom: calc(100% + 9px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: center; gap: 7px; width: max-content; max-width: calc(100% - 20px);
+  padding: 7px 10px; border: 1px solid #525358; border-radius: 9px; color: #f6f7f8; background: #28292d; box-shadow: 0 4px 16px #0005;
+}
+.rv-film-panel input { width: clamp(75px, 12vw, 170px); height: 24px; accent-color: #77b4ff; }
+.rv-film-panel output { font-size: 11px; color: #c5c7cd; min-width: 35px; text-align: right; }
+.rv-film-window { flex-direction: column; align-items: stretch; gap: 3px; padding: 9px 12px; }
+.rv-film-window label { display: grid; grid-template-columns: 40px 1fr 36px; align-items: center; gap: 8px; font-size: 12px; }
+.rv-film-window > div { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #48494e; padding-top: 3px; }
+.rv-film-window button { font-size: 12px; }
+@media (max-width: 840px) { .rv-film-tools { gap: 3px; } .rv-film-tools button { font-size: 12px; padding-inline: 8px; } }

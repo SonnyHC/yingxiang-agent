@@ -14,7 +14,7 @@ const config = { username:bindings.APP_LOGIN_USERNAME,passwordHash:bindings.APP_
 if (!config.username || !config.passwordHash || !config.sessionSecret) throw new Error('Configure local test login first.');
 const now=Date.now(), payload=Buffer.from(JSON.stringify({v:1,iat:now,exp:now+8*3600_000,nonce:randomBytes(16).toString('base64url')})).toString('base64url');
 const cookie=payload+'.'+createHmac('sha256',JSON.stringify(config)).update(payload).digest('base64url');
-const output='outputs/workbench-tools';mkdirSync(output,{recursive:true});
+const output=process.env.TEST_OUTPUT_DIR || 'outputs/workbench-tools';mkdirSync(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
 await context.addCookies([{name:'yuepian_session',value:cookie,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
@@ -34,6 +34,17 @@ await page.route('**/api/chat',async route=>{chatRequests.push(route.request().p
 try {
   await page.goto(baseURL+'/workbench',{waitUntil:'networkidle'});
   console.log('Preview path:',new URL(page.url()).pathname); await page.locator('input[type=file]').waitFor({state:'attached',timeout:15000});
+  const inspector=page.locator('#studio-inspector');
+  await page.getByRole('button',{name:'收起侧栏'}).click();
+  check('inspector collapses',!await inspector.isVisible());
+  await page.getByRole('button',{name:'展开侧栏'}).click();
+  await page.getByRole('tab',{name:'病例资料'}).focus();await page.keyboard.press('End');
+  check('arrow-key tab navigation reaches the report',await page.locator('#draft-tab').getAttribute('aria-selected')==='true');
+  await page.getByRole('button',{name:'编辑草稿'}).click();
+  await page.getByLabel('影像所见',{exact:true}).fill('合成资料：人工所见。');
+  await page.getByRole('button',{name:'完成编辑'}).click();
+  await page.getByRole('tab',{name:'病例资料'}).click();
+  check('manual observations stay in the case before analysis',await page.locator('#observations').inputValue()==='合成资料：人工所见。');
   const bytes=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=640;canvas.height=640;const ctx=canvas.getContext('2d');ctx.fillStyle='#777';ctx.fillRect(0,0,640,640);ctx.fillStyle='white';ctx.fillRect(20,20,250,90);ctx.fillStyle='black';ctx.font='24px sans-serif';ctx.fillText('SYNTHETIC ID 123',30,65);ctx.strokeStyle='#ddd';ctx.strokeRect(120,160,400,400);return canvas.toDataURL('image/png').split(',')[1];});
   await page.locator('input[type=file]').setInputFiles({name:'SYNTHETIC_FILENAME.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
   await page.locator('.ru-preview img').waitFor();
@@ -50,7 +61,8 @@ try {
   check('display controls preserve model input',await page.locator('.ru-preview img').getAttribute('src')===original);
   const consent=page.locator('.consent-box input');
   await consent.check();await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
-  await page.getByRole('tab',{name:'报告草稿'}).click();
+  await page.getByRole('tab',{name:'报告',exact:true}).click();
+  await page.getByRole('button',{name:'编辑草稿'}).click();
   check('draft split preserves sections',await page.locator('#draft-findings').inputValue()==='合成测试右侧区域，性质待核实。' && await page.locator('#draft-impression').inputValue()==='不能确诊，需医师核实。');
   await page.locator('.review-checkbox input').check();
   await page.locator('#draft-impression').fill('修改后的意见：仍需核实，不能排除异常。');
@@ -80,11 +92,12 @@ try {
   check('redaction is baked into pixels with other anatomy preserved',pixels.masked && pixels.outside>90);
   await page.getByRole('button',{name:'继续隐私遮盖',exact:true}).click();await page.getByRole('button',{name:'关闭放大预览'}).click();
   check('cancel leaves saved pixels unchanged',await page.locator('.ru-preview img').getAttribute('src')===redacted);
-  await consent.check();await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();await page.getByRole('tab',{name:'报告草稿'}).waitFor();
+  await page.getByRole('tab',{name:'病例资料'}).click();await consent.check();await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
+  await page.getByRole('button',{name:'补充提问',exact:true}).waitFor();
   check('analysis sends redacted pixels only',submitted.length===2 && submitted[1].images[0].data===redacted && !JSON.stringify(submitted[1]).includes('SYNTHETIC_FILENAME'));
-  await page.getByRole('tab',{name:'补充提问'}).click();await page.getByLabel('输入追问内容').fill('请解释待核实事项');await page.getByRole('button',{name:'发送追问'}).click();await page.getByText('合成测试回复，未调用模型。',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'补充提问',exact:true}).click();await page.getByLabel('输入追问内容').fill('请解释待核实事项');await page.getByRole('button',{name:'发送追问'}).click();await page.getByText('合成测试回复，未调用模型。',{exact:true}).waitFor();
   check('follow-up sends redacted pixels only',chatRequests[0].images[0].data===redacted);
-  await page.setViewportSize({width:390,height:844});await page.getByRole('tab',{name:'报告草稿'}).click();
+  await page.setViewportSize({width:390,height:844});await page.getByRole('tab',{name:'报告',exact:true}).click();
   check('mobile page has no horizontal overflow',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.locator('#draft-panel').screenshot({path:output+'/draft-mobile.png'});
   await page.getByRole('button',{name:/放大预览第/}).click();await page.locator('.ru-modal').screenshot({path:output+'/viewer-mobile.png'});

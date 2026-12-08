@@ -1,11 +1,8 @@
 "use client";
-import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
-import ExampleCases from "@/components/example-cases";
-import WorkbenchLandscape from "@/components/workbench-landscape";
 import { downloadReportFile, type SaveReportFile } from "@/lib/report-file";
-import WorkbenchGlass, { ModuleGlassLight, WorkbenchEntryLight, WorkbenchNavLight } from "@/components/workbench-glass";
 import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
 import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
@@ -14,14 +11,13 @@ import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, RADIOGRAPHY_PROFI
 import {
   ArrowRight, BookOpen, Check, CheckCheck,
   ChevronDown, CircleHelp, ClipboardCheck,
-  FileText, Focus, Info, Layers3, LoaderCircle,
+  Download, FileText, Focus, Info, Layers3, LoaderCircle, PanelRight, Pencil,
   LockKeyhole, MessageSquare, RotateCcw, ScanLine, Send, ShieldCheck,
   X,
 } from "lucide-react";
 
 type WorkbenchProps = {
   request: (path: string, init?: RequestInit) => Promise<Response>;
-  WorkbenchMotion: ComponentType<ComponentProps<typeof import("@/components/workbench-motion").default>>;
   host: "web" | "desktop";
   BrandLink: ComponentType<{ children: ReactNode }>;
   sessionControls?: ReactNode;
@@ -29,7 +25,10 @@ type WorkbenchProps = {
 };
 
 type Mode = "demo" | "live";
-type ResultTab = "findings" | "draft" | "chat";
+const inspectorTabs = [
+  { id: "details", label: "病例资料" }, { id: "findings", label: "AI 分析" }, { id: "draft", label: "报告" },
+] as const;
+type InspectorTab = (typeof inspectorTabs)[number]["id"];
 type ModelStatus = { role: "vision" | "review"; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
 type Status = { configured: boolean; model: string; provider: string; reason?: string; pipeline?: "single" | "dual"; models?: ModelStatus[]; dataRecipients?: string[] };
 type Message = { role: "user" | "assistant"; content: string; model?: string; usesImage?: boolean };
@@ -133,7 +132,7 @@ function collectReviewPriorities(analysis: Analysis) {
   analysis.collaboration?.review.unresolved.forEach((item) => add(item));
   return items;
 }
-export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, host, sessionControls, saveFile = downloadReportFile }: WorkbenchProps) {
+export default function WorkbenchClient({ request, BrandLink, host, sessionControls, saveFile = downloadReportFile }: WorkbenchProps) {
   const [clinicalContext, setClinicalContext] = useState("");
   const [observations, setObservations] = useState("");
   const [projection, setProjection] = useState("体位不明");
@@ -167,7 +166,11 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
   const [error, setError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [inputNotice, setInputNotice] = useState("");
-  const [tab, setTab] = useState<ResultTab>("findings");
+  const [tab, setTab] = useState<InspectorTab>("details");
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [showChat, setShowChat] = useState(false);
+  const [draftEditing, setDraftEditing] = useState(false);
+  const [checkedItems, setCheckedItems] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -183,6 +186,7 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
   const studyReviewRegion = useRef<HTMLDivElement>(null);
   const helpModal = useRef<HTMLElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const observationInput = useRef<HTMLTextAreaElement>(null);
   const busy = loading || chatLoading || processing || exampleLoading || Boolean(pendingExampleFile);
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
@@ -224,8 +228,6 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     picker.files = transfer.files;
     picker.dispatchEvent(new Event("change", { bubbles: true }));
     setPendingExampleFile(null);
-    // The examples sit below the viewer; bring the loaded image back into view.
-    picker.closest(".radiograph-uploader")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }, [pendingExampleFile, processing]);
 
   async function loadExample(example: ExampleCase) {
@@ -284,14 +286,12 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     return () => { cancelled = true; activeController.current?.abort(); };
   }, [request]);
   useEffect(() => {
-    if (tab !== "chat") return;
+    if (tab !== "findings" || !showChat || !inspectorOpen) return;
     if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
-  }, [messages, tab]);
+  }, [messages, tab, showChat, inspectorOpen]);
   useEffect(() => {
     if (!analysis && !pendingReview && !error && !loading) return;
     resultHeading.current?.focus({ preventScroll: true });
-    // All viewports share the document scroller, including the result module.
-    resultHeading.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }, [analysis, pendingReview, error, loading]);
   useEffect(() => {
     const closeWorkflow = (event: PointerEvent | KeyboardEvent | FocusEvent) => {
@@ -336,14 +336,13 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     };
   }, [helpOpen]);
 
-  function navigateResultTabs(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const tabs: ResultTab[] = ["findings", "draft", "chat"];
+  function navigateInspectorTabs(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const index = tabs.indexOf(tab);
-    const next = event.key === "Home" ? tabs[0]
-      : event.key === "End" ? tabs[tabs.length - 1]
-      : tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    const current = inspectorTabs.findIndex(item => item.id === tab);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? inspectorTabs.length - 1
+      : (current + (event.key === "ArrowRight" ? 1 : -1) + inspectorTabs.length) % inspectorTabs.length;
+    const next = inspectorTabs[index].id;
     setTab(next);
     document.getElementById(`${next}-tab`)?.focus();
   }
@@ -356,7 +355,7 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     setProgress([]); setRunOutcome("idle"); setElapsedMs(0);
     setExampleLoading(false); setPendingExampleFile(null);
     setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setError(""); setUploadError("");
-    setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setTab("findings");
+    setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setShowChat(false); setCheckedItems([]);
   }
   function invalidateInput() {
     if (consent) setConsentNotice("检查资料已更改，原授权已撤销。");
@@ -388,12 +387,8 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
   }
-  function jumpToModule(id: string) {
-    const section = document.getElementById(id);
-    section?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-    section?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  }
   function revealSupplementary(id: string) {
+    setTab("details"); setInspectorOpen(true);
     setSupplementaryOpen(true);
     // Open before measuring or focusing: controls inside closed details cannot receive focus.
     if (supplementaryDetails.current) supplementaryDetails.current.open = true;
@@ -429,11 +424,13 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
       reason: confirmation && !canConfirm ? "核对记录不完整，或类别与可读性尚未明确，不能通过确认继续。请修改资料后重新提交。" : candidate.reason,
     };
     setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setMessages([]); setChatInput(""); setChatError("");
+    setTab("findings"); setInspectorOpen(true); setShowChat(false);
     setStudyConfirmed(false); setPendingReview({ review, input, version });
     setRunOutcome(canConfirm ? "confirmation" : "rejected");
     return true;
   }
   async function submitAnalysis(input: AnalyzeInput) {
+    setTab("findings"); setInspectorOpen(true); setDraftEditing(false);
     clearResult(); setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true); setRunOutcome("running");
 
     runStartedAt.current = performance.now();
@@ -525,8 +522,11 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     if (busy || statusLoading) return;
     if (actionBlocker) {
       if (actionBlocker.target === "review") {
-        const region = studyReviewRegion.current;
-        focusInput(region?.querySelector<HTMLElement>("select:not(:disabled), input:not(:disabled), button:not(:disabled)") ?? region);
+        setTab("findings"); setInspectorOpen(true);
+        window.requestAnimationFrame(() => {
+          const region = studyReviewRegion.current;
+          focusInput(region?.querySelector<HTMLElement>("select:not(:disabled), input:not(:disabled), button:not(:disabled)") ?? region);
+        });
       } else if (actionBlocker.target === "configuration") focusInput(configurationButton.current);
       else if (actionBlocker.target === "consent") focusInput(consentInput.current);
       else revealSupplementary(actionBlocker.target);
@@ -633,7 +633,7 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
   const customAnatomyRequired = Boolean(profile.allowCustomAnatomy) && (!anatomy.trim() || ["不明", "未知", "部位不明", "其他", "其他部位"].includes(anatomy.trim()));
   const canAnalyze = !pendingReview && !selectionRequired && !customAnatomyRequired && !busy && !statusLoading && !statusError && status.configured && (hasImages || Boolean(observations.trim())) && consent;
   const actionBlocker = pendingReview
-    ? { target: "review", message: pendingReview.review.status === "needs_confirmation" ? "请先在结果栏核对检查资料，再确认继续。" : "本次资料未通过核对，请在结果栏查看原因并返回修改。" }
+    ? { target: "review", message: pendingReview.review.status === "needs_confirmation" ? "请在“AI 分析”中核对检查资料，再确认继续。" : "本次资料未通过核对，请在“AI 分析”中查看原因并返回修改。" }
     : statusError ? { target: "configuration", message: "无法读取模型配置，请点击上方刷新按钮重试。" }
     : !status.configured ? { target: "configuration", message: "模型尚未配置，请联系管理员；配置后可刷新状态。" }
     : selectionRequired ? { target: "body-part", message: "请上传影像；仅整理文字时，须先选择检查部位并填写人工观察。" }
@@ -650,46 +650,44 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
     : hasImages ? "资料已就绪，可开始 AI 辅助分析；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
   const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
 
-  return (
-    <div className="app-shell workbench-scroll" ref={workbenchRoot}>
-      <div className="ambient-field" aria-hidden="true"><span className="ambient-orb ambient-orb-a"/><span className="ambient-orb ambient-orb-b"/><span className="ambient-orb ambient-orb-c"/></div>
-      <WorkbenchLandscape />
-      <WorkbenchGlass rootRef={workbenchRoot}/>
-      <WorkbenchMotion rootRef={workbenchRoot} state={{ resultKey: analysis?.generatedAt ?? "", uploadedKey: images.map((image) => image.id).join("|"), loading, tab, helpOpen, zoomed: false }}/>
-      <div className="main-shell" inert={helpOpen}>
-        <header className="topbar" data-entry="header">
-          <WorkbenchEntryLight/>
-          <BrandLink><span className="brand-mark" aria-hidden="true"><ScanLine size={24}/></span><strong>阅片搭子</strong></BrandLink>
-          <nav className="workbench-section-nav" aria-label="工作区模块"><WorkbenchNavLight/><a href="#image-module" aria-current="step" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><span>01</span>影像</a><a href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}><span>02</span>资料</a><a href="#result-module" onClick={(event) => { event.preventDefault(); jumpToModule("result-module"); }}><span>03</span>结果</a></nav>
-          <div className="topbar-right"><ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/><button className="guide-button" onClick={() => setHelpOpen(true)}><CircleHelp size={18} aria-hidden="true"/><span className="guide-label">使用说明</span></button>{sessionControls}</div>
-        </header>
-        <main id="workspace" className="main-content">
-          <div className="workspace-intro" data-entry="heading"><div><p>阅片工作区</p><h1>从影像出发，逐步核实。</h1></div><span>影像与资料在前，分析与复核随后。<br/>向下浏览，完成本次阅片。</span></div>
-          <p className="visually-hidden" role="status">{loading ? "正在生成当前检查结果。" : inputNotice ? inputNotice : analysis ? "结果已生成，可查看AI 分析结果、编辑报告草稿或继续追问。" : ""}</p>
-          {(statusLoading || statusError || !status.configured) && <div className="workspace-meta"><div className="workspace-status">
-            {(statusLoading || statusError || !status.configured) && <p className="mode-notice live-notice"><Info size={16}/><span>{statusLoading ? "正在读取模型配置，图片仅在本地预览。" : statusError ? "无法确认模型配置，暂不能提交。图片仅在本地预览。" : "尚未配置模型，请联系管理员完成配置。图片不会发送。"}</span></p>}
-            {(statusLoading || statusError || !status.configured) && <div className="connection-status"><span/>{statusLoading ? "读取模型配置中" : statusError ? "配置状态未知" : "模型未配置"}<button ref={configurationButton} title="刷新模型配置状态" aria-label="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={statusLoading || busy}><RotateCcw size={14}/></button></div>}
-          </div>
-          </div>}
-          {statusError && <div className="status-error" role="status">{statusError}<button onClick={() => void fetchStatus()}>重新检查</button></div>}
-          <div className="workspace-grid">
-            <section id="image-module" className="input-section scroll-module image-module" data-entry="input" aria-labelledby="input-heading">
-              <div className="module-frame">
-              <div className="module-glass-surface" aria-hidden="true"/><ModuleGlassLight/>
-              <div className="section-heading"><span className="module-number" aria-hidden="true">01</span><div><p className="module-eyebrow">影像</p><h2 id="input-heading" tabIndex={-1}>上传与查看影像</h2></div><a className="module-next" href="#details-module" onClick={(event) => { event.preventDefault(); jumpToModule("details-module"); }}>补充资料<ArrowRight size={15}/></a></div>
-              <div className="pane-scroll input-scroll">
-              <RadiographUploader value={images} onChange={changeImages} projections={profile.projections} onError={setUploadError} onProcessingChange={changeProcessing}/>
-              {!hasImages && <ExampleCases onSelect={(example) => void loadExample(example)} disabled={busy}/>}
-              {exampleLoading && <p className="example-loading" role="status"><LoaderCircle size={14} className="spin"/>正在载入公开示例，随后在本地处理图片…</p>}
-              </div>
-              </div>
-            </section>
+  const reviewItems = analysis ? reviewPriorities.map(item => item.text) : hasImages ? ["核对投照体位", "检查影像可见范围"] : [];
+  const studyLabel = displayStudy.bodyPart === "部位不明" ? undefined
+    : displayStudy.anatomy === "不明" ? displayStudy.bodyPart : displayStudy.anatomy || displayStudy.bodyPart;
+  const studyCaption = [studyLabel, displayStudy.projection === "体位不明" ? "" : displayStudy.projection].filter(Boolean).join(" · ");
 
-            <section id="details-module" className="input-section scroll-module details-module" aria-labelledby="details-heading">
-              <div className="module-frame">
-              <div className="module-glass-surface" aria-hidden="true"/><ModuleGlassLight/>
-              <div className="section-heading"><span className="module-number" aria-hidden="true">02</span><div><p className="module-eyebrow">资料</p><h2 id="details-heading" tabIndex={-1}>补充检查资料</h2></div><span className="section-context">让影像与临床背景相互参照</span></div>
-              <div className="pane-scroll">
+  return (
+    <div className={`studio-workbench${inspectorOpen ? "" : " inspector-hidden"}`} ref={workbenchRoot}>
+      <header className="studio-titlebar" inert={helpOpen}>
+        <div className="studio-identity"><BrandLink><ScanLine size={17} aria-hidden="true"/><strong>阅片搭子</strong></BrandLink></div>
+        <div className="studio-title-actions">
+          <ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/>
+          <button className="guide-button" aria-label="使用说明" title="使用说明" onClick={() => setHelpOpen(true)}><CircleHelp size={17}/></button>
+          {sessionControls}
+          <button className="studio-inspector-toggle" aria-controls="studio-inspector" aria-expanded={inspectorOpen}
+            aria-label={inspectorOpen ? "收起侧栏" : "展开侧栏"} title={inspectorOpen ? "收起侧栏" : "展开侧栏"}
+            onClick={() => setInspectorOpen(!inspectorOpen)}><PanelRight size={19}/></button>
+        </div>
+      </header>
+      <main id="workspace" className="studio-body" inert={helpOpen}>
+        <section className="studio-imaging" aria-label="影像序列与阅片区">
+          <RadiographUploader value={images} onChange={changeImages} projections={profile.projections}
+            onError={setUploadError} onProcessingChange={changeProcessing} onSelectExample={loadExample}
+            examplesDisabled={busy} studyLabel={studyLabel} studyProjection={displayStudy.projection}/>
+          {(exampleLoading || uploadError) && <p className="studio-image-notice" role={uploadError ? "alert" : "status"}>{uploadError || "正在载入公开示例…"}</p>}
+        </section>
+        <aside id="studio-inspector" aria-label="检查侧栏" className="studio-inspector" hidden={!inspectorOpen}>
+          <div className="studio-tabs" role="tablist" aria-label="检查内容" onKeyDown={navigateInspectorTabs}>
+            {inspectorTabs.map(item => <button key={item.id} id={`${item.id}-tab`} role="tab"
+              tabIndex={item.id === tab ? 0 : -1} aria-selected={item.id === tab} aria-controls={`${item.id}-panel`}
+              onClick={() => setTab(item.id)}>{item.label}</button>)}
+          </div>
+          <section id="details-panel" role="tabpanel" aria-labelledby="details-tab" className="studio-panel" hidden={tab !== "details"}>
+            <div className="studio-panel-heading"><div><h2>病例资料</h2>{studyCaption && <p>{studyCaption}</p>}</div></div>
+            <div className="studio-panel-content">
+              {(statusError || !statusLoading && !status.configured) && <div className="studio-connection" role="status">
+                <span>{statusError ? "模型连接状态待确认" : "模型尚未配置"}</span>
+                <button ref={configurationButton} aria-label="刷新模型配置状态" title="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={busy || statusLoading}><RotateCcw size={14}/></button>
+              </div>}
               <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
                 <summary className="supplementary-summary"><span><strong>检查信息与临床资料{hasImages ? "（选填）" : ""}</strong>{!supplementaryOpen && <small>{supplementarySummary}</small>}</span><ChevronDown size={16} aria-hidden="true"/></summary>
               <div className="supplementary-content">
@@ -717,7 +715,6 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
               </div>
               </div>
               </details>
-              </div>
               <div className="input-action-bar">
               <ul className="completeness-chips" aria-label="资料填写情况">{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12} aria-hidden="true"/> : <span className="presence-dot" aria-hidden="true"/>}{item.label}<span className="visually-hidden">{item.present ? "已提供" : "未提供"}</span></li>)}</ul>
               <label className="consent-box"><input ref={consentInput} type="checkbox" checked={consent} aria-describedby="analysis-readiness" onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); setConsentNotice(""); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {destination} 处理，并由医师复核结果。</span></label>
@@ -725,36 +722,30 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
               <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
               <p id="analysis-readiness" className="action-readiness" role="status" aria-live="polite" aria-atomic="true">{canAnalyze ? <Check size={14} aria-hidden="true"/> : <Info size={14} aria-hidden="true"/>}<span>{actionReadiness}</span></p>
               </div>
-              {(error || uploadError) && <p className="input-footnote input-error-summary" role="alert"><Info size={12}/><span>{error ? "提交未完成，请在结果栏查看原因。" : "部分图片未添加，请在影像区查看原因。"}</span></p>}
+              {(error || uploadError) && <p className="input-footnote input-error-summary" role="alert"><Info size={12}/><span>{error ? "提交未完成，请在“AI 分析”中查看原因。" : "部分图片未添加，请在影像区查看原因。"}</span></p>}
               </div>
               </div>
-            </section>
-
-            <section id="result-module" className="result-section scroll-module" data-entry="result" aria-labelledby="result-heading" aria-busy={loading}><div className="module-frame"><div className="module-glass-surface" aria-hidden="true"/><ModuleGlassLight/><div className="section-heading"><span className="module-number" aria-hidden="true">03</span><div><p className="module-eyebrow">结果</p><h2 ref={resultHeading} tabIndex={-1} id="result-heading">分析与复核</h2></div>{analysis && <span className="result-ready" key={analysis.generatedAt}><Check size={12}/>已生成</span>}<a className="module-next" href="#image-module" onClick={(event) => { event.preventDefault(); jumpToModule("image-module"); }}><ScanLine size={15}/>{hasImages ? `返回影像 · ${images.length} 张` : "返回影像"}</a>{loading && <button className="result-cancel-button" onClick={cancelAnalysis}><X size={14}/>取消分析</button>}</div>
-              <div className={`card result-card ${!analysis ? "result-empty" : ""}`}>
+          </section>
+          <section id="findings-panel" role="tabpanel" aria-labelledby="findings-tab" className="studio-panel" hidden={tab !== "findings"} aria-busy={loading}>
+            <div className="studio-panel-heading"><div><h2 ref={resultHeading} tabIndex={-1}>AI 分析</h2>{studyCaption && <p>{studyCaption}</p>}</div>
+              {loading && <button onClick={cancelAnalysis}>取消分析</button>}
+            </div>
+            <div className="studio-panel-content">
                 {pendingReview ? <div ref={studyReviewRegion} className="study-review-scroll" role="region" aria-label="检查资料核对" tabIndex={0}>
                   {error && <p className="study-request-error" role="alert">{error}</p>}
                   <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                   <StudyReviewPanel review={pendingReview.review} selection={{ bodyPart: pendingReview.input.bodyPart, anatomy: pendingReview.input.anatomy || "不明", laterality: pendingReview.input.laterality || "不明" }} onConfirm={confirmStudy} onDismiss={dismissStudyReview} disabled={busy}/>
-                </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/><div className="study-request-error" role="alert"><strong>本次提交未完成</strong><p>{error}</p></div><p>请核实资料或稍后重新提交。</p></div> : loading || runOutcome === "cancelled" ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="empty-result-content">
-                  <span className="empty-result-symbol" aria-hidden="true">{loading ? <LoaderCircle size={25} className="spin"/> : <FileText size={25} strokeWidth={1.5}/>}</span>
-                  <h3>{inputNotice ? "等待开始分析" : "尚无分析结果"}</h3>
-                  {inputNotice && <p>{inputNotice}</p>}
-                  <dl className="result-content-guide" aria-label="结果内容说明">
-                    <div><dt>AI 分析结果</dt><dd>查看影像描述及待医师确认的问题。</dd></div>
-                    <div><dt>报告草稿</dt><dd>编辑并复核草稿，导出完整记录。</dd></div>
-                    <div><dt>补充提问</dt><dd>围绕当前结果补充提问。</dd></div>
-                  </dl>
+                </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/><div className="study-request-error" role="alert"><strong>本次提交未完成</strong><p>{error}</p></div><p>请核实资料或稍后重新提交。</p></div> : loading || runOutcome === "cancelled" ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="studio-empty">
+                  <h3>开始本次分析</h3><p>{inputNotice || "在病例资料中核对输入并提交后，这里会显示分析进度和结果。"}</p>
+                  <button className="secondary-button" onClick={() => setTab("details")}>前往病例资料<ArrowRight size={14}/></button>
                 </div> : <>
                   <div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : hasImages ? "待医师复核" : "仅整理文字 · 未读取影像"}</span></div>
                   <div className="result-exam-context"><strong>{examLabel}</strong><span>{hasImages ? `${images.length} 张影像` : "无影像输入"} · {projectionLabel(displayStudy.projection)}{resolvedStudy?.source === "model" ? " · 自动识别，待核实" : ""}</span></div>
-                  <div className="result-tabs" role="tablist" aria-label="AI 辅助分析结果内容" onKeyDown={navigateResultTabs}>
-                    <span className="tab-indicator" aria-hidden="true"/>
-                    <button id="findings-tab" role="tab" tabIndex={tab === "findings" ? 0 : -1} aria-selected={tab === "findings"} aria-controls="findings-panel" className={tab === "findings" ? "selected" : ""} onClick={() => setTab("findings")}><Layers3 size={15}/>AI 分析结果</button>
-                    <button id="draft-tab" role="tab" tabIndex={tab === "draft" ? 0 : -1} aria-selected={tab === "draft"} aria-controls="draft-panel" className={tab === "draft" ? "selected" : ""} onClick={() => setTab("draft")}><FileText size={15}/>报告草稿</button>
-                    <button id="chat-tab" role="tab" tabIndex={tab === "chat" ? 0 : -1} aria-selected={tab === "chat"} aria-controls="chat-panel" className={tab === "chat" ? "selected" : ""} onClick={() => setTab("chat")}><MessageSquare size={15}/>补充提问</button>
+                  <div className="studio-subnav" aria-label="分析视图">
+                    <button aria-pressed={!showChat} onClick={() => setShowChat(false)}>分析结果</button>
+                    <button aria-pressed={showChat} onClick={() => setShowChat(true)}>补充提问</button>
                   </div>
-                  {tab === "findings" && <div data-result-motion role="tabpanel" tabIndex={0} id="findings-panel" aria-labelledby="findings-tab" className="result-body">
+                  {!showChat && <div className="result-body">
                     <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                     <div className="summary-box"><span><FileText size={14}/>判读摘要</span><p>{analysis.report.summary}</p></div>
                     {reviewPriorities.length > 0 && <div className="review-box review-priorities"><h4><Focus size={16}/>需要优先核实的问题</h4><ul>{reviewPriorities.map((item, index) => <li key={index}>{item.topics.length > 0 && <strong className="review-priority-topic">{item.topics.join("；")}</strong>}<span>{item.text}</span></li>)}</ul></div>}
@@ -779,8 +770,7 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
                     </details>
                     <button className="secondary-button next-button" onClick={() => setTab("draft")}><FileText size={15}/>查看并编辑报告草稿<ArrowRight size={14}/></button>
                   </div>}
-                  {tab === "draft" && <div data-result-motion role="tabpanel" tabIndex={0} id="draft-panel" aria-labelledby="draft-tab" className="result-body draft-body"><ReportDraftEditor value={draftSections} onChange={next => { setDraftSections(next); setReviewed(false); setPdfError(""); }} reviewed={reviewed} onReviewedChange={setReviewed} exporting={pdfExporting} exportError={pdfError} onPdf={() => void exportPdf()} onText={exportReport}/></div>}
-                  {tab === "chat" && <div data-result-motion role="tabpanel" tabIndex={0} id="chat-panel" aria-labelledby="chat-tab" className="result-body chat-body">
+                  {showChat && <div className="result-body chat-body">
                     <div className="chat-thread-scroll" role="region" aria-label="追问对话">
                     <div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>{hasImages ? "沿用本次检查的全部影像与部位资料；每轮标明是否读取影像，内容需人工复核。" : "沿用本次检查的人工观察与部位资料；未提供影像，不读取影像像素。"}</p></div></div>
                     <div className="suggestion-chips">{CHAT_SUGGESTIONS.map((item, index) => <button key={index} disabled={chatLoading} onClick={() => void sendChat(undefined, item)}>{item}<ArrowRight size={12}/></button>)}</div>
@@ -798,13 +788,40 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
                     <form className="chat-form" onSubmit={(event) => void sendChat(event)}><input aria-label="输入追问内容" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={2000} disabled={chatLoading} placeholder="例如：这个判断还缺少哪些依据？"/><button type="submit" disabled={!chatInput.trim() || chatLoading} aria-label="发送追问"><Send size={17}/></button></form>
                   </div>}
                   <div className="result-footer"><span>{displayTime(analysis.generatedAt)}</span></div></>}
-              </div>
-              </div>
-            </section>
-          </div>
-
-        </main>
-      </div>
+            </div>
+          </section>
+          <section id="draft-panel" role="tabpanel" aria-labelledby="draft-tab" className="studio-panel" hidden={tab !== "draft"}>
+            <div className="studio-panel-heading"><div><h2>报告草稿</h2><p>{studyCaption || "当前检查"}{analysis ? (reviewed ? " · 已复核" : " · 待复核") : " · 人工记录"}</p></div>
+              <button aria-label={draftEditing ? "完成编辑" : "编辑草稿"} title={draftEditing ? "完成编辑" : "编辑草稿"}
+                disabled={busy || pdfExporting} onClick={() => {
+                  setDraftEditing(!draftEditing);
+                  if (!draftEditing) window.requestAnimationFrame(() => (analysis ? document.getElementById("draft-findings") : observationInput.current)?.focus());
+                }}>{draftEditing ? <Check size={17}/> : <Pencil size={16}/>}</button>
+            </div>
+            <div className="studio-panel-content studio-draft-preview">
+              {analysis ? <ReportDraftEditor value={draftSections} editing={draftEditing} onChange={next => { setDraftSections(next); setReviewed(false); setPdfError(""); }}
+                exporting={pdfExporting}/> : <section><h3><label htmlFor="studio-observation">影像所见</label></h3>
+                {draftEditing ? <textarea id="studio-observation" ref={observationInput} rows={5} maxLength={4000} value={observations} placeholder="记录观察到的位置、范围和形态"
+                  onChange={event => editInput(setObservations, event.target.value)}/> : <p>{observations || "点右上角铅笔记录人工所见。"}</p>}
+              </section>}
+              {reviewItems.length > 0 && <section className="studio-review-list"><h3>复核要点</h3>
+                {reviewItems.map(text => <label key={text}><input type="checkbox" checked={checkedItems.includes(text)} onChange={() => {
+                  setCheckedItems(current => current.includes(text) ? current.filter(item => item !== text) : [...current, text]);
+                }}/><span>{text}</span></label>)}
+              </section>}
+              {analysis && <label className="review-checkbox"><input type="checkbox" checked={reviewed} disabled={pdfExporting || !draft.trim()} onChange={event => setReviewed(event.target.checked)}/>
+                <span>我已对照原始资料复核本草稿。</span></label>}
+              {pdfError && <p className="draft-export-error" role="alert">{pdfError}</p>}
+            </div>
+            <div className="studio-panel-footer">
+              {analysis && <button disabled={pdfExporting || !draft.trim()} onClick={() => void exportReport()}>完整记录 TXT</button>}
+              <button disabled={!analysis || !draft.trim() || pdfExporting} title={analysis ? "导出报告 PDF" : "完成分析后可导出报告"} aria-label="导出报告 PDF"
+                onClick={() => void exportPdf()}>{pdfExporting ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}
+                {pdfExporting ? "正在生成…" : "导出草稿"}</button>
+            </div>
+          </section>
+        </aside>
+      </main>
       {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
         <section ref={helpModal} className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
           <button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button>
@@ -812,7 +829,7 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
           <ol className="help-steps" data-help-motion>
             <li><strong>上传影像</strong><p>您可添加同次检查的 X 光片（最多 4 张），也可选择教学示例。部位由系统自动识别，补充信息可选。</p></li>
             <li><strong>开始分析</strong><p>您勾选按钮上方的资料使用授权后，点击“开始 AI 辅助分析”。页面若提示缺项或待核对，您可点击主按钮前往处理。</p></li>
-            <li><strong>核对与导出</strong><p>医师需在“报告草稿”中核对、修改并确认复核。您可点击“导出完整记录”保存 TXT 文件。</p></li>
+            <li><strong>核对与导出</strong><p>医师需在“报告草稿”中核对、修改并确认复核。复核后可导出 PDF 草稿或完整 TXT 记录。</p></li>
           </ol>
           <details className="help-details">
             <summary>文件要求与其他说明</summary>
@@ -820,7 +837,6 @@ export default function WorkbenchClient({ request, WorkbenchMotion, BrandLink, h
             <p>工作台仅支持普通 X 光，不支持 CT、MRI、乳腺摄影、牙科专用影像或透视。类别不支持、不可读或部位冲突的影像需更换或补正；资料待确认时，您需对照原图核实后继续。</p>
             <p>无影像时，您需选择检查部位、填写人工观察并确认授权，系统仅整理文字。资料更改后，旧结果与追问会清除，您需重新授权并分析。草稿修改后，原复核勾选会清除；导出文件保留当前复核状态，不含追问对话。</p>
             <p>图片在提交前仅由{host === "web" ? "浏览器" : "本机"}处理，原 DICOM 和文件元数据不会提交；画面内的个人信息需您自行遮除。各模型接收的内容见右上角“AI 分析流程”。</p>
-            <p className="font-attribution">中文字体：MiSans · 西文字体：IBM Plex Sans</p>
           </details>
           <div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p>您需先遮除姓名等个人信息。提交后，资料会发送至 {destination}；{host === "web" ? "本站" : "桌面版"}不持久保存病例，模型服务按各自政策处理。</p></div>
           <p className="help-limit" data-help-motion>当前版本仅供教学科研，未经临床验证，不能用于真实患者的诊断、分诊或治疗决策。</p>

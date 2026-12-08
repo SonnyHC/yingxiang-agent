@@ -2,7 +2,6 @@ import { type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@/app/app-styles.css';
 import WorkbenchClient from '@/app/workbench/workbench-client';
-import WorkbenchMotion from '@/components/workbench-motion';
 import { openExternal, saveFile } from '../bridge';
 import { requestDesktop } from './transport';
 
@@ -22,9 +21,10 @@ function openReference(event: MouseEvent) {
   }
 }
 
-root.addEventListener('click', openReference);
-root.addEventListener('auxclick', openReference);
+// The example picker renders its source links in a dialog portal outside #root.
+document.addEventListener('click', openReference);
+document.addEventListener('auxclick', openReference);
 createRoot(root).render(
   <WorkbenchClient host="desktop" request={requestDesktop} BrandLink={WorkbenchLink}
-    WorkbenchMotion={WorkbenchMotion} saveFile={saveFile} />
+    saveFile={saveFile} />
 );

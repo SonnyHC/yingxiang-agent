@@ -8,13 +8,14 @@ import "./example-cases.css";
 
 export type { ExampleCase } from "@/lib/example-cases";
 
-export default function ExampleCases({ onSelect, disabled = false }: {
+export default function ExampleCases({ onSelect, disabled = false, hideHeading = false }: {
   onSelect: (example: ExampleCase) => void;
   disabled?: boolean;
+  hideHeading?: boolean;
 }) {
   const uid = useId();
-  return <section className="example-cases" aria-labelledby={`${uid}-title`}>
-    <header className="ec-heading"><h3 id={`${uid}-title`}><Images size={16} aria-hidden="true"/>载入教学示例</h3></header>
+  return <section className="example-cases" aria-labelledby={hideHeading ? undefined : `${uid}-title`} aria-label={hideHeading ? "可载入的公开影像" : undefined}>
+    {!hideHeading && <header className="ec-heading"><h3 id={`${uid}-title`}><Images size={16} aria-hidden="true"/>载入教学示例</h3></header>}
     
     <ul className="ec-list">{EXAMPLE_CASES.map((example, index) => <li key={example.id} className="ec-card">
       <button type="button" className="ec-select" disabled={disabled} aria-label={`载入${example.title}示例`} aria-describedby={`${uid}-description-${index}`} onClick={() => {
