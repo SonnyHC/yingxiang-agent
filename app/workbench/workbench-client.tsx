@@ -1,18 +1,20 @@
 "use client";
-import { useEffect, useRef, useState, type ComponentType, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { ReadingChat, type ReadingMessage } from "@/components/reading-chat";
+import { normalizeRegion, type ImageRegion } from "@/lib/region-selection";
 import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
 import { downloadReportFile, type SaveReportFile } from "@/lib/report-file";
 import type { ExampleCase } from "@/lib/example-cases";
 import StudyReviewPanel from "@/components/study-review-panel";
-import type { AnalyzeInput, AnalysisProgress, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
+import type { AnalyzeInput, AnalysisProgress, ChatInput, ChatResult, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
 import RadiographUploader, { type UploadedRadiograph } from "@/components/radiograph-uploader";
 import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, RADIOGRAPHY_PROFILES, type BodyPart } from "@/lib/radiography";
 import {
   ArrowRight, BookOpen, Check, CheckCheck,
   ChevronDown, CircleHelp, ClipboardCheck,
   Download, FileText, Focus, Info, Layers3, LoaderCircle, PanelRight, Pencil,
-  LockKeyhole, MessageSquare, RotateCcw, ScanLine, Send, ShieldCheck,
+  LockKeyhole, ChevronLeft, Ellipsis, RotateCcw, ScanLine, ShieldCheck,
   X,
 } from "lucide-react";
 
@@ -25,13 +27,10 @@ type WorkbenchProps = {
 };
 
 type Mode = "demo" | "live";
-const inspectorTabs = [
-  { id: "details", label: "病例资料" }, { id: "findings", label: "AI 分析" }, { id: "draft", label: "报告" },
-] as const;
-type InspectorTab = (typeof inspectorTabs)[number]["id"];
+type InspectorTab = "conversation" | "details" | "findings" | "draft";
+type ChatTurn = { question: ReadingMessage; intent: "ask" | "teach" };
 type ModelStatus = { role: "vision" | "review"; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
 type Status = { configured: boolean; model: string; provider: string; reason?: string; pipeline?: "single" | "dual"; models?: ModelStatus[]; dataRecipients?: string[] };
-type Message = { role: "user" | "assistant"; content: string; model?: string; usesImage?: boolean };
 type Analysis = {
   mode: Mode; model: string; generatedAt: string;
   outputStyle?: "concise";
@@ -105,7 +104,7 @@ function assertAnalysis(value: unknown, input: AnalyzeInput): asserts value is A
   }
 }
 const EMPTY_STATUS: Status = { configured: false, model: "", provider: "DeepSeek" };
-const CHAT_SUGGESTIONS = ["请解释主要影像观察与鉴别思路之间的联系。", "哪些结论仍缺乏依据，为什么不能确定？", "请说明优先人工复核事项的原因。"];
+
 
 function imageInputLabel(hasImages: boolean, usesImage?: boolean) {
   if (!hasImages || usesImage === false) return "仅文字，未读取影像";
@@ -149,7 +148,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [supplementaryOpen, setSupplementaryOpen] = useState(true);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [studyConfirmed, setStudyConfirmed] = useState(false);
-  const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number } | null>(null);
+  const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number; turn?: ChatTurn } | null>(null);
   const [draftSections, setDraftSections] = useState<DraftSections>({ ...EMPTY_DRAFT });
   const draft = joinDraft(draftSections);
   const [pdfExporting, setPdfExporting] = useState(false);
@@ -166,12 +165,18 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [error, setError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [inputNotice, setInputNotice] = useState("");
-  const [tab, setTab] = useState<InspectorTab>("details");
+  const [tab, setTab] = useState<InspectorTab>("conversation");
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [showChat, setShowChat] = useState(false);
+  const [region, setRegion] = useState<ImageRegion | null>(null);
+  const [locateRegion, setLocateRegion] = useState<{ region: ImageRegion; revision: number } | null>(null);
+  const [selectRegionRequest, setSelectRegionRequest] = useState(0);
+  const [teaching, setTeaching] = useState(false);
+  const [showConsent, setShowConsent] = useState(false);
+  const [chatStudy, setChatStudy] = useState<ResolvedStudy>();
+  const [draftModified, setDraftModified] = useState(false);
   const [draftEditing, setDraftEditing] = useState(false);
   const [checkedItems, setCheckedItems] = useState<string[]>([]);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<ReadingMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -179,7 +184,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const workbenchRoot = useRef<HTMLDivElement>(null);
   const requestVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
-  const chatBottom = useRef<HTMLDivElement>(null);
+  const chatConsent = useRef<HTMLInputElement>(null);
   const supplementaryDetails = useRef<HTMLDetailsElement>(null);
   const consentInput = useRef<HTMLInputElement>(null);
   const configurationButton = useRef<HTMLButtonElement>(null);
@@ -194,7 +199,9 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
   const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
-  const resolvedStudy = analysis?.study;
+  const resolvedStudy = analysis?.study ?? chatStudy;
+  const hasDraft = Boolean(analysis || draftModified);
+  const imageIndex = images.findIndex(item => item.id === region?.imageId) + 1;
   const displayStudy = resolvedStudy ?? { bodyPart, anatomy: anatomy || "不明", laterality, projection };
   const displayImages = images.map((image) => ({ ...image, projection: resolvedStudy?.images.find((entry) => entry.id === image.id)?.projection ?? image.projection }));
   const examLabel = [displayStudy.bodyPart, displayStudy.anatomy === displayStudy.bodyPart ? "" : displayStudy.anatomy, `侧别：${displayStudy.laterality}`].filter(Boolean).join(" · ");
@@ -234,7 +241,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     if (busy) return;
     if (consent) setConsentNotice("示例资料已替换，原授权已撤销。");
     setSupplementaryOpen(true);
-    clearResult(); setConsent(false); setImages([]); setInputNotice("");
+    clearResult(); setTab("conversation"); setConsent(false); setImages([]); setInputNotice("");
     const group = BODY_PARTS.includes(example.bodyPart as BodyPart) ? example.bodyPart as BodyPart : "部位不明";
     const exampleProfile = RADIOGRAPHY_PROFILES[group];
     setBodyPart(group); setAnatomy(exampleProfile.anatomies.includes(example.anatomy) ? example.anatomy : exampleProfile.allowCustomAnatomy ? example.anatomy.slice(0, 40) : "");
@@ -286,10 +293,6 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     return () => { cancelled = true; activeController.current?.abort(); };
   }, [request]);
   useEffect(() => {
-    if (tab !== "findings" || !showChat || !inspectorOpen) return;
-    if (messages.length) chatBottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
-  }, [messages, tab, showChat, inspectorOpen]);
-  useEffect(() => {
     if (!analysis && !pendingReview && !error && !loading) return;
     resultHeading.current?.focus({ preventScroll: true });
   }, [analysis, pendingReview, error, loading]);
@@ -336,15 +339,11 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     };
   }, [helpOpen]);
 
-  function navigateInspectorTabs(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const current = inspectorTabs.findIndex(item => item.id === tab);
-    const index = event.key === "Home" ? 0 : event.key === "End" ? inspectorTabs.length - 1
-      : (current + (event.key === "ArrowRight" ? 1 : -1) + inspectorTabs.length) % inspectorTabs.length;
-    const next = inspectorTabs[index].id;
-    setTab(next);
-    document.getElementById(`${next}-tab`)?.focus();
+  function handleRegionChange(next: ImageRegion | null) {
+    setRegion(next);
+    if (next && !pendingReview) {
+      setInspectorOpen(true); setTab("conversation");
+    }
   }
 
   function clearResult() {
@@ -355,11 +354,14 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setProgress([]); setRunOutcome("idle"); setElapsedMs(0);
     setExampleLoading(false); setPendingExampleFile(null);
     setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setError(""); setUploadError("");
-    setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setShowChat(false); setCheckedItems([]);
+    setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setCheckedItems([]);
+    setRegion(null); setLocateRegion(null); setTeaching(false); setShowConsent(false);
+    setChatStudy(undefined); setDraftModified(false);
+    if (hasDraft) setDraftEditing(false);
   }
   function invalidateInput() {
     if (consent) setConsentNotice("检查资料已更改，原授权已撤销。");
-    if (analysis || pendingReview || loading || chatLoading) setInputNotice("检查资料已修改，请重新分析。原结果与追问已清除，请重新确认资料使用授权后提交。");
+    if (analysis || messages.length || pendingReview || loading || chatLoading) setInputNotice("检查资料已修改，请重新分析。原结果与追问已清除，请重新确认资料使用授权后提交。");
     clearResult(); setConsent(false);
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
@@ -404,7 +406,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     };
   }
   // A review belongs to one exact request snapshot, never to subsequently edited state.
-  function acceptStudyReview(statusCode: number, data: { code?: string; studyReview?: StudyReview }, input: AnalyzeInput, version: number) {
+  function acceptStudyReview(statusCode: number, data: { code?: string; studyReview?: StudyReview }, input: AnalyzeInput, version: number, turn?: ChatTurn) {
     const candidate = data.studyReview;
     const confirmation = statusCode === 409 && data.code === "STUDY_CONFIRMATION_REQUIRED";
     const rejection = statusCode === 422 && ["IMAGE_NOT_SUPPORTED", "IMAGE_UNREADABLE", "STUDY_MISMATCH"].includes(data.code ?? "");
@@ -423,18 +425,38 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       ...candidate, suggestedStudy, status: canConfirm ? "needs_confirmation" : "rejected",
       reason: confirmation && !canConfirm ? "核对记录不完整，或类别与可读性尚未明确，不能通过确认继续。请修改资料后重新提交。" : candidate.reason,
     };
-    setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setMessages([]); setChatInput(""); setChatError("");
-    setTab("findings"); setInspectorOpen(true); setShowChat(false);
-    setStudyConfirmed(false); setPendingReview({ review, input, version });
+    setChatError(""); setError("");
+    setTab("findings"); setInspectorOpen(true);
+    setStudyConfirmed(false); setPendingReview({ review, input, version, turn });
     setRunOutcome(canConfirm ? "confirmation" : "rejected");
     return true;
   }
+  function finishAnalysis(result: Analysis) {
+    const generated = splitDraft(result.report.draft);
+    // Preserve accepted replies and manual edits across a full-film run.
+    if (!draftModified) setDraftSections(generated);
+    else if (!analysis) setDraftSections(current => ({
+      findings: [generated.findings, current.findings].filter(Boolean).join("\n\n"),
+      impression: [generated.impression, current.impression].filter(Boolean).join("\n\n"),
+      limitations: [generated.limitations, current.limitations].filter(Boolean).join("\n\n"),
+    }));
+    const trace = result.collaboration;
+    setMessages(current => [...current.filter(message => !message.analysisSummary), {
+      role: "assistant", analysisSummary: true, content: result.report.summary, model: result.model,
+      usesImage: trace?.review.usesImage ?? hasImages,
+      review: trace && !trace.isDemo ? { initial: trace.initial.summary, review: trace.review.agreements.join("；") || result.report.summary } : undefined,
+    }]);
+    setAnalysis(result); setCheckedItems([]); setReviewed(false); setPdfError("");
+    setTab("conversation"); setRunOutcome("complete"); setSupplementaryOpen(false);
+  }
   async function submitAnalysis(input: AnalyzeInput) {
-    setTab("findings"); setInspectorOpen(true); setDraftEditing(false);
-    clearResult(); setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true); setRunOutcome("running");
+    setTab("conversation"); setInspectorOpen(true); setDraftEditing(false);
+    setProgress([]); setElapsedMs(0); setPendingReview(null); setError(""); setChatError("");
+    setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true); setRunOutcome("running");
 
+    // eslint-disable-next-line react-hooks/purity -- Elapsed time starts in the submit handler.
     runStartedAt.current = performance.now();
-    const version = requestVersion.current;
+    const version = ++requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
     let timedOut = false;
     // A hard ceiling also covers a connection that never closes after a terminal event.
@@ -491,7 +513,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           throw new Error(finalEvent.error || "本次处理未完成，请重试。");
         }
         if (!response.ok) throw new Error("本次处理响应失败，未采用报告。");
-        setAnalysis(finalEvent.analysis); setDraftSections(splitDraft(finalEvent.analysis.report.draft)); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
+        finishAnalysis(finalEvent.analysis);
       } else {
         // Compatibility with JSON servers; no inferred stage or provider-call success.
         const data = await readBoundedJSON(response, controller.signal) as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
@@ -501,7 +523,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           throw new Error(data.error || "本次分析未完成，请重试。");
         }
         assertAnalysis(data, input);
-        setAnalysis(data); setDraftSections(splitDraft(data.report.draft)); setTab("findings"); setRunOutcome("complete"); setSupplementaryOpen(false);
+        finishAnalysis(data);
       }
     } catch (err) {
       if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
@@ -527,8 +549,15 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           const region = studyReviewRegion.current;
           focusInput(region?.querySelector<HTMLElement>("select:not(:disabled), input:not(:disabled), button:not(:disabled)") ?? region);
         });
-      } else if (actionBlocker.target === "configuration") focusInput(configurationButton.current);
-      else if (actionBlocker.target === "consent") focusInput(consentInput.current);
+      } else if (actionBlocker.target === "configuration") {
+        setTab("details");
+        window.requestAnimationFrame(() => focusInput(configurationButton.current));
+      } else if (actionBlocker.target === "consent") {
+        if (tab === "conversation") {
+          setShowConsent(true);
+          window.requestAnimationFrame(() => chatConsent.current?.focus());
+        } else focusInput(consentInput.current);
+      }
       else revealSupplementary(actionBlocker.target);
       return;
     }
@@ -556,7 +585,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setLaterality(selection.laterality as (typeof LATERALITY_OPTIONS)[number]);
     setImages((current) => current.map((image) => ({ ...image, projection: views.get(image.id) ?? image.projection })));
     // Pass callback values directly: React state above is not synchronously updated.
-    void submitAnalysis(input);
+    if (pendingReview.turn) void submitChat(input, pendingReview.turn);
+    else void submitAnalysis(input);
   }
   function dismissStudyReview() {
     clearResult(); setConsent(false);
@@ -564,43 +594,88 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setInputNotice("请核实并修改检查资料，重新确认授权后提交。");
     revealSupplementary("body-part");
   }
-  async function sendChat(event?: React.FormEvent, suggested?: string) {
-    event?.preventDefault();
-    const content = (suggested ?? chatInput).trim();
-    if (!content || busy || !analysis || !consent) return;
-    const baseInput = payload();
-    const input: AnalyzeInput = resolvedStudy ? { ...baseInput, bodyPart: resolvedStudy.bodyPart, anatomy: resolvedStudy.anatomy, laterality: resolvedStudy.laterality, projection: resolvedStudy.projection, autoDetectStudy: false,
-      images: baseInput.images?.map((image) => ({ ...image, projection: resolvedStudy.images.find((entry) => entry.id === image.id)?.projection ?? image.projection })) } : baseInput;
-    const next: Message[] = [...messages, { role: "user", content }];
-    // eslint-disable-next-line react-hooks/purity -- This clock is read only in an event/request callback, never during render.
-    const chatStartedAt = performance.now();
-    setChatLoading(true); setChatError(""); setChatInput("");
-    const version = requestVersion.current;
+  function sendChat() {
+    const content = chatInput.trim();
+    if (!content || busy || statusLoading) return;
+    if (actionBlocker) { void analyze(); return; }
+    const base = payload();
+    const input: AnalyzeInput = resolvedStudy ? {
+      ...base, bodyPart: resolvedStudy.bodyPart, anatomy: resolvedStudy.anatomy, laterality: resolvedStudy.laterality,
+      projection: resolvedStudy.projection, autoDetectStudy: false,
+      images: base.images?.map(image => ({ ...image, projection: resolvedStudy.images.find(entry => entry.id === image.id)?.projection ?? image.projection })),
+    } : base;
+    void submitChat(input, {
+      intent: teaching ? "teach" : "ask",
+      question: { role: "user", content, region: region ?? undefined, imageIndex: region ? imageIndex : undefined },
+    });
+  }
+  async function submitChat(input: AnalyzeInput, turn: ChatTurn) {
+    const selection = turn.question.region;
+    const source = images.find(image => image.id === selection?.imageId);
+    if (selection && !source) { setChatError("请选择本次检查中的影像区域。"); return; }
+    const history = [...messages, turn.question];
+    const body: ChatInput = {
+      ...input, intent: turn.intent,
+      region: selection && source ? { id: selection.id, imageId: selection.imageId, ...normalizeRegion(selection, source) } : undefined,
+      messages: history.slice(-16).map(({ role, content }) => ({ role, content: content.slice(0, 6000) })),
+      reportContext: analysis || draft ? JSON.stringify({
+        draft, summary: analysis?.report.summary, findings: analysis?.report.findings,
+        differentials: analysis?.report.differentials, collaboration: analysis?.collaboration,
+      }).slice(0, 20000) : undefined,
+    };
+    setTab("conversation"); setPendingReview(null); setStudyConfirmed(input.studyConfirmed === true);
+    setMessages(history); setChatLoading(true); setChatInput(""); setChatError(""); setInputNotice(""); setError("");
+    const version = ++requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
     try {
-      const reportContext = JSON.stringify({ label: "当前分析及用户编辑草稿，均为待人工复核上下文", summary: analysis.report.summary, findings: analysis.report.findings, differentials: analysis.report.differentials, collaboration: analysis.collaboration, draft }).slice(0, 20000);
-      const response = await request("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, messages: next.map(({ role, content }) => ({ role, content })), reportContext }), signal: controller.signal });
-      const data = await readBoundedJSON(response, controller.signal) as { reply: string; error?: string; model?: string; usesImage?: boolean; code?: string; studyReview?: StudyReview };
-      if (controller.signal.aborted || requestVersion.current !== version) return;
+      const response = await request("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
+      const data = await readBoundedJSON(response, controller.signal) as ChatResult & { error?: string; code?: string; studyReview?: StudyReview };
+      if (requestVersion.current !== version || controller.signal.aborted) return;
       if (!response.ok) {
-        // eslint-disable-next-line react-hooks/purity -- This clock is read only in an event/request callback, never during render.
-        if (acceptStudyReview(response.status, data, input, version)) { setProgress([]); setElapsedMs(performance.now() - chatStartedAt); return; }
-        throw new Error(data.error || "追问未完成，请重试。");
+        if (acceptStudyReview(response.status, data, input, version, turn)) {
+          setMessages(messages); setChatInput(turn.question.content); setProgress([]); setElapsedMs(0); return;
+        }
+        throw new Error(data.error || "提问未完成，请重试。");
       }
-      setMessages([...next, { role: "assistant", content: data.reply, model: data.model, usesImage: data.usesImage }]);
+      if (!data.reply?.trim()) throw new Error("未收到回答，请重试。");
+      if (data.study) setChatStudy(data.study);
+      setMessages([...history, {
+        role: "assistant", content: data.reply, model: data.model, usesImage: data.usesImage,
+        region: selection, imageIndex: turn.question.imageIndex,
+        review: data.initial ? {
+          initial: data.initial.model + " · " + data.initial.summary,
+          review: data.model + (data.usesImage ? " · " : "（文字复核） · ") + (data.reply.match(/^[^。！？\n]*[。！？]?/)?.[0] || data.reply),
+        } : undefined,
+      }]);
     } catch (err) {
       if (controller.signal.aborted || requestVersion.current !== version) return;
-      setChatError(err instanceof Error ? err.message : "追问未完成，请稍后重试。"); setChatInput(content);
-    } finally { if (requestVersion.current === version) { setChatLoading(false); activeController.current = null; } }
+      setMessages(messages); setChatError(err instanceof Error ? err.message : "提问未完成，请重试。");
+      setChatInput(turn.question.content);
+    } finally {
+      if (requestVersion.current === version) { setChatLoading(false); activeController.current = null; }
+    }
+  }
+  function cancelChat() {
+    requestVersion.current += 1; activeController.current?.abort(); activeController.current = null;
+    setChatInput(messages.at(-1)?.content ?? ""); setMessages(messages.slice(0, -1)); setChatLoading(false);
+  }
+  function addReply(index: number) {
+    const reply = messages[index];
+    if (reply?.role !== "assistant" || reply.added || busy) return;
+    const prefix = reply.region ? `图 ${reply.imageIndex} · 圈选 ${reply.region.id}｜` : "";
+    const findings = [hasDraft ? draftSections.findings : observations, prefix + reply.content].filter(Boolean).join("\n\n");
+    setDraftSections({ ...draftSections, findings });
+    setDraftModified(true); setReviewed(false); setPdfError(""); setCheckedItems([]);
+    setMessages(current => current.map((message, i) => i === index ? { ...message, added: true } : message));
   }
   async function exportPdf() {
-    if (!analysis || pdfExporting || !draft.trim()) return;
+    if (pdfExporting || !draft.trim()) return;
     const version = requestVersion.current;
     setPdfExporting(true); setPdfError("");
     try {
       const { downloadReportPdf } = await import("@/lib/report-pdf");
       await downloadReportPdf({
-        generatedAt: displayTime(analysis.generatedAt),
+        generatedAt: displayTime(analysis?.generatedAt ?? new Date().toISOString()),
         metadata: [
           { label: "检查部位", value: [displayStudy.bodyPart, displayStudy.anatomy, displayStudy.laterality].join(" · ") },
           { label: "体位", value: projectionLabel(displayStudy.projection) },
@@ -608,19 +683,19 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           ...displayImages.map((image, index) => ({ label: `影像 ${index + 1}`, value: `${projectionLabel(image.projection)} · ${image.width} × ${image.height} px${image.redacted ? " · 已应用本地遮盖" : ""}` })),
         ],
         draft: { ...draftSections }, reviewed,
-        priorities: reviewPriorities.map(item => item.text), limitations: analysis.report.limitations,
-        references: analysis.report.references,
+        priorities: reviewPriorities.map(item => item.text), limitations: analysis?.report.limitations ?? [],
+        references: analysis?.report.references ?? [],
       }, () => requestVersion.current === version, saveFile);
     } catch (cause) { if (version === requestVersion.current) setPdfError(cause instanceof Error ? cause.message : "PDF 导出失败，请重试或导出 TXT。"); }
     finally { setPdfExporting(false); }
   }
   async function exportReport() {
-    if (!analysis || !draft.trim()) return;
-    const { report } = analysis;
-    const trace = analysis.collaboration;
+    if (!draft.trim()) return;
+    const report = analysis?.report ?? { priorityReview: reviewItems, questions: [], limitations: [], references: [] };
+    const trace = analysis?.collaboration;
     const collaborationText = trace ? ["", "【初读与复核记录】", trace.isDemo ? "预设文本协作示例，未调用模型、未分析影像。" : "以下保留两阶段输出，不代表独立诊断或临床验证。", `初读模型：${trace.initial.model}`, `初读输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.initial.usesImage)}`, `初读总结：${trace.initial.summary}`, "初读质量限制：", ...trace.initial.quality.map((item) => `· ${item}`), "初读观察：", ...trace.initial.findings.map((item) => `· ${item.region}：${item.observation}\n  依据：${item.basis}\n  待核实：${item.uncertainty}`), "初读局限：", ...trace.initial.limitations.map((item) => `· ${item}`), `复核模型：${trace.review.model}`, `复核输入：${trace.isDemo ? "预设文本" : imageInputLabel(hasImages, trace.review.usesImage)}`, "一致意见（不等于事实已证实）：", ...trace.review.agreements.map((item) => `· ${item}`), "分歧与处理建议：", ...(trace.review.disagreements.length ? trace.review.disagreements.map((item) => `· ${item.topic}\n  初读：${item.initial}\n  复核：${item.review}\n  人工核实：${item.action}`) : ["未列出分歧，不代表结果正确。"]), "仍无法确定：", ...trace.review.unresolved.map((item) => `· ${item}`)] : [];
-    const content = ["普通 X 光辅助阅片记录", "阅片搭子 · 教学科研原型", "", `运行模式：${analysis.mode === "demo" ? "预设文本示例，未进行图像推理" : "实时模型辅助分析"}`, `模型：${analysis.model}`, `生成时间：${displayTime(analysis.generatedAt)}`, `检查部位：${displayStudy.bodyPart}`, `具体部位：${displayStudy.anatomy}`, `左右侧：${displayStudy.laterality}`, `检查整体体位：${projectionLabel(displayStudy.projection)}`, `检查资料来源：${resolvedStudy?.source === "model" ? "模型自动识别，仍需医师核实" : "用户提供资料"}`, `部位确认：${studyConfirmed ? "用户已核对并确认检查资料（不代表模型核对正确）" : "未经过额外人工部位确认"}`, `输入方式：${hasImages ? `${images.length} 张影像与文字` : "仅人工观察文字，未读取影像像素"}`, ...displayImages.map((image, index) => `影像 ${index + 1}（${image.id}）：${projectionLabel(image.projection)}，处理尺寸 ${image.width} × ${image.height} px${image.sourceFormat === "dicom" ? "，DICOM 在本地解码并重绘为 JPEG" : ""}`), `人工复核状态：${reviewed ? "用户已勾选人工复核（不代表医师签署）" : "尚未人工复核"}`, "", "【报告草稿】", draft, ...collaborationText, "", "【优先复核】", ...report.priorityReview.map((item) => `· ${item}`), "", "【待使用者补充的信息】", ...report.questions.map((item) => `· ${item}`), "", "【局限与不确定性】", ...report.limitations.map((item) => `· ${item}`), "", "【参考资料】", ...report.references.map((item) => `${item.title}\n${item.url}\n${item.note}`), "", "本文件为教学科研辅助内容，不构成正式影像报告或诊断结论。最终判断须由具备资质的医师完成。"].join("\n");
-    const filename = `阅片搭子_${analysis.mode === "demo" ? "教学示例" : "辅助报告"}_${new Date().toISOString().slice(0, 10)}.txt`;
+    const content = ["普通 X 光辅助阅片记录", "阅片搭子 · 教学科研原型", "", `运行模式：${!analysis ? "对话整理" : analysis.mode === "demo" ? "预设文本示例，未进行图像推理" : "实时模型辅助分析"}`, `模型：${analysis?.model ?? [...new Set(messages.filter(m => m.added).map(m => m.model))].join("、")}`, `生成时间：${displayTime(analysis?.generatedAt ?? new Date().toISOString())}`, `检查部位：${displayStudy.bodyPart}`, `具体部位：${displayStudy.anatomy}`, `左右侧：${displayStudy.laterality}`, `检查整体体位：${projectionLabel(displayStudy.projection)}`, `检查资料来源：${resolvedStudy?.source === "model" ? "模型自动识别，仍需医师核实" : "用户提供资料"}`, `部位确认：${studyConfirmed ? "用户已核对并确认检查资料（不代表模型核对正确）" : "未经过额外人工部位确认"}`, `输入方式：${hasImages ? `${images.length} 张影像与文字` : "仅人工观察文字，未读取影像像素"}`, ...displayImages.map((image, index) => `影像 ${index + 1}（${image.id}）：${projectionLabel(image.projection)}，处理尺寸 ${image.width} × ${image.height} px${image.sourceFormat === "dicom" ? "，DICOM 在本地解码并重绘为 JPEG" : ""}`), `人工复核状态：${reviewed ? "用户已勾选人工复核（不代表医师签署）" : "尚未人工复核"}`, "", "【报告草稿】", draft, ...collaborationText, "", "【优先复核】", ...report.priorityReview.map((item) => `· ${item}`), "", "【待使用者补充的信息】", ...report.questions.map((item) => `· ${item}`), "", "【局限与不确定性】", ...report.limitations.map((item) => `· ${item}`), "", "【参考资料】", ...report.references.map((item) => `${item.title}\n${item.url}\n${item.note}`), "", "本文件为教学科研辅助内容，不构成正式影像报告或诊断结论。最终判断须由具备资质的医师完成。"].join("\n");
+    const filename = `阅片搭子_${analysis?.mode === "demo" ? "教学示例" : "辅助报告"}_${new Date().toISOString().slice(0, 10)}.txt`;
     const version = requestVersion.current;
     setPdfError("");
     try {
@@ -672,16 +747,49 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
         <section className="studio-imaging" aria-label="影像序列与阅片区">
           <RadiographUploader value={images} onChange={changeImages} projections={profile.projections}
             onError={setUploadError} onProcessingChange={changeProcessing} onSelectExample={loadExample}
+            region={region} onRegionChange={handleRegionChange} locateRegion={locateRegion} selectRegionRequest={selectRegionRequest}
             examplesDisabled={busy} studyLabel={studyLabel} studyProjection={displayStudy.projection}/>
           {(exampleLoading || uploadError) && <p className="studio-image-notice" role={uploadError ? "alert" : "status"}>{uploadError || "正在载入公开示例…"}</p>}
         </section>
         <aside id="studio-inspector" aria-label="检查侧栏" className="studio-inspector" hidden={!inspectorOpen}>
-          <div className="studio-tabs" role="tablist" aria-label="检查内容" onKeyDown={navigateInspectorTabs}>
-            {inspectorTabs.map(item => <button key={item.id} id={`${item.id}-tab`} role="tab"
-              tabIndex={item.id === tab ? 0 : -1} aria-selected={item.id === tab} aria-controls={`${item.id}-panel`}
-              onClick={() => setTab(item.id)}>{item.label}</button>)}
-          </div>
-          <section id="details-panel" role="tabpanel" aria-labelledby="details-tab" className="studio-panel" hidden={tab !== "details"}>
+          {tab === "conversation" ? <>
+            <div className="reading-header">
+              <h2>阅片助手</h2>
+              <button aria-label="报告" onClick={() => setTab("draft")}><FileText size={16}/>报告{hasDraft && <span className="reading-draft-dot"/>}</button>
+              <details className="reading-more" onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }} onKeyDown={event => { if (event.key === "Escape") event.currentTarget.open = false; }}>
+                <summary aria-label="更多操作" title="更多操作"><Ellipsis size={19}/></summary>
+                <div>
+                  <button onClick={supplementInputs}>补充病史</button>
+                  {(analysis || pendingReview || loading || error) && <button onClick={() => setTab("findings")}>{pendingReview ? "核对资料" : "分析详情"}</button>}
+                  <button onClick={() => setHelpOpen(true)}>使用说明</button>
+                </div>
+              </details>
+            </div>
+            <button type="button" className="reading-case" aria-label="病例资料" onClick={() => setTab("details")}>
+              <span>{[studyCaption, hasImages ? `${images.length} 张影像` : "病例资料"].filter(Boolean).join(" · ")}</span><ChevronDown size={16}/>
+            </button>
+            <ReadingChat messages={messages} input={chatInput} onInput={setChatInput} region={region} imageIndex={imageIndex}
+              onFullAnalysis={() => void analyze()} onSend={sendChat} onLocal={() => setSelectRegionRequest(n => n + 1)}
+              onAttach={() => workbenchRoot.current?.querySelector<HTMLInputElement>(".ru-file-input")?.click()}
+              teaching={teaching} onTeaching={() => setTeaching(current => !current)} onClearRegion={() => setRegion(null)}
+              onLocate={selected => setLocateRegion(current => ({ region: selected, revision: (current?.revision ?? 0) + 1 }))}
+              onAdd={addReply} onDetails={() => setTab("findings")} busy={busy || statusLoading} hasImages={hasImages}
+              footer={showConsent && !consent && <label className="reading-consent">
+                <input ref={chatConsent} type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setConsentNotice(""); }}/>
+                <span>我确认教学资料已获授权并脱敏，同意发送至 {destination} 处理，结果交由医师复核。勾选后请再次提交。</span>
+              </label>}>
+              {pendingReview && <button className="secondary-button" onClick={() => setTab("findings")}>核对检查资料</button>}
+              {(error || chatError) && <p className="error-message" role="alert">{error || chatError}</p>}
+              {inputNotice && <p role="status" className="reading-notice">{inputNotice}</p>}
+              {loading && <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>}
+              {(chatLoading || loading) && <div className="reading-wait" role="status"><LoaderCircle size={14} className="spin"/>{loading ? "正在分析全片…" : "正在核对资料并生成回答…"}
+                <button onClick={loading ? cancelAnalysis : cancelChat}>{loading ? "取消分析" : "取消提问"}</button>
+              </div>}
+            </ReadingChat>
+          </> : <button className="reading-back" onClick={() => setTab("conversation")}><ChevronLeft size={16}/>返回阅片助手</button>}
+          <section id="details-panel" aria-label="病例资料" className="studio-panel" hidden={tab !== "details"}>
             <div className="studio-panel-heading"><div><h2>病例资料</h2>{studyCaption && <p>{studyCaption}</p>}</div></div>
             <div className="studio-panel-content">
               {(statusError || !statusLoading && !status.configured) && <div className="studio-connection" role="status">
@@ -726,7 +834,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               </div>
               </div>
           </section>
-          <section id="findings-panel" role="tabpanel" aria-labelledby="findings-tab" className="studio-panel" hidden={tab !== "findings"} aria-busy={loading}>
+          <section id="findings-panel" aria-label="AI 分析" className="studio-panel" hidden={tab !== "findings"} aria-busy={loading}>
             <div className="studio-panel-heading"><div><h2 ref={resultHeading} tabIndex={-1}>AI 分析</h2>{studyCaption && <p>{studyCaption}</p>}</div>
               {loading && <button onClick={cancelAnalysis}>取消分析</button>}
             </div>
@@ -741,11 +849,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
                 </div> : <>
                   <div className="result-topline"><span className={`result-mode ${analysis.mode}`}><span/>{analysis.mode === "demo" ? "预设教学示例" : "实时模型输出"}</span><span>{analysis.mode === "demo" ? "未进行图像推理" : hasImages ? "待医师复核" : "仅整理文字 · 未读取影像"}</span></div>
                   <div className="result-exam-context"><strong>{examLabel}</strong><span>{hasImages ? `${images.length} 张影像` : "无影像输入"} · {projectionLabel(displayStudy.projection)}{resolvedStudy?.source === "model" ? " · 自动识别，待核实" : ""}</span></div>
-                  <div className="studio-subnav" aria-label="分析视图">
-                    <button aria-pressed={!showChat} onClick={() => setShowChat(false)}>分析结果</button>
-                    <button aria-pressed={showChat} onClick={() => setShowChat(true)}>补充提问</button>
-                  </div>
-                  {!showChat && <div className="result-body">
+                  <div className="result-body">
                     <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                     <div className="summary-box"><span><FileText size={14}/>判读摘要</span><p>{analysis.report.summary}</p></div>
                     {reviewPriorities.length > 0 && <div className="review-box review-priorities"><h4><Focus size={16}/>需要优先核实的问题</h4><ul>{reviewPriorities.map((item, index) => <li key={index}>{item.topics.length > 0 && <strong className="review-priority-topic">{item.topics.join("；")}</strong>}<span>{item.text}</span></li>)}</ul></div>}
@@ -769,37 +873,20 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
                       </div>
                     </details>
                     <button className="secondary-button next-button" onClick={() => setTab("draft")}><FileText size={15}/>查看并编辑报告草稿<ArrowRight size={14}/></button>
-                  </div>}
-                  {showChat && <div className="result-body chat-body">
-                    <div className="chat-thread-scroll" role="region" aria-label="追问对话">
-                    <div className="chat-intro"><span><MessageSquare size={18}/></span><div><strong>围绕当前结果追问</strong><p>{hasImages ? "沿用本次检查的全部影像与部位资料；每轮标明是否读取影像，内容需人工复核。" : "沿用本次检查的人工观察与部位资料；未提供影像，不读取影像像素。"}</p></div></div>
-                    <div className="suggestion-chips">{CHAT_SUGGESTIONS.map((item, index) => <button key={index} disabled={chatLoading} onClick={() => void sendChat(undefined, item)}>{item}<ArrowRight size={12}/></button>)}</div>
-                    <div className="chat-messages" aria-live="polite">
-                      {messages.length === 0 && <p className="chat-empty">选择一个问题，或输入需要核实的内容。</p>}
-                      {messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="chat-avatar">{message.role === "assistant" ? <MessageSquare size={14}/> : "你"}</span><div>
-                        <small>{message.role === "assistant" ? `阅片搭子 · ${message.usesImage === true ? "本轮读取影像" : message.usesImage === false ? "本轮仅处理文字" : "本轮影像读取状态未知"}` : "你的问题"}</small>
-                        <p>{message.content}</p>
-                        {message.role === "assistant" && message.model && <details className="chat-response-details"><summary className="result-details-summary">回复详情<ChevronDown size={13}/></summary><dl><dt>模型</dt><dd>{message.model}</dd></dl></details>}
-                      </div></div>)}
-                      {chatLoading && <div className="chat-wait"><LoaderCircle className="spin" size={15}/>正在生成回复…</div>}<div ref={chatBottom}/>
-                    </div>
-                    </div>
-                    {chatError && <div role="alert" className="error-message"><Info size={16}/>{chatError}</div>}
-                    <form className="chat-form" onSubmit={(event) => void sendChat(event)}><input aria-label="输入追问内容" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={2000} disabled={chatLoading} placeholder="例如：这个判断还缺少哪些依据？"/><button type="submit" disabled={!chatInput.trim() || chatLoading} aria-label="发送追问"><Send size={17}/></button></form>
-                  </div>}
+                  </div>
                   <div className="result-footer"><span>{displayTime(analysis.generatedAt)}</span></div></>}
             </div>
           </section>
-          <section id="draft-panel" role="tabpanel" aria-labelledby="draft-tab" className="studio-panel" hidden={tab !== "draft"}>
-            <div className="studio-panel-heading"><div><h2>报告草稿</h2><p>{studyCaption || "当前检查"}{analysis ? (reviewed ? " · 已复核" : " · 待复核") : " · 人工记录"}</p></div>
+          <section id="draft-panel" aria-label="报告草稿" className="studio-panel" hidden={tab !== "draft"}>
+            <div className="studio-panel-heading"><div><h2>报告草稿</h2><p>{studyCaption || "当前检查"}{hasDraft ? (reviewed ? " · 已复核" : " · 待复核") : " · 人工记录"}</p></div>
               <button aria-label={draftEditing ? "完成编辑" : "编辑草稿"} title={draftEditing ? "完成编辑" : "编辑草稿"}
                 disabled={busy || pdfExporting} onClick={() => {
                   setDraftEditing(!draftEditing);
-                  if (!draftEditing) window.requestAnimationFrame(() => (analysis ? document.getElementById("draft-findings") : observationInput.current)?.focus());
+                  if (!draftEditing) window.requestAnimationFrame(() => (hasDraft ? document.getElementById("draft-findings") : observationInput.current)?.focus());
                 }}>{draftEditing ? <Check size={17}/> : <Pencil size={16}/>}</button>
             </div>
             <div className="studio-panel-content studio-draft-preview">
-              {analysis ? <ReportDraftEditor value={draftSections} editing={draftEditing} onChange={next => { setDraftSections(next); setReviewed(false); setPdfError(""); }}
+              {hasDraft ? <ReportDraftEditor value={draftSections} editing={draftEditing} onChange={next => { setDraftSections(next); setDraftModified(true); setReviewed(false); setPdfError(""); }}
                 exporting={pdfExporting}/> : <section><h3><label htmlFor="studio-observation">影像所见</label></h3>
                 {draftEditing ? <textarea id="studio-observation" ref={observationInput} rows={5} maxLength={4000} value={observations} placeholder="记录观察到的位置、范围和形态"
                   onChange={event => editInput(setObservations, event.target.value)}/> : <p>{observations || "点右上角铅笔记录人工所见。"}</p>}
@@ -809,13 +896,13 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
                   setCheckedItems(current => current.includes(text) ? current.filter(item => item !== text) : [...current, text]);
                 }}/><span>{text}</span></label>)}
               </section>}
-              {analysis && <label className="review-checkbox"><input type="checkbox" checked={reviewed} disabled={pdfExporting || !draft.trim()} onChange={event => setReviewed(event.target.checked)}/>
+              {hasDraft && <label className="review-checkbox"><input type="checkbox" checked={reviewed} disabled={pdfExporting || !draft.trim()} onChange={event => setReviewed(event.target.checked)}/>
                 <span>我已对照原始资料复核本草稿。</span></label>}
               {pdfError && <p className="draft-export-error" role="alert">{pdfError}</p>}
             </div>
             <div className="studio-panel-footer">
-              {analysis && <button disabled={pdfExporting || !draft.trim()} onClick={() => void exportReport()}>完整记录 TXT</button>}
-              <button disabled={!analysis || !draft.trim() || pdfExporting} title={analysis ? "导出报告 PDF" : "完成分析后可导出报告"} aria-label="导出报告 PDF"
+              {hasDraft && <button disabled={pdfExporting || !draft.trim()} onClick={() => void exportReport()}>完整记录 TXT</button>}
+              <button disabled={!hasDraft || !draft.trim() || pdfExporting} title={hasDraft ? "导出报告 PDF" : "加入回复或完成全片分析后可导出"} aria-label="导出报告 PDF"
                 onClick={() => void exportPdf()}>{pdfExporting ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}
                 {pdfExporting ? "正在生成…" : "导出草稿"}</button>
             </div>
@@ -828,8 +915,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           <div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div>
           <ol className="help-steps" data-help-motion>
             <li><strong>上传影像</strong><p>您可添加同次检查的 X 光片（最多 4 张），也可选择教学示例。部位由系统自动识别，补充信息可选。</p></li>
-            <li><strong>开始分析</strong><p>您勾选按钮上方的资料使用授权后，点击“开始 AI 辅助分析”。页面若提示缺项或待核对，您可点击主按钮前往处理。</p></li>
-            <li><strong>核对与导出</strong><p>医师需在“报告草稿”中核对、修改并确认复核。复核后可导出 PDF 草稿或完整 TXT 记录。</p></li>
+            <li><strong>开始分析</strong><p>可直接提问，或选择“局部分析”后在影像上拖动圈选。点击回复中的圈选编号可回到原片。选择“全片分析”可生成报告，打开“教学引导”后可追问阅片思路。</p></li>
+            <li><strong>核对与导出</strong><p>点击“加入报告草稿”保留选中的回答。在右上角“报告”中编辑、复核并导出 PDF 或 TXT。</p></li>
           </ol>
           <details className="help-details">
             <summary>文件要求与其他说明</summary>

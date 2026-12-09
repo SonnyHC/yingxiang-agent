@@ -1,26 +1,36 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- The local image must never reach an image proxy. */
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { Contrast, Hand, Maximize, RotateCcw, ShieldCheck, Sun, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { CircleDashed, Contrast, Hand, Maximize, RotateCcw, ShieldCheck, Sun, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { redactionRect, type ImagePoint, type RedactionRect } from '@/lib/image-redaction';
+import { regionThumbnail, type ImageRegion } from '@/lib/region-selection';
 import './radiograph-viewer.css';
 
 type Props = {
-  image: { data: string; width: number; height: number };
+  image: { id: string; data: string; width: number; height: number };
   privacy: boolean;
   embedded?: boolean;
   filmCount?: string;
+  region?: ImageRegion | null;
+  onSelectRegion?: (region: Omit<ImageRegion, 'id'>) => void;
+  location?: { region: ImageRegion; revision: number } | null;
+  selectRegionRequest?: number;
   onPrivacyChange: (value: boolean) => void;
   onSave: (rectangles: RedactionRect[], signal: AbortSignal) => Promise<void>;
 };
 
-export default function RadiographViewer({ image, privacy, onPrivacyChange, onSave, embedded = false, filmCount }: Props) {
+export default function RadiographViewer({ image, privacy, onPrivacyChange, onSave, embedded = false, filmCount, region, onSelectRegion, location, selectRegionRequest }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
+  const source = useRef<HTMLImageElement>(null);
   const controller = useRef<AbortController | null>(null);
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [size, setSize] = useState({ width: 600, height: 480 });
-  const [panel, setPanel] = useState<'zoom' | 'window' | null>(null);
+  const [panel, setPanel] = useState<'zoom' | 'window' | 'region' | null>(null);
+  const [request, setRequest] = useState(selectRegionRequest);
+  const [navigation, setNavigation] = useState<{ revision: number; region: ImagePoint | null } | undefined>(undefined);
+  const drag = useRef<{ pointerId: number; start: ImagePoint } | null>(null);
+  const [outline, setOutline] = useState<RedactionRect | null>(null);
   const [zoom, setZoom] = useState(1);
   const [brightness, setBrightness] = useState(100);
   const [contrast, setContrast] = useState(100);
@@ -34,6 +44,17 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
   const scale = Math.min(size.width / image.width, size.height / image.height) * zoom;
   const width = image.width * scale, height = image.height * scale;
   const selection = anchor && cursor ? redactionRect(anchor, cursor, image.width, image.height) : null;
+  const selecting = panel === 'region' && !privacy;
+  const mark = !privacy && (outline ?? region);
+  const target = navigation?.region;
+  if (request !== selectRegionRequest) {
+    setRequest(selectRegionRequest);
+    if (selectRegionRequest) setPanel('region');
+  }
+  if (navigation?.revision !== location?.revision) {
+    setNavigation(location ? { revision: location.revision, region: { x: location.region.x + location.region.width / 2, y: location.region.y + location.region.height / 2 } } : undefined);
+    if (location) { setPanel(null); setZoom(1); }
+  }
 
   useEffect(() => {
     const element = viewport.current;
@@ -45,12 +66,65 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
   useEffect(() => () => controller.current?.abort(), []);
   useLayoutEffect(() => {
     const element = viewport.current;
-    if (element) { element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2; element.scrollTop = (element.scrollHeight - element.clientHeight) / 2; }
-  }, [zoom, size]);
+    if (!element) return;
+    const offsetX = target ? (target.x - image.width / 2) * scale : 0;
+    const offsetY = target ? (target.y - image.height / 2) * scale : 0;
+    element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2 + offsetX;
+    element.scrollTop = (element.scrollHeight - element.clientHeight) / 2 + offsetY;
+  }, [scale, size, image.width, image.height, target, navigation?.revision]);
+
+  useLayoutEffect(() => {
+    if (selectRegionRequest || location?.revision !== undefined) viewport.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectRegionRequest, location?.revision]);
 
   function point(event: PointerEvent): ImagePoint {
     const bounds = layer.current!.getBoundingClientRect();
     return { x: Math.max(0, Math.min(image.width, (event.clientX - bounds.left) / bounds.width * image.width)), y: Math.max(0, Math.min(image.height, (event.clientY - bounds.top) / bounds.height * image.height)) };
+  }
+  function cancelDrag() {
+    drag.current = null; pan.current = null; setOutline(null);
+  }
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (privacy || event.button !== 0 || !event.isPrimary) return;
+    if (selecting && !layer.current?.contains(event.target as Node)) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (selecting) {
+      setError('');
+      drag.current = { pointerId: event.pointerId, start: point(event) };
+    } else {
+      setPanel(null);
+      pan.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop };
+    }
+  }
+  function updateDrag(event: PointerEvent<HTMLDivElement>) {
+    if (privacy || !event.isPrimary) return;
+    if (drag.current?.pointerId === event.pointerId) {
+      setOutline(redactionRect(drag.current.start, point(event), image.width, image.height));
+    } else if (pan.current) {
+      event.currentTarget.scrollLeft = pan.current.left - (event.clientX - pan.current.x);
+      event.currentTarget.scrollTop = pan.current.top - (event.clientY - pan.current.y);
+    }
+  }
+  function endDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary) return;
+    const gesture = drag.current;
+    cancelDrag();
+    if (!selecting || gesture?.pointerId !== event.pointerId || !onSelectRegion) return;
+    const bounds = redactionRect(gesture.start, point(event), image.width, image.height);
+    if (!bounds || bounds.width < 3 || bounds.height < 3 || Math.min(bounds.width, bounds.height) * scale < 5) {
+      setError('请在影像上拖动，圈出稍大的区域。');
+      return;
+    }
+    const img = source.current;
+    if (!img?.complete || img.naturalWidth !== image.width || img.naturalHeight !== image.height) {
+      setError('影像正在载入，请稍后重新圈选。');
+      return;
+    }
+    let thumbnail: string;
+    try { thumbnail = regionThumbnail(img, bounds); }
+    catch { setError('生成预览失败，请重新圈选。'); return; }
+    onSelectRegion({ ...bounds, imageId: image.id, thumbnail });
   }
   function addRectangle(rect: RedactionRect | null) {
     if (!rect || rect.width < 2 || rect.height < 2) { setError('区域太小，请选择完整的身份文字。'); return; }
@@ -64,6 +138,7 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
   }
   function fitView() {
     setZoom(1);
+    if (navigation) setNavigation({ revision: navigation.revision, region: null });
     const element = viewport.current;
     if (element) {
       element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
@@ -72,7 +147,7 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
   }
   function resetView() { fitView(); setBrightness(100); setContrast(100); setInverted(false); }
   function switchPrivacy(value: boolean) {
-    setAnchor(null); setCursor(null); setRectangles([]); setError(''); resetView(); onPrivacyChange(value);
+    cancelDrag(); setPanel(null); setAnchor(null); setCursor(null); setRectangles([]); setError(''); resetView(); onPrivacyChange(value);
   }
   async function save() {
     if (saving || !rectangles.length || anchor) return;
@@ -83,7 +158,11 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
     finally { if (!operation.signal.aborted) setSaving(false); }
   }
 
-  return <div className={embedded ? "rv-tools rv-embedded" : "rv-tools"} onKeyDown={event => { if (event.key === 'Escape') setPanel(null); }}>
+  const regionTool = onSelectRegion && !privacy && <button type="button" className="rv-region-tool" aria-pressed={selecting}
+    title="拖动圈选要追问的区域" onClick={() => { setError(''); setPanel(selecting ? null : 'region'); viewport.current?.focus({ preventScroll: true }); }}>
+    <CircleDashed size={17}/>圈选
+  </button>;
+  return <div className={embedded ? "rv-tools rv-embedded" : "rv-tools"} onKeyDown={event => { if (event.key === 'Escape') { cancelDrag(); setPanel(null); if (!privacy) setError(''); } }}>
     {!embedded && <div className="rv-toolbar" aria-label="基础阅片工具">
       <div className="rv-tool-group">
         <button type="button" aria-label="缩小影像" disabled={zoom <= 1 || saving} onClick={() => setZoom(v => Math.max(1, v - .5))}><ZoomOut size={18}/></button>
@@ -92,6 +171,7 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
         <button type="button" onClick={resetView} disabled={saving}><RotateCcw size={15}/>复位</button>
       </div>
       <div className="rv-tool-group">
+        {regionTool}
         <button type="button" aria-pressed={inverted} disabled={privacy || saving} onClick={() => setInverted(v => !v)}><Contrast size={15}/>反色</button>
         <button type="button" aria-pressed={privacy} disabled={saving} onClick={() => switchPrivacy(!privacy)}><ShieldCheck size={15}/>{privacy ? '退出遮盖' : '隐私遮盖'}</button>
       </div>
@@ -101,20 +181,22 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
       <label>对比度<input aria-label="阅片对比度" type="range" min="50" max="200" value={contrast} onChange={e => setContrast(Number(e.target.value))}/><output>{contrast}%</output></label>
     </div>}
     {privacy && <p className="rv-instruction">依次点击区域的左上角和右下角，可添加多处遮盖。保存将替换待上传图片；请保留必要的方向标记，勿遮挡待判读部位。</p>}
-    <div ref={viewport} className={`rv-viewport${privacy ? ' rv-privacy' : ''}`} tabIndex={0} role="region" aria-label={privacy ? '隐私遮盖画布，也可在下方输入区域坐标' : '影像阅片区域，可拖动或使用方向键平移'}
+    <div ref={viewport} className={`rv-viewport${privacy ? ' rv-privacy' : selecting ? ' rv-selecting' : ''}`} tabIndex={0} role="region" aria-label={privacy ? '隐私遮盖画布，也可在下方输入区域坐标' : selecting ? '影像阅片区域，拖动圈选需要追问的位置' : '影像阅片区域，可拖动或使用方向键平移'}
       onKeyDown={e => { const offsets: Record<string, [number, number]> = { ArrowUp: [0, -60], ArrowDown: [0, 60], ArrowLeft: [-60, 0], ArrowRight: [60, 0] }; if (offsets[e.key]) { e.preventDefault(); viewport.current?.scrollBy(...offsets[e.key]); } }}
-      onPointerDown={e => { if (privacy || e.button !== 0) return; e.preventDefault(); setPanel(null); pan.current = { x: e.clientX, y: e.clientY, left: viewport.current!.scrollLeft, top: viewport.current!.scrollTop }; e.currentTarget.setPointerCapture(e.pointerId); }}
-      onPointerMove={e => { if (!pan.current || privacy) return; viewport.current!.scrollLeft = pan.current.left - (e.clientX - pan.current.x); viewport.current!.scrollTop = pan.current.top - (e.clientY - pan.current.y); }}
-      onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }}>
+      onPointerDown={startDrag} onPointerMove={updateDrag} onPointerUp={endDrag}
+      onPointerCancel={e => { if (e.isPrimary) cancelDrag(); }} onLostPointerCapture={e => { if (e.isPrimary) cancelDrag(); }}>
       <div className="rv-scroll-plane" style={{ width: Math.max(size.width, width) + (embedded ? size.width : 0), height: Math.max(size.height, height) + (embedded ? size.height : 0) }}>
         <div ref={layer} className={embedded ? "rv-image-layer ru-preview" : "rv-image-layer"} style={{ width, height }} onPointerUp={finishSelection} onPointerMove={e => { if (privacy && anchor) setCursor(point(e)); }}>
-          <img src={image.data} draggable={false} alt="当前待上传的 X 光影像" style={{ filter: privacy ? 'none' : `brightness(${brightness}%) contrast(${contrast}%) invert(${inverted ? 1 : 0})` }}/>
+          <img ref={source} src={image.data} draggable={false} alt="当前待上传的 X 光影像" style={{ filter: privacy ? 'none' : `brightness(${brightness}%) contrast(${contrast}%) invert(${inverted ? 1 : 0})` }}/>
+          {mark && <div className="rv-region" style={{ left: mark.x * scale, top: mark.y * scale, width: mark.width * scale, height: mark.height * scale }}>
+            {!outline && region && <span aria-label={`圈选区域 ${region.id}`}>{region.id}</span>}
+          </div>}
           {privacy && <svg viewBox={`0 0 ${image.width} ${image.height}`} aria-hidden="true">{rectangles.map((rect, i) => <rect key={i} {...rect} fill="black" stroke="white" strokeWidth={1 / scale}/>)}{selection && <rect {...selection} fill="rgba(0,0,0,.65)" stroke="white" strokeDasharray={`${4 / scale}`} strokeWidth={1 / scale}/>}</svg>}
         </div>
       </div>
     </div>
     {embedded && <>
-      <div className="rv-film-count">{filmCount}</div>
+      <div className="rv-film-count" role="status">{selecting && !mark && !error ? '在影像上拖动圈选' : filmCount}</div>
       <div className="rv-film-tools" role="group" aria-label="影像显示工具">
         {panel === 'zoom' && <div className="rv-film-panel" role="group" aria-label="缩放设置">
           <button type="button" aria-label="缩小影像" disabled={zoom <= 1} onClick={() => setZoom(v => Math.max(1, v - .25))}><ZoomOut size={16}/></button>
@@ -131,6 +213,7 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
         <button type="button" aria-pressed={panel === null} title="拖动影像以平移" onClick={() => { setPanel(null); viewport.current?.focus(); }}><Hand size={17}/>平移</button>
         <button type="button" aria-expanded={panel === 'zoom'} onClick={() => setPanel(panel === 'zoom' ? null : 'zoom')}><ZoomIn size={17}/>缩放</button>
         <button type="button" aria-expanded={panel === 'window'} onClick={() => setPanel(panel === 'window' ? null : 'window')}><Sun size={17}/>调窗</button>
+        {regionTool}
         <button type="button" title="使整幅影像适应窗口" onClick={() => { fitView(); setPanel(null); }}><Maximize size={17}/>适应</button>
       </div>
     </>}
@@ -139,6 +222,6 @@ export default function RadiographViewer({ image, privacy, onPrivacyChange, onSa
       <div className="rv-save-row"><span role="status">已选 {rectangles.length} 处{anchor ? ' · 请点击第二个角点' : ''}</span><button type="button" disabled={saving || (!rectangles.length && !anchor)} onClick={() => { if (anchor) { setAnchor(null); setCursor(null); } else setRectangles(v => v.slice(0, -1)); }}><Undo2 size={15}/>撤销</button><button type="button" className="rv-save" disabled={saving || !rectangles.length || Boolean(anchor)} onClick={() => void save()}>{saving ? '正在保存…' : '保存遮盖'}</button></div>
       <p>仅在本机处理。保存后需重新确认授权并分析；已保存的遮盖不能撤销，重新载入原文件可重新处理。</p>
     </div> : !embedded && <p className="rv-note"><Hand size={14}/>放大后可拖动、滚动或用方向键平移。显示调整仅用于预览，不改变模型输入。</p>}
-    {error && <p className="rv-error" role="alert">{error}</p>}
+    {error && (privacy || selecting) && <p className="rv-error" role="alert">{error}</p>}
   </div>;
 }

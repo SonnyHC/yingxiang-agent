@@ -330,6 +330,67 @@ for (const count of [1, 2, 3, 4]) test(`${count} images enter preflight, initial
   for (const body of chat.requests) assert.deepEqual(urls(body), material.images.map(image => image.data));
 });
 
+const region = { id: 2, imageId: 'image-2', x: 0.13, y: 0.34, width: 0.26, height: 0.2 };
+const question = [{ role: 'user' as const, content: '怎么看这处结构？' }];
+
+test('a first question on uploaded images gets a real first read and review without a previous report or report tools', async () => {
+  const mock = transport(base);
+  const result = await runChat({ ...base, intent: 'ask', messages: question }, dual, mock.fetcher);
+  assert.equal(mock.requests.length, 3);
+  const [check, observation, review] = mock.requests;
+  assert.ok(isPreflight(check) && isInitial(observation) && isChat(review));
+  assert.ok(mock.requests.every(body => !body.tools));
+  assert.deepEqual(result.study?.images, base.images!.map(({ id, projection }) => ({ id, projection })));
+  assert.equal(result.initial?.model, dual.vision.model);
+  assert.equal(result.model, dual.review!.model);
+  assert.equal(result.initial?.usesImage, true);
+  assert.equal(result.usesImage, true);
+  assert.ok(JSON.stringify(observation).includes(question[0].content));
+  assert.ok(JSON.stringify(review).includes(result.initial!.summary));
+  assert.equal(review.messages.at(-1)!.content, question[0].content);
+});
+
+test('teaching and region prompts share the original views and target only the selected image after preflight', async () => {
+  const mock = transport(base);
+  const result = await runChat({ ...base, intent: 'teach', region, reportContext: '此前的报告草稿',
+    messages: [{ role: 'assistant', content: '此前的回答' }, ...question] }, dual, mock.fetcher);
+  assert.equal(mock.requests.length, 3);
+  for (const request of mock.requests) {
+    assert.deepEqual(urls(request), base.images!.map(image => image.data));
+    assert.deepEqual(metadata(request).images, base.images!.map(({ id, projection }) => ({ id, projection })));
+    const body = JSON.stringify(request);
+    assert.equal(body.includes('区域 #2 仅位于原图 image-2'), !isPreflight(request));
+    assert.equal(body.includes('x=13% 至 39%，y=34% 至 54%'), !isPreflight(request));
+    assert.equal(body.includes('以带教方式回答'), !isPreflight(request));
+    assert.equal(body.includes('此前的回答'), isChat(request));
+    assert.equal(body.includes('此前的报告草稿'), isChat(request));
+  }
+  assert.equal(result.reply, '仅测试追问流程。');
+  const solo = transport(base);
+  const singleResult = await runChat({ ...base, intent: 'teach', region, messages: question }, single, solo.fetcher);
+  assert.equal(solo.requests.length, 2);
+  assert.ok(!singleResult.initial);
+  assert.ok(JSON.stringify(solo.requests[1]).includes('区域 #2 仅位于原图 image-2'));
+});
+
+test('bad regions and missing consent are rejected before any model call, even on confirmed retries', async () => {
+  const mock = transport(base);
+  for (const invalid of [{ imageId: 'image-missing' }, { id: 0 }, { x: -1 }, { width: 0 }, { height: 1 }, { x: 0.9 }, { thumbnail: 'local-only' }]) {
+    await assert.rejects(runChat({ ...base, studyConfirmed: true, region: { ...region, ...invalid }, messages: question }, dual, mock.fetcher));
+  }
+  await assert.rejects(runChat({ ...base, consent: false, region, messages: question }, dual, mock.fetcher), /确认/);
+  assert.equal(mock.requests.length, 0);
+});
+
+test('the new chat pathway stops on uncertain study or a failed first-read evidence gate', async () => {
+  const uncertain = transport(base, uncertainChecks());
+  await assert.rejects(runChat({ ...base, intent: 'teach', region, messages: question }, dual, uncertain.fetcher), expectStudy('STUDY_CONFIRMATION_REQUIRED', 409));
+  assert.equal(uncertain.requests.length, 1);
+  const blocked = transport(base, imageChecks(), body => isInitial(body) ? completion({ ...report(base), applicable: true, evidenceGate: gate(base, false) }) : undefined);
+  await assert.rejects(runChat({ ...base, intent: 'ask', region, messages: question }, dual, blocked.fetcher));
+  assert.equal(blocked.requests.length, 2);
+});
+
 test('text-only reviewer follow-up still preflights with the image role, then sends no pixels to the reply role', async () => {
   const mock = transport(base);
   const reply = await runChat({ ...base, messages: [{ role: 'user', content: '请复核。' }] }, textReview, mock.fetcher);

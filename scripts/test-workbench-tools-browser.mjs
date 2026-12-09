@@ -24,13 +24,24 @@ page.on('pageerror',error=>errors.push(error.message));
 const check=(name,value)=>{assert.ok(value,name);checks.push(name);console.log("PASS: "+name);};
 const status={configured:true,model:'synthetic',provider:'test',pipeline:'dual',dataRecipients:['本地测试夹具'],models:[{role:'vision',label:'初读',provider:'test',model:'synthetic-vision',configured:true,imageInput:true},{role:'review',label:'复核',provider:'test',model:'synthetic-review',configured:true,imageInput:true}]};
 await page.route('**/api/status',route=>route.fulfill({json:status}));
+const studyFor=body=>({bodyPart:'胸部',anatomy:'胸部',laterality:'不明',projection:'体位不明',source:'model',images:body.images.map(({id})=>({id,projection:'体位不明'}))});
 const report={summary:'合成测试所见，需核实。',quality:['仅用于软件测试。'],findings:[{region:'胸部',observation:'合成区域',basis:'软件夹具',uncertainty:'未作临床判读'}],differentials:[],priorityReview:['核实侧别和原始影像。'],questions:[],limitations:['仅为软件测试；不构成诊断。'],draft:'【AI 辅助草稿｜待医师复核】\n【影像所见】合成测试右侧区域，性质待核实。\n【提示】不能确诊，需医师核实。\n【必要局限】单一视图，不能排除重叠影。',references:[]};
 await page.route('**/api/analyze',async route=>{
   const body=route.request().postDataJSON();submitted.push(body);
-  const analysis={mode:'live',model:'synthetic-test',generatedAt:'2026-10-23T03:00:00Z',outputStyle:'concise',steps:[],report,study:{bodyPart:'胸部',anatomy:'胸部',laterality:'不明',projection:'体位不明',source:'model',images:body.images.map(({id})=>({id,projection:'体位不明'}))}};
+  const analysis={mode:'live',model:'synthetic-test',generatedAt:'2026-10-23T03:00:00Z',outputStyle:'concise',steps:[],report,study:studyFor(body)};
   await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'result',analysis})+'\n'});
 });
-await page.route('**/api/chat',async route=>{chatRequests.push(route.request().postDataJSON());await route.fulfill({json:{reply:'合成测试回复，未调用模型。',model:'synthetic-test',usesImage:true}});});
+const regionReply='合成圈选回复，已核对标记位置。';
+const initial={model:'synthetic-vision',usesImage:true,summary:'合成初读记录。',quality:report.quality,findings:report.findings,limitations:report.limitations};
+await page.route('**/api/chat',async route=>{
+  const body=route.request().postDataJSON();
+  chatRequests.push(body);
+  await route.fulfill({json:{
+    mode:'live',model:'synthetic-review',usesImage:true,study:studyFor(body),
+    reply:body.region ? regionReply : '合成追问回复，未调用模型。',
+    ...(body.region ? {initial} : {}),
+  }});
+});
 try {
   await page.goto(baseURL+'/workbench',{waitUntil:'networkidle'});
   console.log('Preview path:',new URL(page.url()).pathname); await page.locator('input[type=file]').waitFor({state:'attached',timeout:15000});
@@ -38,12 +49,23 @@ try {
   await page.getByRole('button',{name:'收起侧栏'}).click();
   check('inspector collapses',!await inspector.isVisible());
   await page.getByRole('button',{name:'展开侧栏'}).click();
-  await page.getByRole('tab',{name:'病例资料'}).focus();await page.keyboard.press('End');
-  check('arrow-key tab navigation reaches the report',await page.locator('#draft-tab').getAttribute('aria-selected')==='true');
-  await page.getByRole('button',{name:'编辑草稿'}).click();
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const back=()=>button('返回阅片助手').click();
+  const chat=page.locator('.reading-chat');
+  const feed=chat.locator('.reading-chat-feed');
+  const composer=chat.locator('textarea');
+  const reportButton=button('报告');
+  const detailsButton=button('病例资料');
+  await composer.waitFor();
+  check('conversation opens first with fixed reading actions',await chat.locator('.reading-chat-tools button').count()===3);
+  await reportButton.focus();await page.keyboard.press('Enter');
+  await page.locator('#draft-panel').waitFor();
+  check('report opens from the keyboard',await button('返回阅片助手').isVisible());
+  await button('编辑草稿').click();
   await page.getByLabel('影像所见',{exact:true}).fill('合成资料：人工所见。');
-  await page.getByRole('button',{name:'完成编辑'}).click();
-  await page.getByRole('tab',{name:'病例资料'}).click();
+  check('manual editing stays open while typing',await button('完成编辑').isVisible());
+  await button('完成编辑').click();
+  await back();await detailsButton.click();
   check('manual observations stay in the case before analysis',await page.locator('#observations').inputValue()==='合成资料：人工所见。');
   const bytes=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=640;canvas.height=640;const ctx=canvas.getContext('2d');ctx.fillStyle='#777';ctx.fillRect(0,0,640,640);ctx.fillStyle='white';ctx.fillRect(20,20,250,90);ctx.fillStyle='black';ctx.font='24px sans-serif';ctx.fillText('SYNTHETIC ID 123',30,65);ctx.strokeStyle='#ddd';ctx.strokeRect(120,160,400,400);return canvas.toDataURL('image/png').split(',')[1];});
   await page.locator('input[type=file]').setInputFiles({name:'SYNTHETIC_FILENAME.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
@@ -59,9 +81,10 @@ try {
   check('reset restores fit and color',await page.getByLabel('影像缩放比例').textContent()==='100%' && await page.getByRole('button',{name:'反色',exact:true}).getAttribute('aria-pressed')==='false');
   await page.getByRole('button',{name:'关闭放大预览'}).click();
   check('display controls preserve model input',await page.locator('.ru-preview img').getAttribute('src')===original);
-  const consent=page.locator('.consent-box input');
+  const consent=page.locator('#details-panel .consent-box input');
   await consent.check();await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
-  await page.getByRole('tab',{name:'报告',exact:true}).click();
+  await button('查看完整分析').waitFor();
+  await reportButton.click();
   await page.getByRole('button',{name:'编辑草稿'}).click();
   check('draft split preserves sections',await page.locator('#draft-findings').inputValue()==='合成测试右侧区域，性质待核实。' && await page.locator('#draft-impression').inputValue()==='不能确诊，需医师核实。');
   await page.locator('.review-checkbox input').check();
@@ -75,7 +98,7 @@ try {
   check('TXT uses edited sections',readFileSync(output+'/browser-report.txt','utf8').includes('修改后的意见：仍需核实，不能排除异常。'));
   await page.locator('#draft-panel').screenshot({path:output+'/draft-desktop.png'});
   await page.getByRole('button',{name:'隐私遮盖',exact:true}).click();
-  check('privacy editing invalidates old report and consent',!await consent.isChecked() && await page.locator('#draft-findings').count()===0);
+  check('privacy editing invalidates old report',await page.locator('#draft-findings').count()===0);
   await page.locator('.rv-image-layer').click({position:{x:20,y:20}});
   await page.locator('.rv-image-layer').click({position:{x:110,y:60}});
   check('two-corner selection creates a region',await page.getByText('已选 1 处',{exact:true}).isVisible());
@@ -92,12 +115,92 @@ try {
   check('redaction is baked into pixels with other anatomy preserved',pixels.masked && pixels.outside>90);
   await page.getByRole('button',{name:'继续隐私遮盖',exact:true}).click();await page.getByRole('button',{name:'关闭放大预览'}).click();
   check('cancel leaves saved pixels unchanged',await page.locator('.ru-preview img').getAttribute('src')===redacted);
-  await page.getByRole('tab',{name:'病例资料'}).click();await consent.check();await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
-  await page.getByRole('button',{name:'补充提问',exact:true}).waitFor();
+  if (!await chat.isVisible()) await back();
+  await detailsButton.click();
+  check('privacy editing revokes previous consent',!await consent.isChecked());
+  await back();
+
+  // The first turn can anchor a question to the image without first running a full report.
+  await button('局部分析').click();
+  await page.locator('.rv-embedded .rv-region-tool[aria-pressed=true]').waitFor();
+  const layer=page.locator('.ru-preview');
+  const film=await layer.boundingBox();
+  assert.ok(film);
+  await page.mouse.move(film.x+film.width*.25,film.y+film.height*.35);
+  await page.mouse.down();
+  await page.mouse.move(film.x+film.width*.55,film.y+film.height*.60,{steps:8});
+  await page.mouse.up();
+  await chat.locator('.reading-chat-chip').waitFor();
+  check('drawing a region links the image and composer',await layer.locator('.rv-region span').innerText()==='1');
+  await button('教学引导').click();
+  check('teaching mode is active',await button('教学引导').getAttribute('aria-pressed')==='true');
+  const question='请引导我观察圈选区域。';
+  await composer.fill(question);
+  await composer.dispatchEvent('keydown',{key:'Enter',code:'Enter',isComposing:true});
+  check('IME composition does not submit',!await page.locator('.reading-consent input').isVisible() && chatRequests.length===0);
+  await button('发送提问').click();
+  const chatConsent=page.locator('.reading-consent input');
+  await chatConsent.waitFor();
+  check('chat requests authorization before sending',chatRequests.length===0 && submitted.length===1 && await composer.inputValue()===question);
+  // The inline prompt unmounts immediately when the user checks it.
+  await chatConsent.click();
+  await chatConsent.waitFor({state:'detached'});
+  await button('发送提问').click();
+  const review=chat.locator('.reading-chat-review');
+  await review.waitFor();
+  const request=chatRequests[0], box=request.region;
+  check('local question bypasses full analysis and carries the teaching intent',submitted.length===1 && chatRequests.length===1 && request.intent==='teach' && request.messages.at(-1).content.includes(question));
+  check('region coordinates match the drag and identify the redacted source image',
+    box?.imageId===request.images[0].id && box.id===1 && !('thumbnail' in box) &&
+    [box.x-.25,box.y-.35,box.width-.30,box.height-.25].every(v=>Math.abs(v)<.01) &&
+    request.images[0].data===redacted && !JSON.stringify(request).includes('SYNTHETIC_FILENAME'));
+  check('user bubble includes a local cropped preview',await chat.locator('.reading-chat-preview img').evaluate(el=>el.complete && el.naturalWidth>0 && el.naturalWidth<640));
+  check('dual review displays the two returned records',await review.locator('dd').count()===2 && (await review.innerText()).includes(initial.summary) && (await review.innerText()).includes('synthetic-review') && await feed.getByText(regionReply,{exact:true}).isVisible());
+  await review.locator('summary').click();
+  check('dual review collapses',!await review.locator('dl').isVisible());
+  await review.locator('summary').click();
+  await button('移除圈选区域').click();
+  check('removing the selection keeps its chat history',await layer.locator('.rv-region').count()===0 && await chat.locator('.reading-chat-preview').count()===1);
+  await chat.locator('.reading-chat-heading button').click();
+  await layer.locator('.rv-region span').waitFor();
+  check('locating a reply restores its image annotation and region chip',await layer.locator('.rv-region span').innerText()==='1' && await chat.locator('.reading-chat-chip').isVisible());
+  await chat.screenshot({path:output+'/chat-desktop.png'});
+  await button('加入报告草稿').click();
+  check('an accepted answer cannot be appended twice',await button('已加入报告草稿').isDisabled());
+  await reportButton.click();
+  await page.locator('#draft-panel').waitFor();
+  check('region answer appears in the draft before full analysis',(await page.locator('#draft-panel').innerText()).includes(regionReply));
+  await back();
+  await button('全片分析').click();
+  await button('查看完整分析').waitFor();
   check('analysis sends redacted pixels only',submitted.length===2 && submitted[1].images[0].data===redacted && !JSON.stringify(submitted[1]).includes('SYNTHETIC_FILENAME'));
-  await page.getByRole('button',{name:'补充提问',exact:true}).click();await page.getByLabel('输入追问内容').fill('请解释待核实事项');await page.getByRole('button',{name:'发送追问'}).click();await page.getByText('合成测试回复，未调用模型。',{exact:true}).waitFor();
-  check('follow-up sends redacted pixels only',chatRequests[0].images[0].data===redacted);
-  await page.setViewportSize({width:390,height:844});await page.getByRole('tab',{name:'报告',exact:true}).click();
+  await button('查看完整分析').click();
+  await page.getByText(report.summary,{exact:true}).first().waitFor();
+  await back();await reportButton.click();
+  await button('编辑草稿').click();
+  const findings=await page.locator('#draft-findings').inputValue();
+  check('full analysis preserves the accepted region findings exactly once',findings.includes('合成测试右侧区域') && findings.split(regionReply).length===2);
+  await button('完成编辑').click();await back();
+  if (await button('移除圈选区域').isVisible()) await button('移除圈选区域').click();
+  if (await button('教学引导').getAttribute('aria-pressed')==='true') await button('教学引导').click();
+  await composer.fill('请解释待核实事项');await composer.press('Enter');
+  await chat.getByText('合成追问回复，未调用模型。',{exact:true}).waitFor();
+  const followUp=chatRequests.at(-1);
+  check('follow-up uses redacted pixels and no stale selection',followUp.images[0].data===redacted && !followUp.region && followUp.intent==='ask');
+  check('single response has no invented dual review',await chat.locator('.reading-chat-answer').last().locator('details').count()===0);
+  await page.setViewportSize({width:390,height:844});
+  await composer.scrollIntoViewIfNeeded();
+  await composer.fill('移动端第一行');await composer.press('Shift+Enter');await composer.pressSequentially('test');
+  check('mobile composer keeps multiline text without a request',(await composer.inputValue()).includes('\ntest') && chatRequests.length===2);
+  check('mobile feed overflows independently of the controls',await feed.evaluate(el=>el.scrollHeight>el.clientHeight));
+  const composerTop=await composer.evaluate(el=>el.getBoundingClientRect().top);
+  await feed.evaluate(el=>{el.scrollTop=0;});
+  check('mobile composer remains visible while chat scrolls',await composer.evaluate((el,top)=>{
+    const rect=el.getBoundingClientRect();
+    return Math.abs(rect.top-top)<1 && rect.bottom<=innerHeight && rect.top>=0 && rect.right<=innerWidth;
+  },composerTop));
+  await chat.screenshot({path:output+'/chat-mobile.png'});
+  await reportButton.click();
   check('mobile page has no horizontal overflow',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.locator('#draft-panel').screenshot({path:output+'/draft-mobile.png'});
   await page.getByRole('button',{name:/放大预览第/}).click();await page.locator('.ru-modal').screenshot({path:output+'/viewer-mobile.png'});

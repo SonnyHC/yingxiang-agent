@@ -44,6 +44,7 @@ export async function execute(method: string, input: unknown, onProgress: (p: An
   }
   if (method === 'chat') {
     const parsed = chatSchema.safeParse(input);
+    if (!parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'region')) throw new Error('圈选区域与当前影像不匹配，请重新圈选。');
     if (!parsed.success || parsed.data.messages.at(-1)?.role !== 'user') throw new Error('请核对对话格式并填写本轮问题。');
     if (parsed.data.mode === 'demo') {
       validateDemoInput(parsed.data);

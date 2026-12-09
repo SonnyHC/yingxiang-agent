@@ -48,4 +48,13 @@ export type AnalyzeInput = {
   bodyPart: string; projection: string; question: string; consent: boolean;
   anatomy?: string; laterality?: string; images?: RadiographInput[]; studyConfirmed?: boolean; autoDetectStudy?: boolean;
 };
-export type ChatInput = AnalyzeInput & { reportContext?: string; messages: { role: 'user' | 'assistant'; content: string }[] };
+// The ellipse's bounding box in untransformed image space, normalized to [0, 1].
+export type ChatRegion = { id: number; imageId: string; x: number; y: number; width: number; height: number };
+export type ChatInput = AnalyzeInput & {
+  intent?: 'ask' | 'teach'; region?: ChatRegion;
+  reportContext?: string; messages: { role: 'user' | 'assistant'; content: string }[];
+};
+export type ChatResult = {
+  reply: string; mode: Mode; model: string; usesImage: boolean;
+  study?: ResolvedStudy; initial?: Collaboration['initial'];
+};

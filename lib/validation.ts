@@ -54,10 +54,24 @@ function refineInput(input: StudyContext & ImageSelection, context: z.Refinement
   catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, message: error instanceof Error ? error.message : '检查信息无效。' }); }
 }
 export const analyzeSchema = analyzeFields.superRefine(refineInput);
+const fraction = z.number().finite().min(0).max(1);
+const regionSchema = z.object({
+  id: z.number().int().positive().safe(), imageId,
+  x: fraction, y: fraction, width: fraction.positive(), height: fraction.positive(),
+}).strict();
 export const chatSchema = analyzeFields.extend({
+  intent: z.enum(['ask', 'teach']).optional(), region: regionSchema.optional(),
   reportContext: z.string().max(20000).optional(),
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(6000) }).strict()).min(1).max(16),
-}).superRefine(refineInput);
+}).superRefine((input, context) => {
+  refineInput(input, context);
+  const box = input.region;
+  if (!box) return;
+  if (input.mode !== 'live' || !inputImages(input).some(image => image.id === box.imageId)
+    || box.x + box.width > 1 + Number.EPSILON || box.y + box.height > 1 + Number.EPSILON) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['region'], message: '圈选区域与当前影像不匹配，请重新圈选。' });
+  }
+});
 
 export function inputImages(input: ImageSelection): RadiographInput[] {
   return input.images?.length ? input.images : input.imageData ? [{ id: 'image-1', data: input.imageData, projection: input.projection?.trim() || '体位不明' }] : [];

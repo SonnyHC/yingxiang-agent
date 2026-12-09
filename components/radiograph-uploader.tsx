@@ -7,6 +7,7 @@ import { AlertCircle, Expand, Images, ImagePlus, Info, LoaderCircle, Plus, Shiel
 import RadiographViewer from './radiograph-viewer';
 import ExampleCases, { type ExampleCase } from './example-cases';
 import { redactImage, type RedactionRect } from '@/lib/image-redaction';
+import type { ImageRegion } from '@/lib/region-selection';
 import { MAX_RADIOGRAPH_BYTES, MAX_RADIOGRAPH_IMAGES } from "@/lib/radiography";
 import { MAX_DICOM_BYTES, type DicomStudyHints } from "@/lib/dicom";
 import { isDicomFile, renderDicom } from "@/lib/dicom-browser";
@@ -38,6 +39,10 @@ type Props = {
   examplesDisabled?: boolean;
   onError: (message: string) => void;
   onProcessingChange?: (processing: boolean) => void;
+  region?: ImageRegion | null;
+  onRegionChange?: (region: ImageRegion | null) => void;
+  locateRegion?: { region: ImageRegion; revision: number } | null;
+  selectRegionRequest?: number;
 };
 type Batch = { controller: AbortController; base: UploadedRadiograph[] };
 const UNKNOWN_PROJECTION = "体位不明";
@@ -107,7 +112,7 @@ async function prepareImage(file: File, signal: AbortSignal): Promise<Omit<Uploa
   }
 }
 
-export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection, onSelectExample, examplesDisabled }: Props) {
+export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection, onSelectExample, examplesDisabled, region, onRegionChange, locateRegion, selectRegionRequest }: Props) {
   const uid = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
@@ -117,9 +122,12 @@ export default function RadiographUploader({ value, onChange, projections, disab
   const valueRef = useRef(value);
   const batchRef = useRef<Batch | null>(null);
   const serialRef = useRef(0);
+  const regionSerial = useRef(0);
+  const lastLocation = useRef<number | undefined>(undefined);
   const mountedRef = useRef(true);
   const dragDepth = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [locationRevision, setLocationRevision] = useState<number | undefined>(undefined);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
@@ -130,6 +138,21 @@ export default function RadiographUploader({ value, onChange, projections, disab
   const [privacy, setPrivacy] = useState(false);
   const privacyRef = useRef(false);
   const active = value.find((item) => item.id === selectedId) ?? value[0];
+  const location = locateRegion && value.some(item => item.id === locateRegion.region.imageId) ? locateRegion : null;
+  // Consume each external navigation once. A manual series change must then win.
+  if (locationRevision !== location?.revision) {
+    setLocationRevision(location?.revision);
+    if (location) setSelectedId(location.region.imageId);
+  }
+  const viewerRegion = {
+    region: region?.imageId === active?.id ? region : null,
+    location: location && location.region.imageId === active?.id && region?.id === location.region.id ? location : null,
+    selectRegionRequest,
+    onSelectRegion: onRegionChange && ((selection: Omit<ImageRegion, 'id'>) => {
+      regionSerial.current = Math.max(regionSerial.current, region?.id ?? 0) + 1;
+      onRegionChange({ ...selection, id: regionSerial.current });
+    }),
+  };
   const processing = progress !== null;
   const totalBytes = value.reduce((sum, item) => sum + item.processedSize, 0);
   const projectionOptions = [...new Set([UNKNOWN_PROJECTION, ...projections, ...(active?.projection ? [active.projection] : [])])];
@@ -155,6 +178,18 @@ export default function RadiographUploader({ value, onChange, projections, disab
   }, [changePrivacy]);
 
   useLayoutEffect(() => {
+    if (location && lastLocation.current !== location.revision) {
+      lastLocation.current = location.revision;
+      regionSerial.current = Math.max(regionSerial.current, location.region.id);
+      if (region !== location.region) onRegionChange?.(location.region);
+    } else if (region && (region.imageId !== active?.id || valueRef.current.find(item => item.id === region.imageId)?.data !== active.data)) {
+      onRegionChange?.(null);
+    }
+    if (!location) lastLocation.current = undefined;
+    if (!value.length) regionSerial.current = 0;
+  }, [value, active, region, location, onRegionChange]);
+
+  useLayoutEffect(() => {
     callbacks.current = { onChange, onError, onProcessingChange };
     if (privacyRef.current && valueRef.current !== value) closeViewer(false);
     valueRef.current = value;
@@ -174,6 +209,12 @@ export default function RadiographUploader({ value, onChange, projections, disab
     };
   }, []);
 
+  function nextImageId(images: UploadedRadiograph[]) {
+    let id: string;
+    do { id = `image-${++serialRef.current}`; } while (images.some(item => item.id === id));
+    return id;
+  }
+
   async function saveRedactions(rectangles: RedactionRect[], signal: AbortSignal) {
     const original = active;
     if (!original) return;
@@ -182,7 +223,10 @@ export default function RadiographUploader({ value, onChange, projections, disab
     if (!mountedRef.current || !valueRef.current.includes(original)) throw new Error('影像已改变，本次遮盖未保存，请重新打开工具。');
     const size = valueRef.current.reduce((sum, item) => sum + (item.id === original.id ? rendered.processedSize : item.processedSize), 0);
     if (size > MAX_RADIOGRAPH_BYTES) throw new Error('遮盖后图片总量超过 8 MiB，请减少图片后重试。');
-    publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, redacted: true } : item));
+    // Old crop references must never resolve to a replacement image.
+    const id = nextImageId(valueRef.current);
+    setSelectedId(id);
+    publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, id, redacted: true } : item));
     closeViewer(false); reportError('');
     setNotice('遮盖已保存，待上传图片已替换，请检查并重新确认授权。');
   }
@@ -225,9 +269,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
           const prepared = await prepareImage(file, batch.controller.signal);
           if (!current()) return;
           if (bytes + prepared.processedSize > MAX_RADIOGRAPH_BYTES) throw new Error(`添加后处理图片总量超过 ${formatBytes(MAX_RADIOGRAPH_BYTES)}，请减少图片或缩小原图。`);
-          const usedIds = new Set([...base, ...added].map((item) => item.id));
-          let id: string;
-          do { id = `image-${++serialRef.current}`; } while (usedIds.has(id));
+          const id = nextImageId([...base, ...added]);
           added.push({ ...prepared, id, projection: UNKNOWN_PROJECTION });
           bytes += prepared.processedSize;
         } catch (cause) {
@@ -338,7 +380,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
             <button type="button" ref={previewRef} aria-label={`放大预览第 ${activeIndex + 1} 张影像，${displayProjection(active)}`} title="全屏阅片" onClick={() => setZoomed(true)}><Expand size={17}/></button>
           </div>
           {zoomed ? <div className="ru-film-backdrop"><img src={active.data} alt=""/></div> :
-            <RadiographViewer key={active.id + active.data.slice(-48)} image={active} privacy={false} onPrivacyChange={changePrivacy} onSave={saveRedactions} embedded filmCount={`${activeIndex + 1} / ${value.length}`}/>}
+            <RadiographViewer key={active.id + active.data.slice(-48)} image={active} {...viewerRegion} privacy={false} onPrivacyChange={changePrivacy} onSave={saveRedactions} embedded filmCount={`${activeIndex + 1} / ${value.length}`}/>}
         </> : <div className="ru-empty">
           <ImagePlus size={42} strokeWidth={1.15} aria-hidden="true"/>
           <h3>导入同一次检查的影像</h3>
@@ -382,7 +424,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
           <Dialog.Overlay className="ru-modal-overlay"/>
           <Dialog.Content className="ru-modal ru-tools-modal" onCloseAutoFocus={(event) => { event.preventDefault(); (previewRef.current ?? addRef.current)?.focus(); }}>
             <div className="ru-modal-heading"><div><Dialog.Title>影像放大预览 · 第 {activeIndex + 1} 张</Dialog.Title><Dialog.Description>{active && displayProjection(active)} · {active?.width} × {active?.height} px · 请以原始医学影像为准</Dialog.Description></div><Dialog.Close asChild><button type="button" className="ru-icon-button" aria-label="关闭放大预览"><X size={20} aria-hidden="true"/></button></Dialog.Close></div>
-            {active && <RadiographViewer key={active.id + active.data.slice(-48)} image={active} privacy={privacy} onPrivacyChange={changePrivacy} onSave={saveRedactions}/>}
+            {active && <RadiographViewer key={active.id + active.data.slice(-48)} image={active} {...viewerRegion} privacy={privacy} onPrivacyChange={changePrivacy} onSave={saveRedactions}/>}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

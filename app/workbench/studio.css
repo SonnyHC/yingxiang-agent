@@ -142,7 +142,7 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
 .studio-body {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 26%);
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 33%, 620px);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -173,45 +173,49 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   border-inline-start: 1px solid var(--studio-rule);
   background: var(--studio-bg);
 }
-.studio-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  flex: 0 0 auto;
-  border-bottom: 1px solid var(--studio-rule);
+/* Keep study navigation and the composer outside the scrolling conversation. */
+.reading-header, .reading-case, .reading-back, .reading-wait {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  color: var(--studio-ink);
   background: var(--studio-bg);
 }
-.studio-tabs > button {
-  position: relative;
-  min-width: 0;
-  min-height: 48px;
-  padding: 6px 3px;
-  border: 0;
-  background: transparent;
-  color: var(--studio-secondary);
-  font-size: 14px;
-  white-space: nowrap;
+.reading-header {
+  margin-inline: var(--studio-gutter);
+  min-height: 57px;
+  border-bottom: 1px solid var(--studio-rule);
 }
-.studio-tabs > button + button::before {
-  position: absolute;
-  top: 32%;
-  bottom: 32%;
-  left: 0;
-  width: 1px;
-  background: var(--studio-rule);
-  content: "";
+.reading-header h2 { flex: 1; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
+.reading-header > button, .reading-more summary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 12px; border-radius: 7px;
+  color: inherit; background: transparent; font-size: 14px; cursor: pointer;
 }
-.studio-tabs > button:is([aria-selected="true"], [aria-pressed="true"], .selected) { color: var(--studio-ink); font-weight: 650; }
-.studio-tabs > button:is([aria-selected="true"], [aria-pressed="true"], .selected)::after {
-  position: absolute;
-  inset: auto 16% -1px;
-  height: 3px;
-  border-radius: 1px;
-  background: var(--studio-accent);
-  content: "";
+.reading-header > button { border: 1px solid var(--studio-control); }
+.reading-draft-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--studio-accent); }
+.reading-more { position: relative; display: flex; }
+.reading-more summary { padding: 0 5px; width: 32px; list-style: none; }
+.reading-more summary::-webkit-details-marker { display: none; }
+.reading-more > div {
+  position: absolute; top: 100%; right: 0; z-index: 6;
+  width: 135px; padding: 4px; border: 1px solid var(--studio-rule); border-radius: 9px;
+  background: var(--studio-bg); box-shadow: 0 6px 24px #0002;
 }
-.studio-tabs > button:hover { background: var(--studio-inset); }
-.studio-tabs > button:focus-visible { z-index: 1; outline-offset: -4px; }
+.reading-more button { width: 100%; padding: 7px 12px; color: inherit; background: transparent; text-align: left; border-radius: 5px; }
+.reading-case, .reading-back {
+  padding: 9px var(--studio-gutter); min-height: 40px;
+  border-bottom: 1px solid var(--studio-rule); font-size: 14px;
+}
+.reading-case { justify-content: space-between; color: var(--studio-secondary); text-align: left; }
+.reading-case > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.reading-header :is(button,summary):hover, .reading-case:hover, .reading-back:hover { background: var(--studio-inset); }
+.reading-back, .reading-wait > button { color: var(--studio-accent); gap: 4px; }
+.reading-consent { display: flex; align-items: start; gap: 8px; padding: 8px var(--studio-gutter); font-size: 12px; line-height: 1.55; color: var(--studio-secondary); }
+.reading-consent input { flex: none; margin-top: 3px; accent-color: var(--studio-accent); }
+.reading-notice, .reading-wait { font-size: 13px; color: var(--studio-secondary); }
+.reading-wait > button { margin-left: auto; white-space: nowrap; }
 .studio-panel {
   display: flex;
   flex: 1;
@@ -421,25 +425,35 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   outline: 2px solid var(--studio-accent);
 }
 @media (max-width: 760px) {
-  .studio-workbench { height: auto; min-height: 100dvh; overflow: visible; }
+  .studio-workbench { --studio-title-height: 44px; }
   .studio-titlebar { position: sticky; top: 0; min-height: 44px; padding-inline: 10px; }
   .studio-body {
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
-  .studio-imaging { height: clamp(340px, 61dvh, 640px); }
-  .studio-inspector { border-inline: 0; border-top: 1px solid var(--studio-rule); }
-  .studio-tabs { position: sticky; top: 44px; z-index: 3; }
-  .studio-tabs > button { min-height: 44px; }
-  .studio-panel { min-height: 260px; overflow: visible; }
-  .studio-panel-content { flex: auto; overflow: visible; }
+  .studio-imaging { flex: 0 0 45%; }
+
+  .studio-imaging .ru-empty { min-height: 0; padding: 8px; }
+  .studio-inspector { flex: 1; border-inline: 0; border-top: 1px solid var(--studio-rule); }
+  .reading-header { min-height: 42px; }
+  .reading-header h2 { font-size: 17px; }
+  .reading-case, .reading-back { min-height: 32px; padding-block: 4px; font-size: 13px; }
+  .reading-header > button { height: 28px; font-size: 13px; }
   .studio-panel-heading { padding-block: 16px 13px; }
   .studio-title-actions { gap: 1px; }
   .studio-title-actions > button, .studio-title-actions .model-workflow-summary { padding-inline: 5px; }
   .studio-title-actions .guide-label { display: none; }
-  .studio-workbench.inspector-hidden .studio-imaging, .studio-body.inspector-hidden .studio-imaging { height: calc(100dvh - 44px); }
+  .studio-workbench.inspector-hidden .studio-imaging, .studio-body.inspector-hidden .studio-imaging { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .studio-titlebar button, .studio-tabs button, .studio-inspector button { transition: none; }
+  .studio-titlebar button, .studio-inspector button { transition: none; }
+}
+
+@media (max-width: 700px) {
+  .studio-imaging .radiograph-uploader { grid-template-rows: auto minmax(0, 1fr); }
+}
+@media (max-width: 760px) and (max-height: 630px) {
+  .studio-imaging { flex-basis: 39%; }
+  .studio-workbench:has(.reading-chat-compose textarea:focus) .studio-imaging { display: none; }
 }

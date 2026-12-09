@@ -15,7 +15,8 @@ export async function POST(request: Request) {
   try {
     if (scope.signal.aborted) throw abortError(scope.signal);
     const parsed = chatSchema.safeParse(await abortable(readBody(request), scope.signal));
-    if (!parsed.success) return json({ error: '对话格式有误，单次最多保留 16 条消息，每条不超过 6000 字。' }, 400);
+    if (!parsed.success) return json({ error: parsed.error.issues.some(issue => issue.path[0] === 'region')
+      ? '圈选区域与当前影像不匹配，请重新圈选。' : '对话格式有误，单次最多保留 16 条消息，每条不超过 6000 字。' }, 400);
     const input = parsed.data;
     if (input.messages.at(-1)?.role !== 'user') return json({ error: '请填写本轮问题。' }, 400);
     if (input.mode === 'demo') {
