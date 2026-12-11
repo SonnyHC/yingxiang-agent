@@ -9,7 +9,7 @@ function HomeLink({ children }: { children: ReactNode }) {
   return <Link className="brand" href="/" aria-label="阅片搭子首页">{children}</Link>;
 }
 
-export default function WebWorkbench() {
-  return <WorkbenchClient host="web" request={authenticatedFetch} BrandLink={HomeLink}
+export default function WebWorkbench({ analysisBodyLimit }: { analysisBodyLimit?: number }) {
+  return <WorkbenchClient host="web" request={authenticatedFetch} BrandLink={HomeLink} analysisBodyLimit={analysisBodyLimit}
     sessionControls={<SessionControls />}/>;
 }

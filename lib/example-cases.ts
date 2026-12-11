@@ -21,7 +21,7 @@ export const EXAMPLE_CASES: readonly ExampleCase[] = [
     title: "胸部平片",
     description: "单张 PA 位影像，练习从图像开始核对。",
     bodyPart: "胸部", anatomy: "胸部", laterality: "不适用", projection: "PA（后前位）",
-    clinicalContext: "公开胸部影像教学示例。这里不提供原始病史，症状、病程及既往影像均未填入。",
+    clinicalContext: "【公开影像资料】胸部后前位（PA）X 线片 1 张。\n【模拟病史】患者因咳嗽 1 周到呼吸科门诊就诊。起初为干咳，近 2 天咳少量白痰，夜间咳嗽较重。",
     observations: "",
     image: { src: "/examples/chest-pa.jpg", alt: "公开胸部 PA 位普通 X 光片", filename: "example-chest-pa.jpg" },
     source: {
@@ -36,7 +36,7 @@ export const EXAMPLE_CASES: readonly ExampleCase[] = [
     title: "膝关节平片",
     description: "右膝侧位影像，体验骨关节的逐项复核。",
     bodyPart: "四肢骨关节", anatomy: "膝关节", laterality: "右侧", projection: "侧位",
-    clinicalContext: "公开膝关节影像教学示例。这里不提供原始病史，受伤经过、症状及既往影像均未填入。",
+    clinicalContext: "【公开影像资料】右膝关节侧位 X 线片 1 张。\n【模拟病史】患者因右膝疼痛 1 天到骨科门诊就诊。昨天下楼时踩空扭伤右膝，伤后仍能行走，屈膝和下楼时疼痛加重。",
     observations: "",
     image: { src: "/examples/knee-lateral.jpg", alt: "公开右膝关节侧位普通 X 光片", filename: "example-knee-lateral.jpg" },
     source: {
@@ -51,7 +51,7 @@ export const EXAMPLE_CASES: readonly ExampleCase[] = [
     title: "骨盆平片",
     description: "儿童骨盆正位影像，核对实际可见范围。",
     bodyPart: "骨盆", anatomy: "骨盆", laterality: "不适用", projection: "正位",
-    clinicalContext: "公开儿童骨盆影像教学示例。这里不提供原始病史，症状、检查目的及既往影像均未填入。",
+    clinicalContext: "【公开影像资料】22 月龄男童，骨盆前后位（AP）X 线片 1 张。\n【模拟病史】家长因孩子间歇性跛行 1 周带他到小儿骨科就诊。家长回忆，孩子走久后跛行更明显，近期没有发热，也没有明显外伤。",
     observations: "",
     image: { src: "/examples/pelvis-ap.jpg", alt: "公开儿童骨盆正位普通 X 光片", filename: "example-pelvis-ap.jpg" },
     source: {

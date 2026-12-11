@@ -161,7 +161,7 @@
 }
 .reading-chat-tools {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   min-height: clamp(52px, 11.6cqi, 64px);
   margin-inline: calc(var(--studio-gutter) * -.35);

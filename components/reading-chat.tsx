@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   ArrowUp, Blend, Check, ChevronDown, FilePlus2, FileText, GraduationCap,
-  LocateFixed, MonitorUp, Plus, Scan, X,
+  LocateFixed, Plus, Scan, X,
 } from "lucide-react";
 import type { ImageRegion } from "@/lib/region-selection";
 import "./reading-chat.css";
@@ -19,18 +19,19 @@ export type ReadingMessage = {
   added?: boolean;
   analysisSummary?: boolean;
 };
-export type ReadingAction = "全片分析" | "局部分析" | "教学引导";
+export type ReadingAction = "局部分析" | "教学引导";
 
 type Props = {
   messages: ReadingMessage[];
   region: ImageRegion | null;
   imageIndex: number;
   input: string;
+  composingHistory: boolean;
   onInput: (s: string) => void;
   onSend: () => void;
   onAction: (action: ReadingAction) => void;
   teaching: boolean;
-  actionHint: ReadingAction | null;
+  actionHint: ReadingAction | "上传影像" | null;
   onTeachingQuestion: (question: string) => void;
   onExample: () => void;
   onClearRegion: () => void;
@@ -116,12 +117,13 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
 }
 
 export function ReadingChat({
-  messages, region, imageIndex, input, onInput, onSend, onAction, teaching, actionHint,
+  messages, region, imageIndex, input, composingHistory, onInput, onSend, onAction, teaching, actionHint,
   onTeachingQuestion, onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, children, footer,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const canSend = Boolean(input.trim()) && !busy;
+  const canSend = !busy && (composingHistory || !hasImages || Boolean(input.trim()));
+  const sendLabel = composingHistory ? "发送并分析全片" : "发送提问";
   const showLesson = teaching && (actionHint === "教学引导" || !messages.length);
   const needsImage = !hasImages && (showLesson || Boolean(actionHint));
 
@@ -148,7 +150,7 @@ export function ReadingChat({
           <div className="reading-chat-empty">
             <Scan size={34} strokeWidth={1.5} aria-hidden />
             <strong>{region ? "想了解这个区域的什么？" : hasImages ? "从这组影像开始" : "导入影像，开始阅片"}</strong>
-            <p>{region ? "输入问题，助手会结合原片和圈选区域回答。" : hasImages ? "可以分析全片，也可以圈选感兴趣的区域提问。" : "上传一张 X 光片，或载入公开教学示例。"}</p>
+            <p>{region ? "输入问题，助手会结合原片和圈选区域回答。" : hasImages ? "点击发送或按 Enter 开始全片分析，病史可选填。" : "上传一张 X 光片，或载入公开教学示例。"}</p>
           </div>
         )}
         {messages.map((message, index) => message.role === "user"
@@ -158,7 +160,7 @@ export function ReadingChat({
         {!busy && (needsImage || showLesson) && <div className="reading-chat-guide">
           <strong>{needsImage ? "请先上传影像" : "从哪一步开始练习？"}</strong>
           <p role="status">{needsImage
-            ? `${actionHint ?? "教学引导"}需要一张 X 光片。上传教学影像，或从公开示例开始。`
+            ? actionHint && actionHint !== "上传影像" ? `${actionHint}需要一张 X 光片。` : "上传影像，或从公开教学示例开始。"
             : input.trim() ? "发送下方的问题，继续教学练习。" : "选择一个问题，或在下方写出你的初步所见。"}</p>
           <div className="reading-guide-actions">
             {needsImage ? <>
@@ -176,7 +178,6 @@ export function ReadingChat({
       <div className="reading-chat-bottom">
         {footer}
         <div className="reading-chat-tools" role="group" aria-label="阅片操作">
-          <button type="button" onClick={() => onAction("全片分析")} disabled={busy}><MonitorUp size="1.3em" aria-hidden />全片分析</button>
           <button type="button" onClick={() => onAction("局部分析")} disabled={busy}><LocateFixed size="1.3em" aria-hidden />局部分析</button>
           <button type="button" onClick={() => onAction("教学引导")} aria-pressed={teaching} disabled={busy}><GraduationCap size="1.4em" aria-hidden />教学引导</button>
         </div>
@@ -189,15 +190,15 @@ export function ReadingChat({
           )}
           <div className="reading-chat-compose">
             {onAttach && <button type="button" title="导入影像" aria-label="添加影像" disabled={busy} onClick={onAttach}><Plus size="1.3em" aria-hidden /></button>}
-            <textarea ref={editor} aria-label="输入追问内容" rows={1} value={input} maxLength={2000}
+            <textarea ref={editor} aria-label={composingHistory ? "患者情况、病史与主诉" : "输入追问内容"} rows={1} value={input} maxLength={composingHistory ? 3000 : 2000}
               disabled={busy} onChange={(event) => onInput(event.target.value)}
-              placeholder={teaching ? "想了解哪一步阅片思路？" : region ? "追问此处，或补充病史…" : "询问影像，或补充病史…"}
+              placeholder={composingHistory ? "请医生补充患者情况、病史、主诉等信息。" : teaching ? "想了解哪一步阅片思路？" : region ? "想了解圈选区域的什么？" : "追问本次影像分析…"}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
                 event.preventDefault();
                 if (canSend) onSend();
               }} />
-            <button type="submit" aria-label="发送提问" disabled={!canSend}><ArrowUp size="1.35em" aria-hidden /></button>
+            <button type="submit" aria-label={sendLabel} title={sendLabel} disabled={!canSend}><ArrowUp size="1.35em" aria-hidden /></button>
           </div>
         </form>
       </div>

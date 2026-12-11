@@ -48,6 +48,6 @@ CC0 addresses copyright, not third-party privacy rights; it is not itself proof 
 
 ## Application use
 
-The clinicalContext values are project-authored teaching notes that explicitly omit original history. No symptoms, diagnoses, expected findings or model output are fabricated. All observations are empty so they cannot prime a canned diagnosis. The original filenames above may include source-author interpretations; these are preserved only for source identification and are not copied into the submitted observation fields.
+Each `clinicalContext` starts with **【公开影像资料】**, which gives the body part, projection, and any demographic details taken from the sources above. **【模拟病史】** introduces a fictional teaching scenario written for this application. The symptoms, timeline, and reason for the visit all belong to that scenario. The source images have no accompanying patient history in this collection. Each example starts with an empty observation field so the reader can record findings after viewing the image. The original filenames above are retained for provenance only.
 
 Selecting an example loads an input only. The host page must keep consent unchecked and use the normal image processing and real analysis path. Image readability and body-part identification still pass through the same server checks as other inputs. These three images demonstrate workflow across chest, limb/joint and pelvis groups, not diagnostic performance or coverage of all disease patterns.

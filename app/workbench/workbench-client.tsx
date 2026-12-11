@@ -6,6 +6,7 @@ import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
 import { downloadReportFile, type SaveReportFile } from "@/lib/report-file";
 import type { ExampleCase } from "@/lib/example-cases";
+import { AnalysisRequestError, analysisFailure, analysisHttpError, checkAnalysisBody } from "@/lib/analysis-request";
 import StudyReviewPanel from "@/components/study-review-panel";
 import type { AnalyzeInput, AnalysisProgress, ChatInput, ChatResult, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
 import RadiographUploader, { type UploadedRadiograph } from "@/components/radiograph-uploader";
@@ -24,6 +25,7 @@ type WorkbenchProps = {
   BrandLink: ComponentType<{ children: ReactNode }>;
   sessionControls?: ReactNode;
   saveFile?: SaveReportFile;
+  analysisBodyLimit?: number;
 };
 
 type Mode = "demo" | "live";
@@ -131,7 +133,7 @@ function collectReviewPriorities(analysis: Analysis) {
   analysis.collaboration?.review.unresolved.forEach((item) => add(item));
   return items;
 }
-export default function WorkbenchClient({ request, BrandLink, host, sessionControls, saveFile = downloadReportFile }: WorkbenchProps) {
+export default function WorkbenchClient({ request, BrandLink, host, sessionControls, saveFile = downloadReportFile, analysisBodyLimit }: WorkbenchProps) {
   const [clinicalContext, setClinicalContext] = useState("");
   const [observations, setObservations] = useState("");
   const [projection, setProjection] = useState("体位不明");
@@ -164,6 +166,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [exampleLoading, setExampleLoading] = useState(false);
   const [pendingExampleFile, setPendingExampleFile] = useState<{ file: File; version: number } | null>(null);
   const [error, setError] = useState("");
+  const [retryAnalysis, setRetryAnalysis] = useState<{ input: AnalyzeInput; version: number } | null>(null);
   const [uploadError, setUploadError] = useState("");
   const [inputNotice, setInputNotice] = useState("");
   const [tab, setTab] = useState<InspectorTab>("conversation");
@@ -172,7 +175,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [locateRegion, setLocateRegion] = useState<{ region: ImageRegion; revision: number } | null>(null);
   const [selectRegionRequest, setSelectRegionRequest] = useState(0);
   const [teaching, setTeaching] = useState(false);
-  const [actionHint, setActionHint] = useState<ReadingAction | null>(null);
+  const [actionHint, setActionHint] = useState<ReadingAction | "上传影像" | null>(null);
   const [showConsent, setShowConsent] = useState(false);
   const [chatStudy, setChatStudy] = useState<ResolvedStudy>();
   const [draftModified, setDraftModified] = useState(false);
@@ -202,6 +205,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
   const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
+  const composingHistory = !analysis && !region && !teaching;
   const resolvedStudy = analysis?.study ?? chatStudy;
   const hasDraft = Boolean(analysis || draftModified);
   const caseHasWork = Boolean(hasImages || clinicalContext || observations || question || bodyPart !== "部位不明" ||
@@ -350,6 +354,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   }
 
   function clearResult() {
+    setRetryAnalysis(null);
     requestVersion.current += 1;
     activeController.current?.abort();
     activeController.current = null;
@@ -368,6 +373,14 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     clearResult(); setConsent(false);
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
+  function editClinicalContext(value: string) {
+    if (value === clinicalContext) return;
+    if (consent || pendingReview || runOutcome !== "idle" || messages.length || hasDraft || chatLoading || chatError) {
+      invalidateInput();
+      if (consent) setShowConsent(true);
+    }
+    setClinicalContext(value);
+  }
   function resetCase(keepTeaching = false) {
     clearResult();
     setCaseRevision(previous => previous + 1);
@@ -462,6 +475,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setTab("conversation"); setRunOutcome("complete"); setSupplementaryOpen(false);
   }
   async function submitAnalysis(input: AnalyzeInput) {
+    if (activeController.current) return;
+    setRetryAnalysis(null);
     setTab("conversation"); setInspectorOpen(true); setDraftEditing(false);
     setProgress([]); setElapsedMs(0); setPendingReview(null); setError(""); setChatError("");
     setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true); setRunOutcome("running");
@@ -471,14 +486,23 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     const version = ++requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
     let timedOut = false;
+    let receivedResponse = false;
     // A hard ceiling also covers a connection that never closes after a terminal event.
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 600_000);
     const current = () => !controller.signal.aborted && requestVersion.current === version;
     try {
-      const response = await request("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify(input), signal: controller.signal });
-      if (!current()) return;
-      if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
-        if (!response.body) throw new Error("未收到处理流，请重新提交。");
+      const body = JSON.stringify(input);
+      checkAnalysisBody(body, analysisBodyLimit);
+      const response = await request("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body, signal: controller.signal });
+      receivedResponse = true;
+      if (!current()) { controller.signal.throwIfAborted(); return; }
+      const contentType = response.headers.get("content-type") || "";
+      if (!response.ok && (response.status === 401 || response.status === 413 || !contentType.includes("json"))) {
+        void response.body?.cancel().catch(() => {});
+        throw analysisHttpError(response.status);
+      }
+      if (contentType.includes("application/x-ndjson")) {
+        if (!response.body) throw new AnalysisRequestError("服务端未返回分析进度或结果，请重试。", true);
         const reader = response.body.getReader();
         const decoder = new TextDecoder("utf-8", { fatal: true });
         let buffer = "", bytes = 0, events = 0;
@@ -518,21 +542,25 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
         if (!current()) return;
         // Wait for a clean EOF. A terminal payload alone is not a completed stream.
         const finalEvent = terminal as { type: "result"; analysis: Analysis } | { type: "error"; error: string; code?: string; studyReview?: StudyReview } | null;
-        if (!finalEvent) throw new Error("连接已结束，但未收到最终结果。已保留收到的处理阶段，请重新提交。");
+        if (!finalEvent) throw new AnalysisRequestError("连接已结束，未收到最终结果。请重试本次分析。", true);
         if (finalEvent.type === "error") {
           const codeStatus = finalEvent.code === "STUDY_CONFIRMATION_REQUIRED" ? 409 : 422;
           if (acceptStudyReview(codeStatus, finalEvent, input, version)) return;
-          throw new Error(finalEvent.error || "本次处理未完成，请重试。");
+          const retryable = finalEvent.code === "ANALYSIS_TIMEOUT" || (!finalEvent.code && /重试|稍后再试/.test(finalEvent.error));
+          throw new AnalysisRequestError(finalEvent.error || "本次处理未完成。", retryable);
         }
         if (!response.ok) throw new Error("本次处理响应失败，未采用报告。");
         finishAnalysis(finalEvent.analysis);
       } else {
         // Compatibility with JSON servers; no inferred stage or provider-call success.
-        const data = await readBoundedJSON(response, controller.signal) as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
+        const data = await readBoundedJSON(response, controller.signal).catch(error => {
+          if (!response.ok && !controller.signal.aborted) throw analysisHttpError(response.status);
+          throw error;
+        }) as Analysis & { error?: string; code?: string; studyReview?: StudyReview };
         if (!current()) return;
         if (!response.ok) {
-          if (acceptStudyReview(response.status, data, input, version)) return;
-          throw new Error(data.error || "本次分析未完成，请重试。");
+          if (data && acceptStudyReview(response.status, data, input, version)) return;
+          throw analysisHttpError(response.status, data?.error, data?.code);
         }
         assertAnalysis(data, input);
         finishAnalysis(data);
@@ -540,13 +568,16 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     } catch (err) {
       if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
       setRunOutcome("error");
-      setError(timedOut ? "等待超过 10 分钟，连接已结束，请稍后重试。" : err instanceof SyntaxError ? "处理流格式不完整，请重新提交。" : err instanceof Error ? err.message : "连接中断，请稍后重试。");
+      const failure = timedOut ? new AnalysisRequestError("等待超过 10 分钟，连接已结束，请稍后重试。", true) : analysisFailure(err, receivedResponse);
+      setError(failure.message);
+      if (failure.retryable) setRetryAnalysis({ input, version });
     } finally {
       window.clearTimeout(timeout);
       if (requestVersion.current === version) { setLoading(false); setElapsedMs(performance.now() - runStartedAt.current); activeController.current = null; }
     }
   }
   function cancelAnalysis() {
+    setRetryAnalysis(null);
     requestVersion.current += 1; activeController.current?.abort(); activeController.current = null;
 
     setLoading(false); setRunOutcome("cancelled"); setElapsedMs(performance.now() - runStartedAt.current);
@@ -615,14 +646,15 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       setActionHint(action);
     } else {
       setActionHint(null);
-      if (action === "全片分析") void analyze();
-      else setSelectRegionRequest(n => n + 1);
+      setSelectRegionRequest(n => n + 1);
     }
   }
   function sendChat(lessonQuestion?: string) {
+    if (busy || statusLoading) return;
+    if (!hasImages) { setActionHint(teaching ? "教学引导" : "上传影像"); return; }
+    if (composingHistory) { void analyze(); return; }
     const content = (lessonQuestion ?? chatInput).trim();
-    if (!content || busy || statusLoading) return;
-    if (teaching && !hasImages) { setActionHint("教学引导"); return; }
+    if (!content) return;
     if (actionBlocker) {
       if (lessonQuestion) setChatInput(lessonQuestion);
       void analyze(); return;
@@ -759,6 +791,18 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const studyLabel = displayStudy.bodyPart === "部位不明" ? undefined
     : displayStudy.anatomy === "不明" ? displayStudy.bodyPart : displayStudy.anatomy || displayStudy.bodyPart;
   const studyCaption = [studyLabel, displayStudy.projection === "体位不明" ? "" : displayStudy.projection].filter(Boolean).join(" · ");
+  const lastStage = progress.at(-1);
+  const failureProgress = lastStage
+    ? `最后收到的进度为“${lastStage.label}”（${lastStage.status === "done" ? "已完成" : "进行中"}）。`
+    : "尚未收到服务端的处理进度。";
+  const analysisErrorPanel = error && <div className="study-request-error">
+    <div role="alert"><strong>全片分析未完成</strong><p>{error}</p>
+      {runOutcome === "error" && <p>{failureProgress}</p>}
+    </div>
+    {retryAnalysis && <button type="button" className="secondary-button" disabled={!canAnalyze} onClick={() => {
+      if (canAnalyze && retryAnalysis.version === requestVersion.current) void submitAnalysis(retryAnalysis.input);
+    }}><RotateCcw size={15} aria-hidden="true"/>重试本次分析</button>}
+  </div>;
 
   return (
     <div className={`studio-workbench${inspectorOpen ? "" : " inspector-hidden"}`} ref={workbenchRoot}>
@@ -799,9 +843,10 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               </details>
             </div>
             <button type="button" className="reading-case" aria-label="病例资料" onClick={() => setTab("details")}>
-              <span>{[studyCaption, hasImages ? `${images.length} 张影像` : "病例资料"].filter(Boolean).join(" · ")}</span><ChevronDown size={16}/>
+              <span>{[studyCaption, hasImages ? `${images.length} 张影像` : "病例资料", !composingHistory && clinicalContext.trim() ? `病史：${clinicalContext}` : ""].filter(Boolean).join(" · ")}</span><ChevronDown size={16}/>
             </button>
-            <ReadingChat messages={messages} input={chatInput} onInput={setChatInput} region={region} imageIndex={imageIndex}
+            <ReadingChat messages={messages} composingHistory={composingHistory} input={composingHistory ? clinicalContext : chatInput}
+              onInput={composingHistory ? editClinicalContext : setChatInput} region={region} imageIndex={imageIndex}
               onAction={selectReadingAction} onSend={() => sendChat()}
               onAttach={() => workbenchRoot.current?.querySelector<HTMLInputElement>(".ru-file-input")?.click()}
               teaching={teaching} actionHint={actionHint}
@@ -810,12 +855,13 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               onAdd={addReply} onDetails={() => setTab("findings")} busy={busy || statusLoading} hasImages={hasImages}
               footer={showConsent && !consent && <label className="reading-consent">
                 <input ref={chatConsent} type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setConsentNotice(""); }}/>
-                <span>我确认教学资料已获授权并脱敏，同意发送至 {destination} 处理，结果交由医师复核。勾选后请再次提交。</span>
+                <span>{consentNotice && `${consentNotice} `}我确认教学资料已获授权并脱敏，同意发送至 {destination} 处理，结果交由医师复核。勾选后请再次提交。</span>
               </label>}>
               {pendingReview && <button className="secondary-button" onClick={() => setTab("findings")}>核对检查资料</button>}
-              {(error || chatError) && <p className="error-message" role="alert">{error || chatError}</p>}
+              {analysisErrorPanel}
+              {chatError && <p className="error-message" role="alert">{chatError}</p>}
               {inputNotice && <p role="status" className="reading-notice">{inputNotice}</p>}
-              {loading && <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>}
+              {(loading || (error && runOutcome === "error")) && <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>}
               {(chatLoading || loading) && <div className="reading-wait" role="status"><LoaderCircle size={14} className="spin"/>{loading ? "正在分析全片…" : "正在核对资料并生成回答…"}
                 <button onClick={loading ? cancelAnalysis : cancelChat}>{loading ? "取消分析" : "取消提问"}</button>
               </div>}
@@ -848,7 +894,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               <div className="card clinical-card" id="clinical-information">
                 <div className="card-toolbar"><span><ClipboardCheck size={16}/>临床资料</span></div>
                 <div className="clinical-fields">
-                  <label className="field-label" htmlFor="clinical-context">症状与病史<textarea id="clinical-context" value={clinicalContext} rows={3} maxLength={3000} onChange={(event) => editInput(setClinicalContext, event.target.value)} placeholder="填写症状、病程、相关病史及检查目的。请勿填写姓名、住院号等个人信息。"/></label>
+                  <label className="field-label" htmlFor="clinical-context">症状与病史<textarea id="clinical-context" value={clinicalContext} rows={3} maxLength={3000} onChange={(event) => editClinicalContext(event.target.value)} placeholder="填写症状、病程、相关病史及检查目的。请勿填写姓名、住院号等个人信息。"/></label>
                   <label className="field-label" htmlFor="observations">医师初步所见<textarea id="observations" value={observations} rows={4} maxLength={4000} onChange={(event) => editInput(setObservations, event.target.value)} placeholder={hasImages ? "记录您已注意到的位置、范围、形态、密度变化等征象，可留空。" : "未上传影像时，请填写需要整理的人工观察；模型不会自行读取或补全影像征象。"}/></label>
                   <label className="field-label"><span className="clinical-section-title">需重点关注的问题</span><span className="optional">选填</span><input value={question} maxLength={1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/></label>
                 </div>
@@ -875,7 +921,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
                   {error && <p className="study-request-error" role="alert">{error}</p>}
                   <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                   <StudyReviewPanel review={pendingReview.review} selection={{ bodyPart: pendingReview.input.bodyPart, anatomy: pendingReview.input.anatomy || "不明", laterality: pendingReview.input.laterality || "不明" }} onConfirm={confirmStudy} onDismiss={dismissStudyReview} disabled={busy}/>
-                </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/><div className="study-request-error" role="alert"><strong>本次提交未完成</strong><p>{error}</p></div><p>请核实资料或稍后重新提交。</p></div> : loading || runOutcome === "cancelled" ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="studio-empty">
+                </div> : error ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}>{analysisErrorPanel}<RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/></div> : loading || runOutcome === "cancelled" ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="studio-empty">
                   <h3>开始本次分析</h3><p>{inputNotice || "在病例资料中核对输入并提交后，这里会显示分析进度和结果。"}</p>
                   <button className="secondary-button" onClick={() => setTab("details")}>前往病例资料<ArrowRight size={14}/></button>
                 </div> : <>
@@ -947,14 +993,14 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           <div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div>
           <ol className="help-steps" data-help-motion>
             <li><strong>开始一个病例</strong><p>上传 X 光片或选择教学示例。“本例补片”可为同一次检查添加影像，最多 4 张。换到下一例时点“新建病例”。每张缩略图旁都可以删除影像。</p></li>
-            <li><strong>分析与练习</strong><p>“全片分析”生成报告。“局部分析”可在原片上圈选区域提问，点击回复中的编号可回看。“教学引导”提供体位判断、观察顺序和圈选区域描述等练习。</p></li>
+            <li><strong>分析与练习</strong><p>导入影像后，可在输入框补充病史或修改教学示例的模拟病史。点击发送或按 Enter 开始全片分析，病史可留空。分析完成后可继续追问。“局部分析”支持圈选原片后提问，“教学引导”提供体位判断和观察顺序等练习。</p></li>
             <li><strong>核对与导出</strong><p>点击“加入报告草稿”保留选中的回答。在右上角“报告”中编辑、复核并导出 PDF 或 TXT。</p></li>
           </ol>
           <details className="help-details">
             <summary>文件要求与其他说明</summary>
             <p>普通图片支持 PNG、JPEG、WebP，每张不超过 8 MiB。DICOM 原文件不超过 64 MiB，仅支持单帧 CR/DX 原生未压缩灰度片，其中 DX 限 For Presentation 类型。处理后的图片合计不超过 8 MiB。</p>
             <p>工作台仅支持普通 X 光，不支持 CT、MRI、乳腺摄影、牙科专用影像或透视。类别不支持、不可读或部位冲突的影像需更换或补正；资料待确认时，您需对照原图核实后继续。</p>
-            <p>无影像时，您需选择检查部位、填写人工观察并确认授权，系统仅整理文字。资料更改后，旧结果与追问会清除，您需重新授权并分析。草稿修改后，原复核勾选会清除；导出文件保留当前复核状态，不含追问对话。</p>
+            <p>如需整理文字，可在“病例资料”中选择检查部位、填写人工观察并确认授权，再点击“整理医师所见”。资料更改后，旧结果与追问会清除，您需重新授权并分析。草稿修改后需再次复核，导出文件保留当前复核状态。</p>
             <p>图片在提交前仅由{host === "web" ? "浏览器" : "本机"}处理，原 DICOM 和文件元数据不会提交；画面内的个人信息需您自行遮除。各模型接收的内容见右上角“AI 分析流程”。</p>
           </details>
           <div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p>您需先遮除姓名等个人信息。提交后，资料会发送至 {destination}；{host === "web" ? "本站" : "桌面版"}不持久保存病例，模型服务按各自政策处理。</p></div>
