@@ -20,6 +20,10 @@ export function analysisHttpError(status: number, detail?: string, code?: string
   const message = typeof detail === "string" ? detail.trim() : "";
   if (status === 413) return new AnalysisRequestError("上传的资料过大，超过服务端单次提交上限（HTTP 413）。请减少影像张数或压缩后重新导入。");
   if (status === 401) return new AnalysisRequestError("登录已过期（HTTP 401），请重新登录后提交。");
+  if (code === "MODEL_NOT_CONFIGURED") return new AnalysisRequestError(message || "模型尚未配置，请核对配置后提交。");
+  if (code === "MODEL_TEMPORARILY_UNAVAILABLE" || code === "MODEL_CONNECTION_ERROR" || code === "ANALYSIS_BUSY") {
+    return new AnalysisRequestError(message || "服务暂时繁忙，请稍后重试。", true);
+  }
   if (code === "ANALYSIS_TIMEOUT") return new AnalysisRequestError(message || "模型处理超时，请稍后重试。", true);
   if (status === 504) return new AnalysisRequestError("分析网关等待超时（HTTP 504）。可以稍后重试本次分析。", true);
   const retryable = status === 408 || status === 429 || status >= 500;

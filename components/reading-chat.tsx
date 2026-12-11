@@ -18,6 +18,8 @@ export type ReadingMessage = {
   review?: { initial: string; review: string };
   added?: boolean;
   analysisSummary?: boolean;
+  caseSubmission?: boolean;
+  unanswered?: boolean;
 };
 export type ReadingAction = "局部分析" | "教学引导";
 
@@ -27,6 +29,8 @@ type Props = {
   imageIndex: number;
   input: string;
   composingHistory: boolean;
+  historySent: boolean;
+  onEditHistory: () => void;
   onInput: (s: string) => void;
   onSend: () => void;
   onAction: (action: ReadingAction) => void;
@@ -50,10 +54,12 @@ function regionLabel(region: ImageRegion, imageIndex?: number) {
   return `${number} ${imageIndex ? `图 ${imageIndex} · ` : ""}圈选区域`;
 }
 
-function Question({ message, onLocate }: { message: ReadingMessage; onLocate: Props["onLocate"] }) {
+function Question({ message, onLocate, onEditHistory, busy }: {
+  message: ReadingMessage; onLocate: Props["onLocate"]; onEditHistory: Props["onEditHistory"]; busy: boolean;
+}) {
   const { region, imageIndex, content } = message;
   return (
-    <div className="reading-chat-question">
+    <div className="reading-chat-question" role="group" aria-label={message.caseSubmission ? "已发送病例资料" : "已发送提问"}>
       {region && (
         <button type="button" className="reading-chat-preview" onClick={() => onLocate(region)}
           aria-label={`定位${regionLabel(region, imageIndex)}`} title="在原片中定位">
@@ -63,8 +69,10 @@ function Question({ message, onLocate }: { message: ReadingMessage; onLocate: Pr
         </button>
       )}
       <div>
+        {message.caseSubmission && <small>已发送病例资料</small>}
         {region && <small>{imageIndex && `图 ${imageIndex} · `}圈选区域</small>}
         <p>{content}</p>
+        {message.caseSubmission && <button type="button" onClick={onEditHistory} disabled={busy} className="reading-edit-history">编辑病史</button>}
       </div>
     </div>
   );
@@ -117,12 +125,12 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
 }
 
 export function ReadingChat({
-  messages, region, imageIndex, input, composingHistory, onInput, onSend, onAction, teaching, actionHint,
+  messages, region, imageIndex, input, composingHistory, historySent, onEditHistory, onInput, onSend, onAction, teaching, actionHint,
   onTeachingQuestion, onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, children, footer,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const canSend = !busy && (composingHistory || !hasImages || Boolean(input.trim()));
+  const canSend = !busy && ((composingHistory && !historySent) || !hasImages || Boolean(input.trim()));
   const sendLabel = composingHistory ? "发送并分析全片" : "发送提问";
   const showLesson = teaching && (actionHint === "教学引导" || !messages.length);
   const needsImage = !hasImages && (showLesson || Boolean(actionHint));
@@ -154,7 +162,7 @@ export function ReadingChat({
           </div>
         )}
         {messages.map((message, index) => message.role === "user"
-          ? <Question key={index} message={message} onLocate={onLocate} />
+          ? <Question key={index} message={message} onLocate={onLocate} onEditHistory={onEditHistory} busy={busy} />
           : <Answer key={index} busy={busy} message={message} onLocate={onLocate} onAdd={() => onAdd(index)} onDetails={onDetails} />)}
         {children}
         {!busy && (needsImage || showLesson) && <div className="reading-chat-guide">
@@ -192,7 +200,7 @@ export function ReadingChat({
             {onAttach && <button type="button" title="导入影像" aria-label="添加影像" disabled={busy} onClick={onAttach}><Plus size="1.3em" aria-hidden /></button>}
             <textarea ref={editor} aria-label={composingHistory ? "患者情况、病史与主诉" : "输入追问内容"} rows={1} value={input} maxLength={composingHistory ? 3000 : 2000}
               disabled={busy} onChange={(event) => onInput(event.target.value)}
-              placeholder={composingHistory ? "请医生补充患者情况、病史、主诉等信息。" : teaching ? "想了解哪一步阅片思路？" : region ? "想了解圈选区域的什么？" : "追问本次影像分析…"}
+              placeholder={composingHistory ? (historySent ? "可填写更新后的病史…" : "请医生补充患者情况、病史、主诉等信息。") : teaching ? "想了解哪一步阅片思路？" : region ? "想了解圈选区域的什么？" : "追问本次影像分析…"}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
                 event.preventDefault();

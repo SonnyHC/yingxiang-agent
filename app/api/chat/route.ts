@@ -1,9 +1,9 @@
 import { chatSchema, validateDemoInput, validateLiveInput } from '@/lib/validation';
 import { demoReply } from '@/lib/demo';
 import { runChat } from '@/lib/agent';
-import { acquire, config, json, readBody, safeError } from '@/lib/server';
+import { acquire, analysisApiError, config, json, readBody } from '@/lib/server';
 import { StudyReviewError } from '@/lib/study-review';
-import { abortable, abortError, cancellationResponse, operation } from '@/lib/analysis-operation';
+import { abortable, abortError, operation } from '@/lib/analysis-operation';
 import { requireApiSession } from '@/lib/auth-server';
 export async function POST(request: Request) {
   const denied = await requireApiSession(request);
@@ -25,13 +25,14 @@ export async function POST(request: Request) {
     }
     validateLiveInput(input);
     const c = config();
-    if (!c.configured) return json({ error: c.reason }, 503);
+    if (!c.configured) return json({ error: c.reason, code: 'MODEL_NOT_CONFIGURED' }, 503);
     if (scope.signal.aborted) throw abortError(scope.signal);
     release = acquire(request);
     return json(await runChat(input, c, fetch, { signal: scope.signal }));
   } catch (error) {
     if (error instanceof StudyReviewError) return json(error.response(), error.status);
-    const cancelled = cancellationResponse(error);
-    return json(cancelled || { error: safeError(error) }, cancelled?.code === 'ANALYSIS_TIMEOUT' ? 504 : cancelled ? 499 : 400);
+    const { status, ...body } = analysisApiError(error);
+    console.info('CHAT_FAILURE', JSON.stringify({ status, code: body.code ?? 'CHAT_STEP_FAILED' }));
+    return json(body, status);
   } finally { releasePermit(); scope.signal.removeEventListener('abort', releasePermit); scope.dispose(); }
 }

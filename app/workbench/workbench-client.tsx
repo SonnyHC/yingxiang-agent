@@ -185,6 +185,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
+  const [chatRequest, setChatRequest] = useState<{ input: AnalyzeInput; turn: ChatTurn } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const workbenchRoot = useRef<HTMLDivElement>(null);
   const exampleTrigger = useRef<HTMLButtonElement>(null);
@@ -206,6 +207,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
   const composingHistory = !analysis && !region && !teaching;
+  const historySent = messages.some(message => message.caseSubmission);
   const resolvedStudy = analysis?.study ?? chatStudy;
   const hasDraft = Boolean(analysis || draftModified);
   const caseHasWork = Boolean(hasImages || clinicalContext || observations || question || bodyPart !== "部位不明" ||
@@ -355,6 +357,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
 
   function clearResult() {
     setRetryAnalysis(null);
+    setChatRequest(null);
     requestVersion.current += 1;
     activeController.current?.abort();
     activeController.current = null;
@@ -374,7 +377,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
   function editClinicalContext(value: string) {
-    if (value === clinicalContext) return;
+    if (value === clinicalContext && !historySent) return;
     if (consent || pendingReview || runOutcome !== "idle" || messages.length || hasDraft || chatLoading || chatError) {
       invalidateInput();
       if (consent) setShowConsent(true);
@@ -493,6 +496,10 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     try {
       const body = JSON.stringify(input);
       checkAnalysisBody(body, analysisBodyLimit);
+      setChatRequest(null);
+      setMessages(current => current.some(message => message.caseSubmission) ? current : [...current, {
+        role: "user", caseSubmission: true, content: input.clinicalContext.trim() ? input.clinicalContext : (input.images?.length ? "已提交影像。" : "已提交医师所见。"),
+      }]);
       const response = await request("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body, signal: controller.signal });
       receivedResponse = true;
       if (!current()) { controller.signal.throwIfAborted(); return; }
@@ -506,7 +513,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
         const reader = response.body.getReader();
         const decoder = new TextDecoder("utf-8", { fatal: true });
         let buffer = "", bytes = 0, events = 0;
-        let terminal: { type: "result"; analysis: Analysis } | { type: "error"; error: string; code?: string; studyReview?: StudyReview } | null = null;
+        type Terminal = { type: "result"; analysis: Analysis } | { type: "error"; error: string; code?: string; status?: number; studyReview?: StudyReview };
+        let terminal: Terminal | null = null;
         const parseLine = (line: string) => {
           if (!line.trim()) return;
           if (line.length > 1048576 || ++events > 100) throw new Error("处理流超出读取范围，请重试。");
@@ -541,13 +549,14 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
         if (timedOut) throw new Error("等待超过 10 分钟，连接已结束，请稍后重试。");
         if (!current()) return;
         // Wait for a clean EOF. A terminal payload alone is not a completed stream.
-        const finalEvent = terminal as { type: "result"; analysis: Analysis } | { type: "error"; error: string; code?: string; studyReview?: StudyReview } | null;
+        const finalEvent = terminal as Terminal | null;
         if (!finalEvent) throw new AnalysisRequestError("连接已结束，未收到最终结果。请重试本次分析。", true);
         if (finalEvent.type === "error") {
-          const codeStatus = finalEvent.code === "STUDY_CONFIRMATION_REQUIRED" ? 409 : 422;
-          if (acceptStudyReview(codeStatus, finalEvent, input, version)) return;
-          const retryable = finalEvent.code === "ANALYSIS_TIMEOUT" || (!finalEvent.code && /重试|稍后再试/.test(finalEvent.error));
-          throw new AnalysisRequestError(finalEvent.error || "本次处理未完成。", retryable);
+          const { code, status, error: detail } = finalEvent;
+          const studyStatus = code === "STUDY_CONFIRMATION_REQUIRED" ? 409 : 422;
+          if (finalEvent.studyReview && acceptStudyReview(status ?? studyStatus, finalEvent, input, version)) return;
+          if (!code && (!status || status === 400) && /重试|稍后再试/.test(detail)) throw new AnalysisRequestError(detail, true);
+          throw analysisHttpError(status ?? 400, detail || "本次处理未完成。", code);
         }
         if (!response.ok) throw new Error("本次处理响应失败，未采用报告。");
         finishAnalysis(finalEvent.analysis);
@@ -652,7 +661,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   function sendChat(lessonQuestion?: string) {
     if (busy || statusLoading) return;
     if (!hasImages) { setActionHint(teaching ? "教学引导" : "上传影像"); return; }
-    if (composingHistory) { void analyze(); return; }
+    if (composingHistory) { if (!historySent) void analyze(); return; }
     const content = (lessonQuestion ?? chatInput).trim();
     if (!content) return;
     if (actionBlocker) {
@@ -668,40 +677,53 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     } : base;
     void submitChat(input, {
       intent: teaching ? "teach" : "ask",
-      question: { role: "user", content, region: region ?? undefined, imageIndex: region ? imageIndex : undefined },
+      question: { role: "user", content, region: region ?? undefined, imageIndex: region ? imageIndex : undefined, unanswered: true },
     });
   }
   async function submitChat(input: AnalyzeInput, turn: ChatTurn) {
+    if (activeController.current) return;
     const selection = turn.question.region;
     const source = images.find(image => image.id === selection?.imageId);
     if (selection && !source) { setChatError("请选择本次检查中的影像区域。"); return; }
-    const history = [...messages, turn.question];
+    const resumed = messages.at(-1) === turn.question;
+    const history = resumed ? messages : [...messages, turn.question];
     const body: ChatInput = {
       ...input, intent: turn.intent,
       region: selection && source ? { id: selection.id, imageId: selection.imageId, ...normalizeRegion(selection, source) } : undefined,
-      messages: history.slice(-16).map(({ role, content }) => ({ role, content: content.slice(0, 6000) })),
+      messages: history.filter(message => !message.caseSubmission && (!message.unanswered || message === turn.question))
+        .slice(-16).map(({ role, content }) => ({ role, content: content.slice(0, 6000) })),
       reportContext: analysis || draft ? JSON.stringify({
         draft, summary: analysis?.report.summary, findings: analysis?.report.findings,
         differentials: analysis?.report.differentials, collaboration: analysis?.collaboration,
       }).slice(0, 20000) : undefined,
     };
     setTab("conversation"); setPendingReview(null); setStudyConfirmed(input.studyConfirmed === true);
-    setMessages(history); setChatLoading(true); setChatInput(""); setChatError(""); setInputNotice(""); setError("");
+    setMessages(history); setChatRequest({ input, turn }); setChatLoading(true); setChatError(""); setInputNotice(""); setError("");
+    if (!resumed) setChatInput("");
     const version = ++requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
+    let receivedResponse = false;
+    let timedOut = false;
+    const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 600_000);
     try {
       const response = await request("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
-      const data = await readBoundedJSON(response, controller.signal) as ChatResult & { error?: string; code?: string; studyReview?: StudyReview };
-      if (requestVersion.current !== version || controller.signal.aborted) return;
+      receivedResponse = true;
+      const data = await readBoundedJSON(response, controller.signal).catch(cause => {
+        if (!response.ok && !controller.signal.aborted) throw analysisHttpError(response.status);
+        throw cause;
+      }) as ChatResult & { error?: string; code?: string; studyReview?: StudyReview };
+      if (requestVersion.current !== version) return;
+      controller.signal.throwIfAborted();
       if (!response.ok) {
         if (acceptStudyReview(response.status, data, input, version, turn)) {
-          setMessages(messages); setChatInput(turn.question.content); setProgress([]); setElapsedMs(0); return;
+          setChatRequest(null); setProgress([]); setElapsedMs(0); return;
         }
-        throw new Error(data.error || "提问未完成，请重试。");
+        throw analysisHttpError(response.status, data.error, data.code);
       }
-      if (!data.reply?.trim()) throw new Error("未收到回答，请重试。");
+      if (!data.reply?.trim()) throw new AnalysisRequestError("未收到回答，请重试。", true);
       if (data.study) setChatStudy(data.study);
-      setMessages([...history, {
+      setChatRequest(null);
+      setMessages([...history.slice(0, -1), { ...turn.question, unanswered: false }, {
         role: "assistant", content: data.reply, model: data.model, usesImage: data.usesImage,
         region: selection, imageIndex: turn.question.imageIndex,
         review: data.initial ? {
@@ -710,16 +732,18 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
         } : undefined,
       }]);
     } catch (err) {
-      if (controller.signal.aborted || requestVersion.current !== version) return;
-      setMessages(messages); setChatError(err instanceof Error ? err.message : "提问未完成，请重试。");
-      setChatInput(turn.question.content);
+      if (requestVersion.current !== version || (controller.signal.aborted && !timedOut)) return;
+      const failure = timedOut ? new AnalysisRequestError("等待提问回复超过 10 分钟，请稍后重试。", true) : analysisFailure(err, receivedResponse);
+      setChatError(failure.message.replace("全片分析", "提问").replace("读取分析结果", "读取提问回复"));
+      if (!failure.retryable) setChatRequest(null);
     } finally {
+      window.clearTimeout(timeout);
       if (requestVersion.current === version) { setChatLoading(false); activeController.current = null; }
     }
   }
   function cancelChat() {
     requestVersion.current += 1; activeController.current?.abort(); activeController.current = null;
-    setChatInput(messages.at(-1)?.content ?? ""); setMessages(messages.slice(0, -1)); setChatLoading(false);
+    setInputNotice("本次提问已取消。"); setChatLoading(false);
   }
   function addReply(index: number) {
     const reply = messages[index];
@@ -845,7 +869,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
             <button type="button" className="reading-case" aria-label="病例资料" onClick={() => setTab("details")}>
               <span>{[studyCaption, hasImages ? `${images.length} 张影像` : "病例资料", !composingHistory && clinicalContext.trim() ? `病史：${clinicalContext}` : ""].filter(Boolean).join(" · ")}</span><ChevronDown size={16}/>
             </button>
-            <ReadingChat messages={messages} composingHistory={composingHistory} input={composingHistory ? clinicalContext : chatInput}
+            <ReadingChat messages={messages} composingHistory={composingHistory} historySent={historySent} onEditHistory={supplementInputs}
+              input={composingHistory ? (historySent ? "" : clinicalContext) : chatInput}
               onInput={composingHistory ? editClinicalContext : setChatInput} region={region} imageIndex={imageIndex}
               onAction={selectReadingAction} onSend={() => sendChat()}
               onAttach={() => workbenchRoot.current?.querySelector<HTMLInputElement>(".ru-file-input")?.click()}
@@ -855,11 +880,15 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               onAdd={addReply} onDetails={() => setTab("findings")} busy={busy || statusLoading} hasImages={hasImages}
               footer={showConsent && !consent && <label className="reading-consent">
                 <input ref={chatConsent} type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setConsentNotice(""); }}/>
-                <span>{consentNotice && `${consentNotice} `}我确认教学资料已获授权并脱敏，同意发送至 {destination} 处理，结果交由医师复核。勾选后请再次提交。</span>
+                <span>{consentNotice && `${consentNotice} `}本次尚未发送。我确认教学资料已获授权并脱敏，同意发送至 {destination} 处理，结果交由医师复核。勾选后请再次提交。</span>
               </label>}>
               {pendingReview && <button className="secondary-button" onClick={() => setTab("findings")}>核对检查资料</button>}
               {analysisErrorPanel}
               {chatError && <p className="error-message" role="alert">{chatError}</p>}
+              {chatRequest && !busy && !pendingReview && <button type="button" className="secondary-button" disabled={!canAnalyze}
+                onClick={() => void submitChat(chatRequest.input, chatRequest.turn)}>重试本次提问</button>}
+              {historySent && !analysis && !busy && !pendingReview && !error && (runOutcome === "cancelled" || runOutcome === "error") &&
+                <button type="button" className="secondary-button" onClick={() => void analyze()}>重新分析</button>}
               {inputNotice && <p role="status" className="reading-notice">{inputNotice}</p>}
               {(loading || (error && runOutcome === "error")) && <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>}
               {(chatLoading || loading) && <div className="reading-wait" role="status"><LoaderCircle size={14} className="spin"/>{loading ? "正在分析全片…" : "正在核对资料并生成回答…"}

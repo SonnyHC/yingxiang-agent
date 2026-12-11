@@ -1,11 +1,13 @@
 import { analyzeSchema, validateDemoInput, validateLiveInput } from '@/lib/validation';
 import { demoAnalysis } from '@/lib/demo';
 import { runAgent } from '@/lib/agent';
-import { acquire, config, json, readBody, safeError } from '@/lib/server';
+import { acquire, analysisApiError, config, json, readBody } from '@/lib/server';
 import { StudyReviewError } from '@/lib/study-review';
-import { abortable, abortError, cancellationResponse, operation } from '@/lib/analysis-operation';
+import { abortable, abortError, operation } from '@/lib/analysis-operation';
 import type { Analysis, AnalysisProgress, AnalysisStreamEvent } from '@/lib/contracts';
 import { requireApiSession } from '@/lib/auth-server';
+
+export const maxDuration = 300;
 
 function wantsStream(request: Request) {
   return (request.headers.get('accept') || '').split(',').some(value => {
@@ -18,7 +20,10 @@ function wantsStream(request: Request) {
 export async function POST(request: Request) {
   const denied = await requireApiSession(request);
   if (denied) return denied;
-  const scope = operation(request.signal);
+  // Return a terminal event while the production function can still flush the stream.
+  const scope = operation(request.signal, process.env.VERCEL === '1' ? (maxDuration - 15) * 1000 : undefined);
+  const startedAt = performance.now();
+  let lastStage: AnalysisProgress['stage'] | 'request' = 'request';
   let release: (() => void) | undefined;
   const releasePermit = () => { const current = release; release = undefined; current?.(); };
   scope.signal.addEventListener('abort', releasePermit, { once: true });
@@ -35,40 +40,57 @@ export async function POST(request: Request) {
       }
       validateLiveInput(input);
       const c = config();
-      if (!c.configured) return { error: c.reason || '模型配置尚未完成。', status: 503 };
+      if (!c.configured) return { error: c.reason || '模型配置尚未完成。', code: 'MODEL_NOT_CONFIGURED', status: 503 };
       if (scope.signal.aborted) throw abortError(scope.signal);
       release = acquire(request);
-      return { analysis: await runAgent(input, c, fetch, { signal: scope.signal, onProgress }) };
+      return { analysis: await runAgent(input, c, fetch, { signal: scope.signal, onProgress(progress) {
+        lastStage = progress.stage;
+        onProgress?.(progress);
+      } }) };
     } catch (error) {
       if (error instanceof StudyReviewError) return { ...error.response(), status: error.status };
-      const cancelled = cancellationResponse(error);
-      return { ...(cancelled || { error: safeError(error) }), status: cancelled?.code === 'ANALYSIS_TIMEOUT' ? 504 : cancelled ? 499 : 400 };
+      return analysisApiError(error);
     } finally { cleanup(); }
   };
+  const run = (onProgress?: (progress: AnalysisProgress) => void) => execute(onProgress).then(result => {
+    const failed = 'error' in result;
+    console.info('ANALYSIS_TERMINAL', JSON.stringify({
+      status: failed ? result.status : 200, code: failed ? result.code ?? 'ANALYSIS_STEP_FAILED' : 'COMPLETE',
+      stage: lastStage, elapsedMs: Math.round(performance.now() - startedAt),
+    }));
+    return result;
+  });
   if (!wantsStream(request)) {
-    const result = await execute();
+    const result = await run();
     if ('analysis' in result) return json(result.analysis);
     const { status, ...body } = result;
     return json(body, status);
   }
 
   let closed = false;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       const emit = (event: AnalysisStreamEvent) => { if (!closed) controller.enqueue(encoder.encode(JSON.stringify(event) + '\n')); };
-      void execute(progress => emit({ type: 'progress', progress })).then(result => {
+      // A space is legal before the next JSON object. It keeps an idle response
+      // moving without inventing progress or changing the NDJSON event protocol.
+      const keepAlive = () => { if (!closed) controller.enqueue(encoder.encode(' ')); };
+      heartbeat = setInterval(keepAlive, 15_000);
+      keepAlive();
+      void run(progress => emit({ type: 'progress', progress })).then(result => {
         if ('analysis' in result) emit({ type: 'result', analysis: result.analysis });
-        else emit({ type: 'error', error: result.error, ...(result.code ? { code: result.code } : {}), ...(result.studyReview ? { studyReview: result.studyReview } : {}) });
+        else emit({ type: 'error', ...result });
       }).catch(() => {
         // Unexpected stream/serialization failures still get one safe terminal
         // event when a consumer exists. No provider/body content is logged.
-        emit({ type: 'error', error: '处理结果时发生错误，本次未生成可用报告。' });
+        emit({ type: 'error', status: 500, code: 'ANALYSIS_INTERNAL_ERROR', error: '服务在整理结果时出错，请重试本次分析。' });
       }).finally(() => {
+        clearInterval(heartbeat);
         if (!closed) { closed = true; controller.close(); }
       });
     },
-    cancel() { closed = true; scope.cancel(); cleanup(); },
+    cancel() { closed = true; clearInterval(heartbeat); scope.cancel(); cleanup(); },
   });
-  return new Response(body, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  return new Response(body, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no' } });
 }

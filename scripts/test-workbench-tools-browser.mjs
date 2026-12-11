@@ -27,8 +27,10 @@ await page.route('**/api/status',route=>route.fulfill({json:status}));
 const studyFor=body=>({bodyPart:'胸部',anatomy:'胸部',laterality:'不明',projection:'体位不明',source:'model',images:body.images.map(({id})=>({id,projection:'体位不明'}))});
 const report={summary:'合成测试所见，需核实。',quality:['仅用于软件测试。'],findings:[{region:'胸部',observation:'合成区域',basis:'软件夹具',uncertainty:'未作临床判读'}],differentials:[],priorityReview:['核实侧别和原始影像。'],questions:[],limitations:['仅为软件测试；不构成诊断。'],draft:'【AI 辅助草稿｜待医师复核】\n【影像所见】合成测试右侧区域，性质待核实。\n【提示】不能确诊，需医师核实。\n【必要局限】单一视图，不能排除重叠影。',references:[]};
 let analysisFault;
+let holdAnalysis;
 await page.route('**/api/analyze',async route=>{
   const body=route.request().postDataJSON();submitted.push(body);
+  if (holdAnalysis) await holdAnalysis;
   if (analysisFault==='network') return route.abort('connectionreset');
   if (analysisFault==='interrupted') return route.fulfill({
     contentType:'application/x-ndjson',
@@ -40,9 +42,13 @@ await page.route('**/api/analyze',async route=>{
 });
 const regionReply='合成圈选回复，已核对标记位置。';
 const initial={model:'synthetic-vision',usesImage:true,summary:'合成初读记录。',quality:report.quality,findings:report.findings,limitations:report.limitations};
+let holdChat;
+let chatFault;
 await page.route('**/api/chat',async route=>{
   const body=route.request().postDataJSON();
   chatRequests.push(body);
+  if (holdChat) await holdChat;
+  if (chatFault) return route.fulfill({status:503,json:{error:'合成测试：服务暂时繁忙，请稍后重试。'}});
   await route.fulfill({json:{
     mode:'live',model:'synthetic-review',usesImage:true,study:studyFor(body),
     reply:body.region ? regionReply : '合成追问回复，未调用模型。',
@@ -61,6 +67,9 @@ try {
   const chat=page.locator('.reading-chat');
   const feed=chat.locator('.reading-chat-feed');
   const composer=chat.locator('textarea');
+  const sentCase=feed.getByRole('group',{name:'已发送病例资料'});
+  const sentQuestion=text=>feed.getByRole('group',{name:'已发送提问'}).filter({has:page.getByText(text,{exact:true})});
+  const retryChat=button('重试本次提问');
   const reportButton=button('报告');
   const detailsButton=button('病例资料');
   await composer.waitFor();
@@ -176,11 +185,27 @@ try {
   // The inline prompt unmounts immediately when the user checks it.
   await chatConsent.click();
   await chatConsent.waitFor({state:'detached'});
-  await button('发送提问').click();
+  const heldRegion=Promise.withResolvers();
+  holdChat=heldRegion.promise;
+  chatFault=true;
+  const regionSubmitted=page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname==='/api/chat');
+  await button('发送提问').click();await regionSubmitted;
+  await sentQuestion(question).waitFor();
+  check('a submitted teaching question clears the composer and shows its crop while awaiting a reply',
+    await composer.inputValue()==='' && await sentQuestion(question).locator('.reading-chat-preview').count()===1);
+  heldRegion.resolve();holdChat=undefined;
+  await retryChat.waitFor();
+  check('a failed teaching question keeps one sent bubble and waits for manual retry',
+    chatRequests.length===1 && await sentQuestion(question).count()===1 && await composer.inputValue()==='');
+  chatFault=false;
+  await retryChat.click();
   const review=chat.locator('.reading-chat-review');
   await review.waitFor();
   const request=chatRequests[0], box=request.region;
-  check('local question bypasses full analysis and carries the teaching intent',submitted.length===1 && chatRequests.length===1 && request.intent==='teach' && request.messages.at(-1).content.includes(question));
+  check('local question bypasses full analysis and carries the teaching intent',submitted.length===1 && chatRequests.length===2 && request.intent==='teach' && request.messages.at(-1).content.includes(question));
+  check('retry sends the original region and teaching question once in context and once on screen',
+    JSON.stringify(chatRequests[0])===JSON.stringify(chatRequests[1]) && chatRequests[1].messages.filter(m=>m.content===question).length===1 &&
+    await sentQuestion(question).count()===1 && !await retryChat.count());
   check('region coordinates match the drag and identify the redacted source image',
     box?.imageId===request.images[0].id && box.id===1 && !('thumbnail' in box) &&
     [box.x-.25,box.y-.35,box.width-.30,box.height-.25].every(v=>Math.abs(v)<.01) &&
@@ -223,8 +248,9 @@ try {
   check('single response has no invented dual review',await chat.locator('.reading-chat-answer').last().locator('details').count()===0);
   await page.setViewportSize({width:390,height:844});
   await composer.scrollIntoViewIfNeeded();
+  const sentBeforeTyping=chatRequests.length;
   await composer.fill('移动端第一行');await composer.press('Shift+Enter');await composer.pressSequentially('test');
-  check('mobile composer keeps multiline text without a request',(await composer.inputValue()).includes('\ntest') && chatRequests.length===2);
+  check('mobile composer keeps multiline text without a request',(await composer.inputValue()).includes('\ntest') && chatRequests.length===sentBeforeTyping);
   check('mobile feed overflows independently of the controls',await feed.evaluate(el=>el.scrollHeight>el.clientHeight));
   const composerTop=await composer.evaluate(el=>el.getBoundingClientRect().top);
   await feed.evaluate(el=>{el.scrollTop=0;});
@@ -290,6 +316,7 @@ try {
   await button('发送并分析全片').click();
   await button('查看完整分析').waitFor();
   const caseB = submitted.at(-1);
+  check('an image-only submission has one visible sent message',await sentCase.count()===1 && await sentCase.locator('p').innerText()==='已提交影像。');
   check('case B request starts with automatic study detection and no case A text',
     caseB.autoDetectStudy && caseB.images.length===1 && caseB.clinicalContext==='' && caseB.observations==='' && caseB.question==='');
   await button('教学引导').click();
@@ -310,21 +337,29 @@ try {
   await composer.fill(editedHistory);
   await composer.press('Enter');
   await chatConsent.waitFor();
-  check('authorization waits for an explicit send and preserves edits',submitted.length===beforeExample && await composer.inputValue()===editedHistory);
+  check('authorization waits for an explicit send and preserves edits',submitted.length===beforeExample && await composer.inputValue()===editedHistory && !await sentCase.count());
   await chatConsent.click();
   analysisFault='network';
-  await button('发送并分析全片').click();
+  const heldAnalysis=Promise.withResolvers();
+  holdAnalysis=heldAnalysis.promise;
+  const caseSubmitted=page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname==='/api/analyze');
+  await button('发送并分析全片').click();await caseSubmitted;
+  await sentCase.waitFor();
+  check('a submitted history appears in the conversation and clears the composer before any response',
+    await composer.inputValue()==='' && await sentCase.locator('p').innerText()===editedHistory && await sentCase.count()===1);
+  heldAnalysis.resolve();holdAnalysis=undefined;
   const retry=button('重试本次分析');
   await retry.waitFor();
   check('a network failure keeps the film and edited history and offers manual retry',
-    submitted.length===beforeExample+1 && submitted.at(-1).clinicalContext===editedHistory && await composer.inputValue()===editedHistory &&
+    submitted.length===beforeExample+1 && submitted.at(-1).clinicalContext===editedHistory && await composer.inputValue()==='' &&
+    await sentCase.locator('p').innerText()===editedHistory && await button('发送并分析全片').isDisabled() &&
     await page.locator('.ru-preview img').isVisible() && !/load failed|failed to fetch/i.test(await feed.innerText()));
   analysisFault='interrupted';
   await retry.click();
   await feed.getByText(/影像初读/).first().waitFor();
   await retry.waitFor();
   check('truncated stream preserves progress and retries exactly the same request',
-    submitted.length===beforeExample+2 && JSON.stringify(submitted.at(-1))===JSON.stringify(submitted.at(-2)));
+    submitted.length===beforeExample+2 && JSON.stringify(submitted.at(-1))===JSON.stringify(submitted.at(-2)) && await sentCase.count()===1);
   await page.screenshot({path:output+'/interrupted-analysis.png'});
   analysisFault=504;
   await retry.click();
@@ -334,15 +369,26 @@ try {
   analysisFault=undefined;
   await retry.click();
   await button('查看完整分析').waitFor();
-  check('a successful manual retry clears the recovery action',!await retry.count() && submitted.length===beforeExample+4);
+  check('a successful manual retry clears the recovery action without repeating the history',!await retry.count() && submitted.length===beforeExample+4 && await sentCase.count()===1);
   await detailsButton.click();
   check('case details reflect the history actually analyzed',await history.inputValue()===editedHistory);
   await back();
   const successfulRuns=submitted.length;
   const previousChats=chatRequests.length;
-  await composer.fill('这次判读有哪些待核实之处？');await composer.press('Enter');
+  const followupQuestion='这次判读有哪些待核实之处？';
+  chatFault=true;
+  await composer.fill(followupQuestion);await composer.press('Enter');
+  await retryChat.waitFor();
+  check('a failed follow-up remains visible with an empty composer',await composer.inputValue()==='' && await sentQuestion(followupQuestion).count()===1);
+  chatFault=false;
+  await retryChat.click();
   await chat.getByText('合成追问回复，未调用模型。',{exact:true}).waitFor();
-  check('after the report the same send arrow starts a follow-up',submitted.length===successfulRuns && chatRequests.length===previousChats+1);
+  check('after the report the same send arrow starts a follow-up',submitted.length===successfulRuns && chatRequests.length===previousChats+2);
+  const retriedFollowup=chatRequests.at(-1);
+  check('follow-up retry retains one question and sends the case history only through its own field',
+    JSON.stringify(retriedFollowup)===JSON.stringify(chatRequests.at(-2)) && retriedFollowup.clinicalContext===editedHistory &&
+    !retriedFollowup.messages.some(m=>m.content===editedHistory) && retriedFollowup.messages.filter(m=>m.content===followupQuestion).length===1 &&
+    await sentQuestion(followupQuestion).count()===1 && !await retryChat.count());
   await button('新建病例').click();await button('确认新建').click();
   await button('教学示例').click();await button('载入膝关节平片示例').click();
   await page.locator('.ru-preview img').waitFor();
@@ -357,14 +403,17 @@ try {
   const beforeRevision=submitted.length;
   const originalHistory='模拟病史：运动后右膝疼痛一天。';
   const revisedHistory='模拟病史：医生复核后更正为右膝疼痛三天。';
-  await composer.fill(originalHistory);
+  await sentCase.getByRole('button',{name:'编辑病史'}).click();
+  await history.fill(originalHistory);await back();
   await button('发送并分析全片').click();
   await chatConsent.click();
   analysisFault='network';
   await button('发送并分析全片').click();
   await retry.waitFor();
   check('the retryable request contains the original history',submitted.length===beforeRevision+1 && submitted.at(-1).clinicalContext===originalHistory);
-  await composer.fill(revisedHistory);
+  await sentCase.getByRole('button',{name:'编辑病史'}).click();
+  check('editing a failed submission opens the actual case history',await history.inputValue()===originalHistory);
+  await history.fill(revisedHistory);await back();
   await retry.waitFor({state:'detached'});
   await button('发送并分析全片').click();
   await chatConsent.waitFor();

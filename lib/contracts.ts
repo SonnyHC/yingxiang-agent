@@ -33,7 +33,7 @@ export type AnalysisProgress = {
 export type AnalysisStreamEvent =
   | { type: 'progress'; progress: AnalysisProgress }
   | { type: 'result'; analysis: Analysis }
-  | { type: 'error'; error: string; code?: string; studyReview?: StudyReview };
+  | { type: 'error'; error: string; status?: number; code?: string; studyReview?: StudyReview };
 export type StudyImageReview = {
   id: string; bodyPart: string; anatomy: string; projection: string; laterality: string;
   ordinaryRadiograph: boolean | null; readable: boolean | null;

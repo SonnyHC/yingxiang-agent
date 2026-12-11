@@ -348,6 +348,49 @@ test('invalid stream input terminates without calling any model; text cannot aut
   assert.equal(events.at(-1)?.type, 'error'); assert.equal(mock.sent.length, 0);
 });
 
+test('JSON, NDJSON and chat preserve temporary provider failures and expose only fixed diagnostic fields', async t => {
+  const logs: string[] = [];
+  t.mock.method(console, 'info', (...args: unknown[]) => logs.push(args.join(' ')));
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    return new Response('PRIVATE_PROVIDER_ERROR', { status: 503, headers: { 'Retry-After': '30' } });
+  });
+  for (const accept of ['application/json', 'application/x-ndjson']) {
+    const response = await analyzePost(request(input, accept));
+    const stream = accept === 'application/x-ndjson';
+    const data = stream ? JSON.parse((await response.text()).trim().split('\n').at(-1)!) : await response.json();
+    assert.equal(response.status, stream ? 200 : 503);
+    assert.equal(data.code, 'MODEL_TEMPORARILY_UNAVAILABLE');
+    if (stream) { assert.equal(data.status, 503); assert.equal(data.type, 'error'); }
+  }
+  const response = await chatPost(request({ ...input, messages: [{ role: 'user', content: 'PRIVATE_FOLLOWUP' }] }));
+  assert.equal(response.status, 503);
+  const body = await response.json() as { code: string };
+  assert.equal(body.code, 'MODEL_TEMPORARILY_UNAVAILABLE');
+  assert.equal(attempts, 3);
+  assert.match(logs.join(' '), /ANALYSIS_TERMINAL.*study-review/);
+  assert.doesNotMatch(logs.join(' '), /PRIVATE_|base64|image-1/);
+});
+
+test('Vercel clients have separate analysis permits and one client cannot claim extra permits', () => {
+  const original = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const permits: (() => void)[] = [];
+  const client = (address: string, forwarded = 'ignored') => new Request('https://local.invalid', {
+    headers: { 'x-vercel-forwarded-for': address, 'cf-connecting-ip': forwarded },
+  });
+  try {
+    permits.push(acquire(client('192.0.2.1')), acquire(client('192.0.2.1')));
+    assert.throws(() => acquire(client('192.0.2.1', 'another')), /请求较多/);
+    permits.push(acquire(client('192.0.2.2')));
+  } finally {
+    permits.forEach(release => release());
+    if (original === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = original;
+  }
+});
+
 function stall() {
   let started!: (signal: AbortSignal) => void;
   const signal = new Promise<AbortSignal>(resolve => { started = resolve; });
@@ -355,6 +398,52 @@ function stall() {
   const fetcher: typeof fetch = (_url, init) => { started(init!.signal!); return new Promise(() => {}); };
   return { signal, fetcher };
 }
+
+test('a slow model response keeps sending whitespace without adding a progress event', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stuck = stall();
+  t.mock.method(globalThis, 'fetch', stuck.fetcher);
+  const response = await analyzePost(request());
+  const reader = response.body!.getReader();
+  try {
+    const decode = (bytes?: Uint8Array) => new TextDecoder().decode(bytes);
+    assert.equal(decode((await reader.read()).value), ' ');
+    const signal = await stuck.signal;
+    let chunk: string;
+    do {
+      chunk = decode((await reader.read()).value);
+    } while (!chunk.includes('"stage":"study-review"'));
+    t.mock.timers.tick(15_000);
+    assert.equal(decode((await reader.read()).value), ' ');
+    await reader.cancel();
+    assert.equal(signal.aborted, true);
+  } finally {
+    await reader.cancel();
+    reader.releaseLock();
+  }
+});
+
+test('the web deployment returns a terminal timeout before its function deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const original = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const stuck = stall();
+  t.mock.method(globalThis, 'fetch', stuck.fetcher);
+  const controller = new AbortController();
+  try {
+    const response = await analyzePost(request(input, 'application/x-ndjson', controller.signal));
+    const outbound = await stuck.signal;
+    t.mock.timers.tick(285_000);
+    const terminal = JSON.parse((await response.text()).trim().split('\n').at(-1)!);
+    assert.equal(outbound.aborted, true);
+    assert.equal(terminal.code, 'ANALYSIS_TIMEOUT');
+    assert.equal(terminal.status, 504);
+  } finally {
+    controller.abort();
+    if (original === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = original;
+  }
+});
 function assertPermitsFree(req: Request) {
   const first = acquire(req); let second: (() => void) | undefined;
   try { second = acquire(req); } finally { first(); second?.(); }

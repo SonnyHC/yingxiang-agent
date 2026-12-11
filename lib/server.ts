@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { resolveConfig, type Environment } from './providers';
+import { cancellationResponse } from './analysis-operation';
+import { ModelRequestError } from './model-request-error';
 
 export function config() {
   return resolveConfig(env as Environment);
@@ -25,19 +27,25 @@ export async function readBody(request: Request) {
 // Best-effort abuse protection for public requests in this Worker isolate.
 // This is deliberately not described as a global quota.
 const inflight = new Map<string, { busy: number; count: number; reset: number }>();
+class AnalysisBusyError extends Error {}
+
 export function acquire(request: Request) {
-  const key = request.headers.get('cf-connecting-ip') || 'local';
+  const addressHeader = process.env.VERCEL === '1' ? 'x-vercel-forwarded-for' : 'cf-connecting-ip';
+  const key = request.headers.get(addressHeader) || 'local';
   const now = Date.now();
   if (inflight.size > 500) for (const [k, v] of inflight) if (v.reset < now && v.busy === 0) inflight.delete(k);
   const previous = inflight.get(key);
   const bucket = previous || { busy: 0, count: 0, reset: now + 60_000 };
   if (bucket.reset <= now) { bucket.count = 0; bucket.reset = now + 60_000; }
-  if (bucket.busy >= 2 || bucket.count >= 8) throw new Error('请求较多，请稍后再试。');
+  if (bucket.busy >= 2 || bucket.count >= 8) throw new AnalysisBusyError('当前连接的阅片请求较多，请稍后再试。');
   bucket.busy++; bucket.count++; inflight.set(key, bucket);
   return () => { bucket.busy = Math.max(0, bucket.busy - 1); };
 }
 
-export function safeError(error: unknown) {
-  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return '模型请求超时，本次未生成结果，请稍后重试。';
-  return error instanceof Error ? error.message : '服务暂不可用，请稍后重试。';
+export function analysisApiError(error: unknown): { error: string; status: number; code?: string } {
+  const cancelled = cancellationResponse(error);
+  if (cancelled) return { ...cancelled, status: cancelled.code === 'ANALYSIS_TIMEOUT' ? 504 : 499 };
+  if (error instanceof AnalysisBusyError) return { error: error.message, code: 'ANALYSIS_BUSY', status: 429 };
+  if (error instanceof ModelRequestError) return { error: error.message, code: error.code, status: error.status };
+  return { error: error instanceof Error ? error.message : '服务暂不可用，请稍后重试。', status: 400 };
 }

@@ -7,6 +7,7 @@ import type { AnalyzeInput } from '../lib/contracts';
 import { officialBaseUrl, publicStatus, resolveConfig, type Environment } from '../lib/providers';
 import { getRadiographyProfile } from '../lib/radiography';
 import { parseReportJson, hasReportStopSignal } from '../lib/report-json';
+import { ModelRequestError } from '../lib/model-request-error';
 
 // These existing regressions isolate the report/review stages behind a successful
 // preflight fixture. study-review.test.ts tests the real preflight ordering,
@@ -308,6 +309,34 @@ test('malformed or inapplicable first-stage output stops before any reviewer cal
   }
 });
 
+test('observation and image chat accept presentation-only JSON errors and preserve evidence decisions', async () => {
+  const format = (value: unknown) => '```JSON\n' + JSON.stringify(value).replace('\\n', '\n').slice(0, -1) + ',}\n```';
+  const summary = '合成观察。\n需核实。';
+  let calls = 0;
+  const report = await runAgent(pixelInput, dualConfig(), async () => ++calls === 1
+    ? completion({ content: format({ ...observed(), summary }) }) : sequenceReply(calls));
+  assert.equal(calls, 4);
+  assert.equal(report.collaboration?.initial.summary, summary);
+  const chatInput = { ...pixelInput, messages: [{ role: 'user' as const, content: '本片有哪些局限？' }] };
+  const reply = (readable: boolean) => {
+    const evidenceGate = gate(pixelInput);
+    evidenceGate.imageChecks[0].readable = readable;
+    return runChat(chatInput, config, async () => completion({ content: format({ reply: summary, evidenceGate }) }));
+  };
+  assert.equal((await reply(true)).reply, summary);
+  await assert.rejects(reply(false), { code: 'IMAGE_UNREADABLE' });
+});
+
+test('malformed preflight syntax containing an explicit negative gate prevents a correction request', async t => {
+  t.mock.method(console, 'warn', () => {});
+  let calls = 0;
+  await assert.rejects(runAgentWithPreflight(pixelInput, config, async () => {
+    calls++;
+    return completion({ content: '{"images":[{"readable":false' });
+  }), /图像核对格式/);
+  assert.equal(calls, 1);
+});
+
 test('review-stage failures are surfaced without fallback or leaking diagnostics', async () => {
   let count = 0;
   await assert.rejects(() => runAgent(pixelInput, dualConfig(), async () => {
@@ -396,6 +425,70 @@ test('upstream failures never silently replace live analysis with teaching conte
   await assert.rejects(() => runAgent(input, config, async () => new Response('secret upstream diagnostic ' + config.apiKey, { status: 401 })), e => {
     assert.match(String(e), /密钥无效/); assert.ok(!String(e).includes(config.apiKey)); return true;
   });
+});
+
+test('temporary service errors retry exactly the failed tool step, reusing the same request', async () => {
+  await Promise.all([408, 429, 500, 502, 503, 504].map(async status => {
+    const requests: string[] = [];
+    const result = await runAgent(input, config, async (_, init) => {
+      requests.push(String(init?.body));
+      switch (requests.length) {
+        case 1: return completion(tool('get_review_checklist'));
+        case 2: return new Response(null, { status, headers: { 'Retry-After': '0' } });
+        case 3: return completion(tool('lookup_reference'));
+        default: return completion({ content: JSON.stringify(reportFor()) });
+      }
+    });
+    assert.equal(result.mode, 'live');
+    assert.equal(requests.length, 4);
+    assert.equal(requests[1], requests[2]);
+    assert.notEqual(requests[0], requests[1]);
+  }));
+});
+
+test('temporary failures respect Retry-After, the retry ceiling, and the operation budget', async () => {
+  for (const [retryAfter, timeoutMs, expectedCalls] of [
+    ['1', 3000, 2], ['15', 30_000, 1], [new Date(Date.now() + 60_000).toUTCString(), 30_000, 1], ['1', 200, 1],
+  ] as const) {
+    const timestamps: number[] = [];
+    await assert.rejects(runAgentWithPreflight(input, config, async () => {
+      timestamps.push(performance.now());
+      return new Response('private diagnostic', { status: 429, headers: { 'Retry-After': retryAfter } });
+    }, { timeoutMs }), (error: unknown) => error instanceof ModelRequestError && error.status === 429 &&
+      error.code === 'MODEL_TEMPORARILY_UNAVAILABLE' && !error.message.includes('private diagnostic'));
+    assert.equal(timestamps.length, expectedCalls);
+    if (expectedCalls === 2) assert.ok(timestamps[1] - timestamps[0] >= 995);
+  }
+});
+
+test('cancelling during retry backoff stops the pending model request', async () => {
+  const controller = new AbortController();
+  let failedResponseReleased!: () => void;
+  const released = new Promise<void>(resolve => { failedResponseReleased = resolve; });
+  let calls = 0;
+  const pending = runAgentWithPreflight(input, config, async () => {
+    calls++;
+    return new Response(new ReadableStream({ cancel: failedResponseReleased }), { status: 503 });
+  }, { signal: controller.signal });
+  await released;
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
+test('a disconnected model request or response is never automatically replayed', async () => {
+  for (const disconnected of [
+    () => { throw new TypeError('private network failure'); },
+    () => new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('private stream failure')); } })),
+  ]) {
+    let calls = 0;
+    await assert.rejects(runAgentWithPreflight(input, config, async () => {
+      calls++;
+      return disconnected();
+    }), (error: unknown) => error instanceof ModelRequestError && error.status === 502 &&
+      error.code === 'MODEL_CONNECTION_ERROR' && !error.message.includes('private'));
+    assert.equal(calls, 1);
+  }
 });
 
 test('model redirects stop without a second request or exposing upstream data', async () => {

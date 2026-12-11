@@ -72,6 +72,7 @@
 }
 .reading-chat-question:has(.reading-chat-preview) { padding: .9em 1.2em; }
 .reading-chat-question > div { min-width: 0; }
+.reading-chat .reading-edit-history { margin-top: .45em; text-decoration: underline; text-underline-offset: .2em; }
 .reading-chat-question small {
   display: block;
   margin-bottom: .55em;
