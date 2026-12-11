@@ -17,8 +17,10 @@ await page.route('**/api/status',route=>route.fulfill({json:status}));
 const studyFor=body=>({bodyPart:'胸部',anatomy:'胸部',laterality:'不明',projection:'体位不明',source:'model',images:body.images.map(({id})=>({id,projection:'体位不明'}))});
 const report={summary:'合成测试所见，需核实。',quality:['仅用于软件测试。'],findings:[{region:'胸部',observation:'合成区域',basis:'软件夹具',uncertainty:'未作临床判读'}],differentials:[],priorityReview:['核实侧别和原始影像。'],questions:[],limitations:['仅为软件测试；不构成诊断。'],draft:'【AI 辅助草稿｜待医师复核】\n【影像所见】合成测试右侧区域，性质待核实。\n【提示】不能确诊，需医师核实。\n【必要局限】单一视图，不能排除重叠影。',references:[]};
 let analysisFault;
+let lastAnalysisId;
 let holdAnalysis;
 await page.route('**/api/analyze',async route=>{
+  lastAnalysisId = route.request().headers()['x-analysis-id'];
   const body=route.request().postDataJSON();submitted.push(body);
   if (holdAnalysis) await holdAnalysis;
   if (analysisFault==='network') return route.abort('connectionreset');
@@ -347,6 +349,9 @@ try {
   heldAnalysis.resolve();holdAnalysis=undefined;
   const retry=button('重试本次分析');
   await retry.waitFor();
+  const firstAttemptId = lastAnalysisId;
+  check('the failure shows the same request ID that the browser sent', /^[0-9a-f]{16}$/.test(firstAttemptId) &&
+    await feed.getByText(firstAttemptId, {exact:true}).isVisible());
   check('a network failure keeps the film and edited history and offers manual retry',
     submitted.length===beforeExample+1 && submitted.at(-1).clinicalContext===editedHistory && await composer.inputValue()==='' &&
     await sentCase.locator('p').innerText()===editedHistory && await button('发送并分析全片').isDisabled() &&
@@ -355,6 +360,8 @@ try {
   await retry.click();
   await feed.getByText(/影像初读/).first().waitFor();
   await retry.waitFor();
+  check('manual retry has its own request ID', lastAnalysisId !== firstAttemptId &&
+    await feed.getByText(lastAnalysisId, {exact:true}).isVisible());
   check('truncated stream preserves progress and retries exactly the same request',
     submitted.length===beforeExample+2 && JSON.stringify(submitted.at(-1))===JSON.stringify(submitted.at(-2)) && await sentCase.count()===1);
   await page.screenshot({path:output+'/interrupted-analysis.png'});

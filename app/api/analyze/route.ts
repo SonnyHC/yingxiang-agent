@@ -1,3 +1,4 @@
+import { resolvePublicExamples } from '@/lib/resolve-public-examples';
 import { analyzeSchema, validateDemoInput, validateLiveInput } from '@/lib/validation';
 import { demoAnalysis } from '@/lib/demo';
 import { runAgent } from '@/lib/agent';
@@ -20,6 +21,9 @@ export async function POST(request: Request) {
   // Return a terminal event while the production function can still flush the stream.
   const scope = operation(request.signal, process.env.VERCEL === '1' ? (maxDuration - 15) * 1000 : undefined);
   const startedAt = performance.now();
+  const clientId = request.headers.get('x-analysis-id') ?? '';
+  const requestId = /^[0-9a-f]{16}$/.test(clientId) ? clientId : undefined;
+  if (requestId) console.info('ANALYSIS_RECEIVED', JSON.stringify({ requestId }));
   let lastStage: AnalysisProgress['stage'] | 'request' = 'request';
   let release: (() => void) | undefined;
   const releasePermit = () => { const current = release; release = undefined; current?.(); };
@@ -28,7 +32,7 @@ export async function POST(request: Request) {
   const execute = async (onProgress?: (progress: AnalysisProgress) => void): Promise<{ analysis: Analysis } | { error: string; code?: string; studyReview?: StudyReviewError['studyReview']; status: number }> => {
     try {
       if (scope.signal.aborted) throw abortError(scope.signal);
-      const parsed = analyzeSchema.safeParse(await abortable(readBody(request), scope.signal));
+      const parsed = analyzeSchema.safeParse(resolvePublicExamples(await abortable(readBody(request), scope.signal)));
       if (!parsed.success) return { error: '输入字段格式有误，请核对检查部位、侧别、图片数量与体位。', status: 400 };
       const input = parsed.data;
       if (input.mode === 'demo') {
@@ -53,7 +57,7 @@ export async function POST(request: Request) {
     const failed = 'error' in result;
     console.info('ANALYSIS_TERMINAL', JSON.stringify({
       status: failed ? result.status : 200, code: failed ? result.code ?? 'ANALYSIS_STEP_FAILED' : 'COMPLETE',
-      stage: lastStage, elapsedMs: Math.round(performance.now() - startedAt),
+      requestId, stage: lastStage, elapsedMs: Math.round(performance.now() - startedAt),
     }));
     return result;
   });
@@ -73,7 +77,7 @@ export async function POST(request: Request) {
       // A space is legal before the next JSON object. It keeps an idle response
       // moving without inventing progress or changing the NDJSON event protocol.
       const keepAlive = () => { if (!closed) controller.enqueue(encoder.encode(' ')); };
-      heartbeat = setInterval(keepAlive, 15_000);
+      heartbeat = setInterval(keepAlive, 5_000);
       keepAlive();
       void run(progress => emit({ type: 'progress', progress })).then(result => {
         if ('analysis' in result) emit({ type: 'result', analysis: result.analysis });

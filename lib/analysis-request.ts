@@ -37,8 +37,8 @@ export function analysisFailure(error: unknown, receivedResponse: boolean) {
   if (error instanceof Error) {
     if (/load failed|failed to fetch|fetch failed|network\s?error|network request failed|network connection was lost|terminated|connection reset/i.test(error.message) || error.name === "NetworkError") {
       return new AnalysisRequestError(receivedResponse
-        ? "读取分析结果时连接中断。请检查网络后重试。"
-        : "发送全片分析请求时连接中断，未收到服务器响应。请检查网络后重试。", true);
+        ? "接收分析结果时连接中断。影像和病史已保留，可重试本次分析。"
+        : "连接中断，网页未收到服务器响应。影像和病史已保留，可重试本次分析。", true);
     }
     if (error instanceof TypeError) return new AnalysisRequestError("服务返回的数据格式有误，请重试。", true);
     return new AnalysisRequestError(error.message);

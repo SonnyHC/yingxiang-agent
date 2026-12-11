@@ -50,4 +50,6 @@ CC0 addresses copyright, not third-party privacy rights; it is not itself proof 
 
 Each `clinicalContext` starts with **【公开影像资料】**, which gives the body part, projection, and any demographic details taken from the sources above. **【模拟病史】** introduces a fictional teaching scenario written for this application. The symptoms, timeline, and reason for the visit all belong to that scenario. The source images have no accompanying patient history in this collection. Each example starts with an empty observation field so the reader can record findings after viewing the image. The original filenames above are retained for provenance only.
 
-Selecting an example loads its image and teaching history. Submitting it uses the same image processing, readability checks, body-part identification, and analysis workflow as a user-uploaded image.
+Selecting an example loads its image and teaching history. The three files in `prepared/` hold the viewer copies made from the source JPEGs using Chrome 158 Canvas, the uploader's 2000-pixel maximum edge, black background and JPEG quality 0.9. The version in each filename is the first 12 hexadecimal digits of the displayed JPEG's SHA-256. The original JPEGs above retain their original bytes.
+
+Web clients can submit a verified, unmodified viewer copy by its versioned ID. The API expands that ID to the JPEG from the same static file before the usual image checks and analysis. Local uploads, privacy-masked images and desktop submissions send their displayed image data inline.

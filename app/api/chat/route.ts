@@ -1,3 +1,4 @@
+import { resolvePublicExamples } from '@/lib/resolve-public-examples';
 import { chatSchema, validateDemoInput, validateLiveInput } from '@/lib/validation';
 import { demoReply } from '@/lib/demo';
 import { runChat } from '@/lib/agent';
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   scope.signal.addEventListener('abort', releasePermit, { once: true });
   try {
     if (scope.signal.aborted) throw abortError(scope.signal);
-    const parsed = chatSchema.safeParse(await abortable(readBody(request), scope.signal));
+    const parsed = chatSchema.safeParse(resolvePublicExamples(await abortable(readBody(request), scope.signal)));
     if (!parsed.success) return json({ error: parsed.error.issues.some(issue => issue.path[0] === 'region')
       ? '圈选区域与当前影像不匹配，请重新圈选。' : '对话格式有误，单次最多保留 16 条消息，每条不超过 6000 字。' }, 400);
     const input = parsed.data;

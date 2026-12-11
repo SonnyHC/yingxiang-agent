@@ -10,6 +10,10 @@ import { POST as analyzePost } from '../app/api/analyze/route';
 import { POST as chatPost } from '../app/api/chat/route';
 import { GET as statusGet } from '../app/api/status/route';
 import { acquire } from '../lib/server';
+import { readFileSync } from 'node:fs';
+import { EXAMPLE_CASES } from '../lib/example-cases';
+import { loadPreparedImage, serializeStudyRequest } from '../lib/public-example-transport';
+import { resolvePublicExamples } from '../lib/resolve-public-examples';
 
 // Synthetic bytes test contracts only. No patient data, credentials or network.
 globalThis.fetch = async () => { throw new Error('External network disabled'); };
@@ -79,6 +83,64 @@ test('visitors can read model status and use analyze and chat without a session'
   }
   assert.equal((await analysis.json() as { mode: string }).mode, 'demo');
   assert.equal((await chat.json() as { mode: string }).mode, 'demo');
+});
+
+test('every prepared example restores the exact preview and keeps local, redacted and desktop images inline', async t => {
+  t.mock.method(globalThis, 'fetch', async (path: string) => Response.json(JSON.parse(readFileSync('public' + path, 'utf8'))));
+  for (const example of EXAMPLE_CASES) {
+    const key = example.image!.preparedId;
+    const prepared = await loadPreparedImage(key, new AbortController().signal);
+    const view = { id: 'image-1', projection: '体位不明', data: prepared.data };
+    const file = { id: 'image-2', projection: '侧位', data: pixels };
+    const material = { ...input, images: [view, file] };
+    const displayed = { ...view, ...prepared, name: example.image!.filename };
+    const sameNameUpload = { ...file, name: displayed.name };
+    const compact = JSON.parse(serializeStudyRequest(material, [displayed, sameNameUpload], 'web'));
+    assert.deepEqual(compact.images, [{ id: view.id, projection: view.projection, exampleId: key }, file]);
+    assert.deepEqual(resolvePublicExamples(compact), material);
+    assert.deepEqual(JSON.parse(serializeStudyRequest(material, [displayed, sameNameUpload], 'desktop')), material);
+    for (const changed of [
+      { ...displayed, redacted: true },
+      { ...displayed, data: pixels },
+      { ...view, name: displayed.name },
+    ]) {
+      const current = { ...view, data: changed.data };
+      const sent = serializeStudyRequest({ ...input, images: [current] }, [changed], 'web');
+      assert.deepEqual(JSON.parse(sent).images, [current]);
+    }
+  }
+});
+
+test('analysis and regional chats resolve mixed public references and uploaded pixels before the model sees them', async t => {
+  const mock = transport();
+  t.mock.method(globalThis, 'fetch', mock.fetcher);
+  const key = EXAMPLE_CASES[0].image!.preparedId;
+  const expected = JSON.parse(readFileSync('public/examples/prepared/' + key + '.json', 'utf8')).data;
+  const material = { ...input, images: [{ id: 'image-1', projection: '体位不明', exampleId: key }, input.images![1]] };
+  for (const [post, body] of [
+    [analyzePost, material],
+    [chatPost, { ...material, intent: 'ask', messages: [{ role: 'user', content: '这个区域有什么局限？' }],
+      region: { id: 1, imageId: 'image-1', x: 0.1, y: 0.1, width: 0.2, height: 0.2 } }],
+  ] as const) {
+    const before = mock.sent.length;
+    assert.equal((await post(request(body, 'application/json'))).status, 200);
+    const content = mock.sent[before].messages[1].content;
+    assert.ok(Array.isArray(content));
+    assert.deepEqual(content.filter(part => part.type === 'image_url').map(part => part.image_url?.url), [expected, pixels]);
+  }
+});
+
+test('invalid, ambiguous and oversized public reference lists stop before any model request', async t => {
+  const mock = transport();
+  t.mock.method(globalThis, 'fetch', mock.fetcher);
+  const view = { id: 'image-1', projection: '正位', exampleId: EXAMPLE_CASES[0].image!.preparedId };
+  for (const images of [
+    [{ ...view, data: pixels }], [{ ...view, exampleId: '__proto__' }], [{ ...view, exampleId: '/examples/chest-pa.jpg' }],
+    [{ ...view, exampleId: 'https://unlisted.invalid/photo' }], [{ ...view, url: '/unlisted.jpg' }], Array(5).fill(view),
+  ]) {
+    assert.equal((await analyzePost(request({ ...input, images }, 'application/json'))).status, 400);
+  }
+  assert.equal(mock.sent.length, 0);
 });
 
 test('public analysis and chat reject cross-origin POSTs before handling the case', async () => {
@@ -420,6 +482,20 @@ test('JSON, NDJSON and chat preserve temporary provider failures and expose only
   assert.doesNotMatch(logs.join(' '), /PRIVATE_|base64|image-1/);
 });
 
+test('the receipt and terminal log share a browser request ID and discard malformed IDs', async t => {
+  const records: [string, { requestId?: string }][] = [];
+  t.mock.method(console, 'info', (event: string, fields: string) => records.push([event, JSON.parse(fields)]));
+  for (const id of ['0123456789abcdef', 'PRIVATE_CONTEXT_TEST']) {
+    const req = request({ mode: 'invalid' }, 'application/json');
+    req.headers.set('X-Analysis-Id', id);
+    assert.equal((await analyzePost(req)).status, 400);
+  }
+  assert.deepEqual(records.map(([event, data]) => [event, data.requestId]), [
+    ['ANALYSIS_RECEIVED', '0123456789abcdef'], ['ANALYSIS_TERMINAL', '0123456789abcdef'], ['ANALYSIS_TERMINAL', undefined],
+  ]);
+  assert.doesNotMatch(JSON.stringify(records), /PRIVATE_CONTEXT_TEST/);
+});
+
 test('Vercel clients have separate analysis permits and one client cannot claim extra permits', () => {
   const original = process.env.VERCEL;
   process.env.VERCEL = '1';
@@ -460,7 +536,7 @@ test('a slow model response keeps sending whitespace without adding a progress e
     do {
       chunk = decode((await reader.read()).value);
     } while (!chunk.includes('"stage":"study-review"'));
-    t.mock.timers.tick(15_000);
+    t.mock.timers.tick(5_000);
     assert.equal(decode((await reader.read()).value), ' ');
     await reader.cancel();
     assert.equal(signal.aborted, true);

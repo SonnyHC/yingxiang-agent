@@ -7,6 +7,7 @@ import { AlertCircle, Expand, FolderPlus, Images, ImagePlus, Info, LoaderCircle,
 import RadiographViewer from './radiograph-viewer';
 import ExampleCases, { type ExampleCase } from './example-cases';
 import { redactImage, type RedactionRect } from '@/lib/image-redaction';
+import type { ExampleImageSource } from '@/lib/public-example-transport';
 import type { ImageRegion } from '@/lib/region-selection';
 import { MAX_RADIOGRAPH_BYTES, MAX_RADIOGRAPH_IMAGES } from "@/lib/radiography";
 import { MAX_DICOM_BYTES, type DicomStudyHints } from "@/lib/dicom";
@@ -26,6 +27,7 @@ export type UploadedRadiograph = {
   studyHints?: DicomStudyHints;
   processingNotes?: string[];
   redacted?: boolean;
+  exampleSource?: ExampleImageSource;
 };
 
 type Props = {
@@ -231,7 +233,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
     // Old crop references must never resolve to a replacement image.
     const id = nextImageId(valueRef.current);
     setSelectedId(id);
-    publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, id, redacted: true } : item));
+    publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, id, redacted: true, exampleSource: undefined } : item));
     closeViewer(false); reportError('');
     setNotice('遮盖已保存，下次发送将使用遮盖后的影像。');
   }

@@ -6,11 +6,12 @@ import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
 import { downloadReportFile, type SaveReportFile } from "@/lib/report-file";
 import type { ExampleCase } from "@/lib/example-cases";
+import { loadPreparedImage, serializeStudyRequest } from "@/lib/public-example-transport";
 import { AnalysisRequestError, analysisFailure, analysisHttpError, checkAnalysisBody } from "@/lib/analysis-request";
 import StudyReviewPanel from "@/components/study-review-panel";
 import type { AnalyzeInput, AnalysisProgress, ChatInput, ChatResult, ResolvedStudy, StudyReview, StudySelection } from "@/lib/contracts";
 import RadiographUploader, { type UploadedRadiograph } from "@/components/radiograph-uploader";
-import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, RADIOGRAPHY_PROFILES, type BodyPart } from "@/lib/radiography";
+import { BODY_PARTS, LATERALITY_OPTIONS, RADIOGRAPHY_PROFILES, type BodyPart } from "@/lib/radiography";
 import {
   ArrowRight, BookOpen, Check, CheckCheck,
   ChevronDown, CircleHelp, ClipboardCheck,
@@ -160,8 +161,8 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const runStartedAt = useRef(0);
   const [processing, setProcessing] = useState(false);
   const [exampleLoading, setExampleLoading] = useState(false);
-  const [pendingExampleFile, setPendingExampleFile] = useState<{ file: File; version: number } | null>(null);
   const [error, setError] = useState("");
+  const [failedRequestId, setFailedRequestId] = useState("");
   const [retryAnalysis, setRetryAnalysis] = useState<{ input: AnalyzeInput; version: number } | null>(null);
   const [uploadError, setUploadError] = useState("");
   const [inputNotice, setInputNotice] = useState("");
@@ -191,7 +192,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const helpModal = useRef<HTMLElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const observationInput = useRef<HTMLTextAreaElement>(null);
-  const busy = loading || chatLoading || processing || exampleLoading || Boolean(pendingExampleFile);
+  const busy = loading || chatLoading || processing || exampleLoading;
   const models: ModelStatus[] = status.models ?? [{ role: "vision", label: "影像辅助模型", provider: status.provider, model: status.model, configured: status.configured, imageInput: true }];
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
   const destination = (host === "desktop" ? "团队模型网关，再转交" : "") + (recipients || "配置后显示的模型服务");
@@ -228,18 +229,6 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     return () => window.clearInterval(timer);
   }, [loading]);
 
-  useEffect(() => {
-    if (!pendingExampleFile || processing || pendingExampleFile.version !== requestVersion.current) return;
-    // Hand the public example to the uploader's normal decoding/size/metadata pipeline,
-    // after the replacement inputs have committed. Do not bypass it with a data URL.
-    const picker = workbenchRoot.current?.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!picker || picker.disabled) { setUploadError("示例图片暂时无法载入，请重新选择。"); setPendingExampleFile(null); return; }
-    const transfer = new DataTransfer(); transfer.items.add(pendingExampleFile.file);
-    picker.files = transfer.files;
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-    setPendingExampleFile(null);
-  }, [pendingExampleFile, processing]);
-
   async function loadExample(example: ExampleCase) {
     if (busy) return;
     resetCase();
@@ -256,14 +245,9 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     let timedOut = false;
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 30_000);
     try {
-      if (!example.image.src.startsWith("/examples/") || example.image.src.includes("..")) throw new Error("示例路径无效，请选择其他示例。");
-      const response = await fetch(example.image.src, { signal: controller.signal });
-      if (!response.ok) throw new Error("示例图片载入失败，请重新选择。");
-      if (Number(response.headers.get("content-length")) > MAX_RADIOGRAPH_BYTES) throw new Error("示例图片超过上传限额。");
-      const blob = await response.blob();
-      if (controller.signal.aborted || requestVersion.current !== version) return;
-      if (!blob.size || blob.size > MAX_RADIOGRAPH_BYTES) throw new Error("示例图片为空或超过上传限额。");
-      setPendingExampleFile({ file: new File([blob], example.image.filename, { type: blob.type }), version });
+      const prepared = await loadPreparedImage(example.image.preparedId, controller.signal);
+      if (requestVersion.current !== version || controller.signal.aborted) return;
+      setImages([{ ...prepared, id: "image-1", projection: "体位不明", name: example.image.filename, sourceFormat: "raster" }]);
     } catch (err) {
       if (requestVersion.current !== version || controller.signal.aborted && !timedOut) return;
       setUploadError(timedOut ? "示例载入超时，请重新选择。" : err instanceof Error ? err.message : "示例载入失败，请重试。");
@@ -347,6 +331,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   }
 
   function clearResult() {
+    setFailedRequestId("");
     setRetryAnalysis(null);
     setChatRequest(null);
     requestVersion.current += 1;
@@ -354,7 +339,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     activeController.current = null;
     setPendingReview(null); setStudyConfirmed(false);
     setProgress([]); setRunOutcome("idle"); setElapsedMs(0);
-    setExampleLoading(false); setPendingExampleFile(null);
+    setExampleLoading(false);
     setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setError(""); setUploadError("");
     setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setCheckedItems([]);
     setRegion(null); setLocateRegion(null); setUploadHint(null);
@@ -469,6 +454,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   async function submitAnalysis(input: AnalyzeInput) {
     if (activeController.current) return;
     setRetryAnalysis(null);
+    setFailedRequestId("");
     setTab("conversation"); setInspectorOpen(true); setDraftEditing(false);
     setProgress([]); setElapsedMs(0); setPendingReview(null); setError(""); setChatError("");
     setStudyConfirmed(input.studyConfirmed === true); setInputNotice(""); setLoading(true); setRunOutcome("running");
@@ -479,17 +465,23 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     const controller = new AbortController(); activeController.current = controller;
     let timedOut = false;
     let receivedResponse = false;
+    let requestId: string | undefined;
     // A hard ceiling also covers a connection that never closes after a terminal event.
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 600_000);
     const current = () => !controller.signal.aborted && requestVersion.current === version;
     try {
-      const body = JSON.stringify(input);
+      const body = serializeStudyRequest(input, images, host);
       checkAnalysisBody(body, analysisBodyLimit);
       setChatRequest(null);
       setMessages(current => current.some(message => message.caseSubmission) ? current : [...current, {
         role: "user", caseSubmission: true, content: input.clinicalContext.trim() ? input.clinicalContext : (input.images?.length ? "已提交影像。" : "已提交医师所见。"),
       }]);
-      const response = await request("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body, signal: controller.signal });
+      const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/x-ndjson" };
+      if (host === "web" && typeof globalThis.crypto !== "undefined") {
+        requestId = Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, "0")).join("");
+        headers["X-Analysis-Id"] = requestId;
+      }
+      const response = await request("/api/analyze", { method: "POST", headers, body, signal: controller.signal });
       receivedResponse = true;
       if (!current()) { controller.signal.throwIfAborted(); return; }
       const contentType = response.headers.get("content-type") || "";
@@ -568,6 +560,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
       setRunOutcome("error");
       const failure = timedOut ? new AnalysisRequestError("等待超过 10 分钟，连接已结束，请稍后重试。", true) : analysisFailure(err, receivedResponse);
       setError(failure.message);
+      setFailedRequestId(requestId ?? "");
       if (failure.retryable) setRetryAnalysis({ input, version });
     } finally {
       window.clearTimeout(timeout);
@@ -676,7 +669,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     let timedOut = false;
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 600_000);
     try {
-      const response = await request("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
+      const response = await request("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: serializeStudyRequest(body, images, host), signal: controller.signal });
       receivedResponse = true;
       const data = await readBoundedJSON(response, controller.signal).catch(cause => {
         if (!response.ok && !controller.signal.aborted) throw analysisHttpError(response.status);
@@ -774,11 +767,11 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const actionReadiness = loading ? "正在分析，可随时取消本次请求。"
     : chatLoading ? "正在生成追问回复，请等待完成后再提交。"
     : processing ? "正在本地处理影像，完成后即可继续。"
-    : exampleLoading || pendingExampleFile ? "正在载入公开示例，请等待图片处理完成。"
+    : exampleLoading ? "正在载入公开示例，请等待图片处理完成。"
     : statusLoading ? "正在读取模型配置，请稍候。"
     : actionBlocker ? actionBlocker.message
     : hasImages ? "资料已就绪，可开始 AI 辅助分析；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
-  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
+  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
 
   const reviewItems = analysis ? reviewPriorities.map(item => item.text) : hasImages ? ["核对投照体位", "检查影像可见范围"] : [];
   const studyLabel = displayStudy.bodyPart === "部位不明" ? undefined
@@ -791,6 +784,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const analysisErrorPanel = error && <div className="study-request-error">
     <div role="alert"><strong>全片分析未完成</strong><p>{error}</p>
       {runOutcome === "error" && <p>{failureProgress}</p>}
+      {runOutcome === "error" && failedRequestId && <small>请求编号 <code>{failedRequestId}</code></small>}
     </div>
     {retryAnalysis && <button type="button" className="secondary-button" disabled={!canAnalyze} onClick={() => {
       if (canAnalyze && retryAnalysis.version === requestVersion.current) void submitAnalysis(retryAnalysis.input);
