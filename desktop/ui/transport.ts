@@ -37,7 +37,10 @@ export async function requestDesktop(path: string, init: RequestInit = {}): Prom
           onProgress: progress => write({ type: 'progress', progress }),
         }).then(
           analysis => write({ type: 'result', analysis }),
-          cause => write({ type: 'error', ...failure(cause).body }),
+          cause => {
+            const { status, body } = failure(cause);
+            write({ type: 'error', status, ...body });
+          },
         ).finally(() => {
           signal?.removeEventListener('abort', abort);
           if (!cancelled) controller.close();

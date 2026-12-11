@@ -2,6 +2,7 @@ import { runAgent, runChat } from '../../lib/agent';
 import { cancellationResponse } from '../../lib/analysis-operation';
 import type { AnalysisProgress, ServiceStatus } from '../../lib/contracts';
 import { demoAnalysis, demoReply } from '../../lib/demo';
+import { ModelRequestError } from '../../lib/model-request-error';
 import { officialBaseUrl, type PipelineConfig } from '../../lib/providers';
 import { StudyReviewError } from '../../lib/study-review';
 import { analyzeSchema, chatSchema, validateDemoInput } from '../../lib/validation';
@@ -57,6 +58,7 @@ export async function execute(method: string, input: unknown, onProgress: (p: An
 
 export function errorBody(error: unknown) {
   if (error instanceof StudyReviewError) return { ...error.response(), status: error.status };
+  if (error instanceof ModelRequestError) return { error: error.message, code: error.code, status: error.status };
   const cancellation = cancellationResponse(error);
   if (cancellation) return { ...cancellation, status: cancellation.code === 'ANALYSIS_TIMEOUT' ? 504 : 499 };
   return { status: 400, error: error instanceof Error && error.message !== 'fetch failed' ? error.message : '无法连接赞助模型服务，请检查网络或稍后重试。' };
