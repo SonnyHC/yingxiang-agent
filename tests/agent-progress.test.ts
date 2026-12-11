@@ -4,7 +4,7 @@ import type { AnalysisProgress, AnalysisStreamEvent, AnalyzeInput } from '../lib
 import { runAgent, runChat } from '../lib/agent';
 import { resolveConfig } from '../lib/providers';
 import { resolveStudyReview, studyReviewFormatProblem, StudyReviewError } from '../lib/study-review';
-import { inputImages, studyContext } from '../lib/validation';
+import { analyzeSchema, inputImages, studyContext, validateLiveInput } from '../lib/validation';
 import { demoAnalysis } from '../lib/demo';
 import { POST as analyzePost } from '../app/api/analyze/route';
 import { POST as chatPost } from '../app/api/chat/route';
@@ -141,6 +141,11 @@ test('invalid, ambiguous and oversized public reference lists stop before any mo
     assert.equal((await analyzePost(request({ ...input, images }, 'application/json'))).status, 400);
   }
   assert.equal(mock.sent.length, 0);
+  const large = Buffer.alloc(8 * 1024 * 1024);
+  large.set([255, 216, 255]);
+  const expanded = resolvePublicExamples({ ...input, images: [view,
+    { id: 'image-2', projection: '侧位', data: 'data:image/jpeg;base64,' + large.toString('base64') }] });
+  assert.throws(() => validateLiveInput(analyzeSchema.parse(expanded)), /总大小/);
 });
 
 test('public analysis and chat reject cross-origin POSTs before handling the case', async () => {
