@@ -1,5 +1,5 @@
 // Development preview: electron desktop/preview/main.cjs
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { tmpdir } = require('node:os');
@@ -14,6 +14,7 @@ let server;
 let workbench;
 
 app.setName('阅片搭子');
+nativeTheme.themeSource = 'dark';
 app.setPath('userData', mkdtempSync(path.join(tmpdir(), 'yuepian-preview-profile-')));
 
 async function openWorkbench() {
@@ -42,7 +43,7 @@ async function openWorkbench() {
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   workbench = new BrowserWindow({
-    title: '阅片搭子', width: 1440, height: 920, minWidth: 760, minHeight: 540, show: false,
+    title: '阅片搭子', backgroundColor: '#121315', width: 1440, height: 920, minWidth: 760, minHeight: 540, show: false,
     ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' }),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });

@@ -47,6 +47,18 @@
   text-wrap: balance;
   font-size: .9em;
 }
+.reading-chat-guide { padding: 14px; border-radius: 10px; background: var(--studio-inset); }
+.reading-chat-guide > p { margin-top: 4px; color: var(--studio-secondary); font-size: .9em; }
+.reading-guide-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px; }
+.reading-guide-actions:empty { display: none; }
+.reading-guide-actions button {
+  padding: 5px 9px;
+  border: 1px solid var(--studio-rule);
+  border-radius: 6px;
+  background: var(--studio-bg);
+  color: var(--studio-accent);
+  font-size: .88em;
+}
 .reading-chat-question {
   width: fit-content;
   max-width: 92%;

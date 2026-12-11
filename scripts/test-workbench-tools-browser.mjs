@@ -57,6 +57,28 @@ try {
   const reportButton=button('报告');
   const detailsButton=button('病例资料');
   await composer.waitFor();
+  const workbench = page.locator('.studio-workbench');
+  const palette = async () => workbench.evaluate(el => ({
+    scheme: getComputedStyle(el).colorScheme,
+    background: getComputedStyle(el).backgroundColor,
+    panel: getComputedStyle(document.querySelector('#studio-inspector')).backgroundColor,
+  }));
+  await page.emulateMedia({colorScheme:'light'});
+  const lightSystem = await palette();
+  await page.emulateMedia({colorScheme:'dark'});
+  assert.deepEqual(await palette(), lightSystem);
+  check('both system themes show the same dark reading surface',
+    lightSystem.scheme==='dark' && Number(lightSystem.background.match(/\d+/)?.[0])<65);
+  await page.emulateMedia({colorScheme:'light'});
+  for (const action of ['全片分析','局部分析']) {
+    await button(action).click();
+    await chat.getByText('请先上传影像',{exact:true}).waitFor();
+    check(action+' shows an actionable upload prompt on an empty case',
+      await chat.getByRole('button',{name:'上传影像',exact:true}).isVisible() && submitted.length===0);
+  }
+  await button('教学引导').click();
+  check('teaching opens an actionable first step before import',await chat.getByRole('status').filter({hasText:'教学引导'}).isVisible());
+  await button('教学引导').click();
   check('conversation opens first with fixed reading actions',await chat.locator('.reading-chat-tools button').count()===3);
   await reportButton.focus();await page.keyboard.press('Enter');
   await page.locator('#draft-panel').waitFor();
@@ -210,6 +232,60 @@ try {
   check('mobile privacy tools have no horizontal overflow',await page.locator('.ru-modal').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.keyboard.press('Escape');
   check('escape closes viewer',await page.locator('.ru-modal').count()===0);
+  await page.setViewportSize({width:1366,height:768});
+  const beforeNewCase = await page.locator('.ru-preview img').getAttribute('src');
+  await button('新建病例').click();
+  await button('保留当前病例').click();
+  check('cancelling a new case keeps the current film',await page.locator('.ru-preview img').getAttribute('src')===beforeNewCase);
+  await button('新建病例').click();
+  await button('确认新建').click();
+  await page.locator('.ru-empty-actions').waitFor();
+  check('new case clears the film, report, chat and selection',
+    !await page.locator('.ru-preview img').count() && !await chat.locator('.reading-chat-answer,.reading-chat-chip').count() && !await page.locator('.reading-draft-dot').count());
+  await page.screenshot({path:output+'/workbench-empty.png'});
+  check('the teaching examples appear next to the file chooser',await page.locator('.ru-empty-actions').getByRole('button',{name:'教学示例'}).isVisible());
+  await button('教学引导').click();
+  await button('选择教学示例').click();
+  await button('载入胸部平片示例').click();
+  await page.locator('.ru-preview img').waitFor();
+  await button('先观察哪里？').waitFor();
+  check('loading a first example keeps the teaching guide open',await button('教学引导').getAttribute('aria-pressed')==='true');
+  await page.screenshot({path:output+'/workbench-teaching.png'});
+  check('example, append and inline removal are visible with a film loaded',
+    await button('本例补片').isVisible() && await button('教学示例').isVisible() && await button('删除第 1 张影像').isVisible());
+  await detailsButton.click();
+  const history = page.locator('#clinical-context');
+  const observation = page.locator('#observations');
+  const questionField = page.locator('.clinical-fields input');
+  await history.fill('CASE_A_HISTORY');
+  await observation.fill('CASE_A_FINDING');
+  await questionField.fill('CASE_A_QUESTION');
+  const addFilm = () => page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
+  await addFilm();
+  await button('删除第 2 张影像').waitFor();
+  await button('删除第 2 张影像').click();
+  check('adding and removing a supplemental view keep this case history',
+    await history.inputValue()==='CASE_A_HISTORY' && await observation.inputValue()==='CASE_A_FINDING');
+  await button('删除第 1 张影像').click();
+  await button('删除并清空病例').click();
+  await page.locator('.ru-empty-actions').waitFor();
+  await addFilm();
+  await page.locator('.ru-preview img').waitFor();
+  await detailsButton.click();
+  check('removing the final film clears case A clinical fields and consent',
+    !await history.inputValue() && !await observation.inputValue() && !await questionField.inputValue() && !await consent.isChecked());
+  await consent.check();
+  await button('开始 AI 辅助分析').click();
+  await button('查看完整分析').waitFor();
+  const caseB = submitted.at(-1);
+  check('case B request starts with automatic study detection and no case A text',
+    caseB.autoDetectStudy && caseB.images.length===1 && caseB.clinicalContext==='' && caseB.observations==='' && caseB.question==='');
+  await button('教学引导').click();
+  await button('如何判断体位？').waitFor();
+  await button('如何判断体位？').click();
+  await chat.getByText('合成追问回复，未调用模型。',{exact:true}).waitFor();
+  check('a teaching starter sends a guided reading question',chatRequests.at(-1).intent==='teach' &&
+    chatRequests.at(-1).messages.at(-1).content.includes('投照体位'));
   check('no browser runtime errors',errors.length===0);
   writeFileSync(output+'/browser-checks.json',JSON.stringify({checks,errors},null,2));
   console.log(JSON.stringify({passed:checks.length,checks},null,2));

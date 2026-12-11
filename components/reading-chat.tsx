@@ -19,6 +19,7 @@ export type ReadingMessage = {
   added?: boolean;
   analysisSummary?: boolean;
 };
+export type ReadingAction = "全片分析" | "局部分析" | "教学引导";
 
 type Props = {
   messages: ReadingMessage[];
@@ -27,10 +28,11 @@ type Props = {
   input: string;
   onInput: (s: string) => void;
   onSend: () => void;
-  onFullAnalysis: () => void;
-  onLocal: () => void;
+  onAction: (action: ReadingAction) => void;
   teaching: boolean;
-  onTeaching: () => void;
+  actionHint: ReadingAction | null;
+  onTeachingQuestion: (question: string) => void;
+  onExample: () => void;
   onClearRegion: () => void;
   onLocate: (region: ImageRegion) => void;
   onAdd: (index: number) => void;
@@ -114,12 +116,14 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
 }
 
 export function ReadingChat({
-  messages, region, imageIndex, input, onInput, onSend, onFullAnalysis, onLocal, teaching,
-  onTeaching, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, children, footer,
+  messages, region, imageIndex, input, onInput, onSend, onAction, teaching, actionHint,
+  onTeachingQuestion, onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, children, footer,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const canSend = Boolean(input.trim()) && !busy;
+  const showLesson = teaching && (actionHint === "教学引导" || !messages.length);
+  const needsImage = !hasImages && (showLesson || Boolean(actionHint));
 
   useLayoutEffect(() => {
     const field = editor.current;
@@ -135,29 +139,46 @@ export function ReadingChat({
     const latest = list.querySelector(".reading-chat-answer:last-child");
     const offset = latest ? Math.max(0, latest.getBoundingClientRect().height - list.clientHeight + 32) : 0;
     list.scrollTop = list.scrollHeight - list.clientHeight - offset;
-  }, [messages.length, busy]);
+  }, [messages.length, busy, actionHint, teaching, hasImages]);
 
   return (
     <section className="reading-chat" aria-label="阅片对话">
       <div ref={feed} className="reading-chat-feed" role="log" aria-label="阅片对话记录" tabIndex={0}>
-        {!messages.length && !busy && (
+        {!messages.length && !busy && !showLesson && !needsImage && (
           <div className="reading-chat-empty">
             <Scan size={34} strokeWidth={1.5} aria-hidden />
             <strong>{region ? "想了解这个区域的什么？" : hasImages ? "从这组影像开始" : "导入影像，开始阅片"}</strong>
-            <p>{region ? "输入问题，助手会结合原片和圈选区域回答。" : hasImages ? "可以分析全片，也可以圈选感兴趣的区域提问。" : "选择全片分析，或在影像上圈选一个区域提问。"}</p>
+            <p>{region ? "输入问题，助手会结合原片和圈选区域回答。" : hasImages ? "可以分析全片，也可以圈选感兴趣的区域提问。" : "上传一张 X 光片，或载入公开教学示例。"}</p>
           </div>
         )}
         {messages.map((message, index) => message.role === "user"
           ? <Question key={index} message={message} onLocate={onLocate} />
           : <Answer key={index} busy={busy} message={message} onLocate={onLocate} onAdd={() => onAdd(index)} onDetails={onDetails} />)}
         {children}
+        {!busy && (needsImage || showLesson) && <div className="reading-chat-guide">
+          <strong>{needsImage ? "请先上传影像" : "从哪一步开始练习？"}</strong>
+          <p role="status">{needsImage
+            ? `${actionHint ?? "教学引导"}需要一张 X 光片。上传教学影像，或从公开示例开始。`
+            : input.trim() ? "发送下方的问题，继续教学练习。" : "选择一个问题，或在下方写出你的初步所见。"}</p>
+          <div className="reading-guide-actions">
+            {needsImage ? <>
+              <button type="button" onClick={onAttach}>上传影像</button>
+              <button type="button" onClick={onExample}>选择教学示例</button>
+            </> : !input.trim() && <>
+              <button type="button" onClick={() => onTeachingQuestion("请带我判断这张片的投照体位。先给我一个观察提示，等我回答后再讲解。")}>如何判断体位？</button>
+              <button type="button" onClick={() => onTeachingQuestion(region
+                ? "请带我描述圈选区域。先问我一个关于位置或形态的问题，等我回答后再点评。"
+                : "请带我按顺序观察这组影像。先给我一个观察任务，等我描述所见后再点评。")}>{region ? "如何描述圈选处？" : "先观察哪里？"}</button>
+            </>}
+          </div>
+        </div>}
       </div>
       <div className="reading-chat-bottom">
         {footer}
         <div className="reading-chat-tools" role="group" aria-label="阅片操作">
-          <button type="button" onClick={onFullAnalysis} disabled={busy}><MonitorUp size="1.3em" aria-hidden />全片分析</button>
-          <button type="button" onClick={onLocal} disabled={busy || !hasImages}><LocateFixed size="1.3em" aria-hidden />局部分析</button>
-          <button type="button" onClick={onTeaching} aria-pressed={teaching} disabled={busy}><GraduationCap size="1.4em" aria-hidden />教学引导</button>
+          <button type="button" onClick={() => onAction("全片分析")} disabled={busy}><MonitorUp size="1.3em" aria-hidden />全片分析</button>
+          <button type="button" onClick={() => onAction("局部分析")} disabled={busy}><LocateFixed size="1.3em" aria-hidden />局部分析</button>
+          <button type="button" onClick={() => onAction("教学引导")} aria-pressed={teaching} disabled={busy}><GraduationCap size="1.4em" aria-hidden />教学引导</button>
         </div>
         <form className="reading-chat-form" onSubmit={(event) => { event.preventDefault(); if (canSend) onSend(); }}>
           {region && (

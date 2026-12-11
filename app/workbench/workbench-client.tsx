@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { ReadingChat, type ReadingMessage } from "@/components/reading-chat";
+import { ReadingChat, type ReadingAction, type ReadingMessage } from "@/components/reading-chat";
 import { normalizeRegion, type ImageRegion } from "@/lib/region-selection";
 import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
@@ -140,6 +140,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [laterality, setLaterality] = useState<(typeof LATERALITY_OPTIONS)[number]>("不明");
   const [question, setQuestion] = useState("");
   const [images, setImages] = useState<UploadedRadiograph[]>([]);
+  const [caseRevision, setCaseRevision] = useState(0);
   const [status, setStatus] = useState<Status>(EMPTY_STATUS);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState("");
@@ -171,6 +172,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [locateRegion, setLocateRegion] = useState<{ region: ImageRegion; revision: number } | null>(null);
   const [selectRegionRequest, setSelectRegionRequest] = useState(0);
   const [teaching, setTeaching] = useState(false);
+  const [actionHint, setActionHint] = useState<ReadingAction | null>(null);
   const [showConsent, setShowConsent] = useState(false);
   const [chatStudy, setChatStudy] = useState<ResolvedStudy>();
   const [draftModified, setDraftModified] = useState(false);
@@ -182,6 +184,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [chatError, setChatError] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
   const workbenchRoot = useRef<HTMLDivElement>(null);
+  const exampleTrigger = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
   const chatConsent = useRef<HTMLInputElement>(null);
@@ -201,6 +204,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const hasImages = images.length > 0;
   const resolvedStudy = analysis?.study ?? chatStudy;
   const hasDraft = Boolean(analysis || draftModified);
+  const caseHasWork = Boolean(hasImages || clinicalContext || observations || question || bodyPart !== "部位不明" ||
+    anatomy || laterality !== "不明" || projection !== "体位不明" || consent || hasDraft || messages.length || chatInput || busy);
   const imageIndex = images.findIndex(item => item.id === region?.imageId) + 1;
   const displayStudy = resolvedStudy ?? { bodyPart, anatomy: anatomy || "不明", laterality, projection };
   const displayImages = images.map((image) => ({ ...image, projection: resolvedStudy?.images.find((entry) => entry.id === image.id)?.projection ?? image.projection }));
@@ -239,9 +244,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
 
   async function loadExample(example: ExampleCase) {
     if (busy) return;
-    if (consent) setConsentNotice("示例资料已替换，原授权已撤销。");
-    setSupplementaryOpen(true);
-    clearResult(); setTab("conversation"); setConsent(false); setImages([]); setInputNotice("");
+    resetCase(!caseHasWork && teaching);
     const group = BODY_PARTS.includes(example.bodyPart as BodyPart) ? example.bodyPart as BodyPart : "部位不明";
     const exampleProfile = RADIOGRAPHY_PROFILES[group];
     setBodyPart(group); setAnatomy(exampleProfile.anatomies.includes(example.anatomy) ? example.anatomy : exampleProfile.allowCustomAnatomy ? example.anatomy.slice(0, 40) : "");
@@ -355,7 +358,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setExampleLoading(false); setPendingExampleFile(null);
     setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setError(""); setUploadError("");
     setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setCheckedItems([]);
-    setRegion(null); setLocateRegion(null); setTeaching(false); setShowConsent(false);
+    setRegion(null); setLocateRegion(null); setActionHint(null); setShowConsent(false);
     setChatStudy(undefined); setDraftModified(false);
     if (hasDraft) setDraftEditing(false);
   }
@@ -365,6 +368,15 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     clearResult(); setConsent(false);
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
+  function resetCase(keepTeaching = false) {
+    clearResult();
+    setCaseRevision(previous => previous + 1);
+    setImages([]); setClinicalContext(""); setObservations(""); setQuestion("");
+    setBodyPart("部位不明"); setAnatomy(""); setProjection("体位不明"); setLaterality("不明");
+    setConsent(false); setConsentNotice(""); setInputNotice(""); setProcessing(false);
+    setTeaching(keepTeaching); setSelectRegionRequest(0); setDraftEditing(false);
+    setTab("conversation"); setInspectorOpen(true); setSupplementaryOpen(true);
+  }
   function changeBodyPart(next: BodyPart) {
     invalidateInput();
     setBodyPart(next);
@@ -375,9 +387,9 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setImages((current) => current.map((image) => ({ ...image, projection: "体位不明" })));
   }
   function changeImages(next: UploadedRadiograph[]) {
+    if (images.length && !next.length) { resetCase(); return; }
     invalidateInput();
     if (!images.length && next.length) setSupplementaryOpen(true);
-    else if (images.length && !next.length) setSupplementaryOpen(true);
     setImages(next);
   }
   function changeProcessing(next: boolean) {
@@ -594,10 +606,28 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setInputNotice("请核实并修改检查资料，重新确认授权后提交。");
     revealSupplementary("body-part");
   }
-  function sendChat() {
-    const content = chatInput.trim();
+  function selectReadingAction(action: ReadingAction) {
+    if (busy || statusLoading) return;
+    if (action === "教学引导") {
+      setTeaching(!teaching);
+      setActionHint(teaching ? null : action);
+    } else if (!hasImages) {
+      setActionHint(action);
+    } else {
+      setActionHint(null);
+      if (action === "全片分析") void analyze();
+      else setSelectRegionRequest(n => n + 1);
+    }
+  }
+  function sendChat(lessonQuestion?: string) {
+    const content = (lessonQuestion ?? chatInput).trim();
     if (!content || busy || statusLoading) return;
-    if (actionBlocker) { void analyze(); return; }
+    if (teaching && !hasImages) { setActionHint("教学引导"); return; }
+    if (actionBlocker) {
+      if (lessonQuestion) setChatInput(lessonQuestion);
+      void analyze(); return;
+    }
+    setActionHint(null);
     const base = payload();
     const input: AnalyzeInput = resolvedStudy ? {
       ...base, bodyPart: resolvedStudy.bodyPart, anatomy: resolvedStudy.anatomy, laterality: resolvedStudy.laterality,
@@ -745,8 +775,9 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       </header>
       <main id="workspace" className="studio-body" inert={helpOpen}>
         <section className="studio-imaging" aria-label="影像序列与阅片区">
-          <RadiographUploader value={images} onChange={changeImages} projections={profile.projections}
-            onError={setUploadError} onProcessingChange={changeProcessing} onSelectExample={loadExample}
+          <RadiographUploader key={caseRevision} value={images} onChange={changeImages} projections={profile.projections}
+            caseHasWork={caseHasWork} onNewCase={() => resetCase()}
+            onError={setUploadError} onProcessingChange={changeProcessing} onSelectExample={loadExample} exampleTriggerRef={exampleTrigger}
             region={region} onRegionChange={handleRegionChange} locateRegion={locateRegion} selectRegionRequest={selectRegionRequest}
             examplesDisabled={busy} studyLabel={studyLabel} studyProjection={displayStudy.projection}/>
           {(exampleLoading || uploadError) && <p className="studio-image-notice" role={uploadError ? "alert" : "status"}>{uploadError || "正在载入公开示例…"}</p>}
@@ -771,9 +802,10 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               <span>{[studyCaption, hasImages ? `${images.length} 张影像` : "病例资料"].filter(Boolean).join(" · ")}</span><ChevronDown size={16}/>
             </button>
             <ReadingChat messages={messages} input={chatInput} onInput={setChatInput} region={region} imageIndex={imageIndex}
-              onFullAnalysis={() => void analyze()} onSend={sendChat} onLocal={() => setSelectRegionRequest(n => n + 1)}
+              onAction={selectReadingAction} onSend={() => sendChat()}
               onAttach={() => workbenchRoot.current?.querySelector<HTMLInputElement>(".ru-file-input")?.click()}
-              teaching={teaching} onTeaching={() => setTeaching(current => !current)} onClearRegion={() => setRegion(null)}
+              teaching={teaching} actionHint={actionHint}
+              onTeachingQuestion={sendChat} onExample={() => exampleTrigger.current?.click()} onClearRegion={() => setRegion(null)}
               onLocate={selected => setLocateRegion(current => ({ region: selected, revision: (current?.revision ?? 0) + 1 }))}
               onAdd={addReply} onDetails={() => setTab("findings")} busy={busy || statusLoading} hasImages={hasImages}
               footer={showConsent && !consent && <label className="reading-consent">
@@ -914,8 +946,8 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           <button className="modal-close icon-button" aria-label="关闭使用指南" onClick={() => setHelpOpen(false)}><X size={20}/></button>
           <div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div>
           <ol className="help-steps" data-help-motion>
-            <li><strong>上传影像</strong><p>您可添加同次检查的 X 光片（最多 4 张），也可选择教学示例。部位由系统自动识别，补充信息可选。</p></li>
-            <li><strong>开始分析</strong><p>可直接提问，或选择“局部分析”后在影像上拖动圈选。点击回复中的圈选编号可回到原片。选择“全片分析”可生成报告，打开“教学引导”后可追问阅片思路。</p></li>
+            <li><strong>开始一个病例</strong><p>上传 X 光片或选择教学示例。“本例补片”可为同一次检查添加影像，最多 4 张。换到下一例时点“新建病例”。每张缩略图旁都可以删除影像。</p></li>
+            <li><strong>分析与练习</strong><p>“全片分析”生成报告。“局部分析”可在原片上圈选区域提问，点击回复中的编号可回看。“教学引导”提供体位判断、观察顺序和圈选区域描述等练习。</p></li>
             <li><strong>核对与导出</strong><p>点击“加入报告草稿”保留选中的回答。在右上角“报告”中编辑、复核并导出 PDF 或 TXT。</p></li>
           </ol>
           <details className="help-details">
