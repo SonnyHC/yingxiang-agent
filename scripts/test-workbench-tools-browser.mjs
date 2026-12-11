@@ -1,24 +1,14 @@
 // Local acceptance test: synthetic pixels and mocked model responses only.
-// Uses local auth bindings in memory; never prints or writes them or session tokens.
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { parseEnv } from 'node:util';
-import { createHmac, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = process.env.PLAYWRIGHT_MODULE ? await import(process.env.PLAYWRIGHT_MODULE) : require('playwright');
 const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:5173';
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(baseURL)) throw new Error('Only a local preview can be tested.');
-const bindings = parseEnv(readFileSync('.dev.vars', 'utf8'));
-const config = { username:bindings.APP_LOGIN_USERNAME,passwordHash:bindings.APP_LOGIN_PASSWORD_HASH,sessionSecret:bindings.APP_SESSION_SECRET };
-if (!config.username || !config.passwordHash || !config.sessionSecret) throw new Error('Configure local test login first.');
-const now=Date.now(), payload=Buffer.from(JSON.stringify({v:1,iat:now,exp:now+8*3600_000,nonce:randomBytes(16).toString('base64url')})).toString('base64url');
-const cookie=payload+'.'+createHmac('sha256',JSON.stringify(config)).update(payload).digest('base64url');
 const output=process.env.TEST_OUTPUT_DIR || 'outputs/workbench-tools';mkdirSync(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
-await context.addCookies([{name:'yuepian_session',value:cookie,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
-const probe=await context.request.get(baseURL+'/api/auth/session');console.log('Local session check:',probe.status());
 const page=await context.newPage();const errors=[],submitted=[],chatRequests=[],checks=[];
 page.on('pageerror',error=>errors.push(error.message));
 const check=(name,value)=>{assert.ok(value,name);checks.push(name);console.log("PASS: "+name);};
@@ -56,10 +46,27 @@ await page.route('**/api/chat',async route=>{
   }});
 });
 try {
-  await page.goto(baseURL+'/workbench',{waitUntil:'networkidle'});
-  console.log('Preview path:',new URL(page.url()).pathname); await page.locator('input[type=file]').waitFor({state:'attached',timeout:15000});
+  check('anonymous local status endpoint works in a fresh browser context',
+    !(await context.cookies()).length && (await context.request.get(baseURL+'/api/status',{maxRedirects:0})).status()===200);
+  // APIRequestContext reaches the actual server independently of the page's model-response mocks.
+  const demoResponse=await context.request.post(baseURL+'/api/analyze',{data:{mode:'demo',caseId:'quality',bodyPart:'胸部'},maxRedirects:0});
+  const demo=await demoResponse.json();
+  check('real analysis endpoint accepts an anonymous demo without a consent field',demoResponse.status()===200 && demo.mode==='demo' && demo.report.draft);
+  const direct=await page.goto(baseURL+'/workbench',{waitUntil:'networkidle'});
+  await page.locator('input[type=file]').waitFor({state:'attached',timeout:15000});
+  check('an anonymous direct visit opens the workbench',direct.status()===200 && new URL(page.url()).pathname==='/workbench');
+  const accountControls=page.getByRole('button',{name:/登录|退出登录/}).or(page.getByRole('link',{name:/登录|退出登录/})).or(page.locator('input[type=password]'));
+  await page.goto(baseURL+'/',{waitUntil:'networkidle'});
+  const entry=page.locator('a[href="/workbench"]').filter({hasText:'进入阅片工作台'});
+  check('homepage offers a workbench entry without account controls',await entry.isVisible() && !await accountControls.count());
+  await entry.click();
+  await page.waitForURL(url=>url.pathname==='/workbench');
+  await page.locator('input[type=file]').waitFor({state:'attached'});
+  await page.locator('.reading-chat-tools button:enabled').first().waitFor();
+  check('the homepage entry opens the workbench without a login cookie',!(await context.cookies()).some(c=>c.name==='yuepian_session'));
   const inspector=page.locator('#studio-inspector');
   await page.getByRole('button',{name:'收起侧栏'}).click();
+  await inspector.waitFor({state:'hidden'});
   check('inspector collapses',!await inspector.isVisible());
   await page.getByRole('button',{name:'展开侧栏'}).click();
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -73,6 +80,12 @@ try {
   const reportButton=button('报告');
   const detailsButton=button('病例资料');
   await composer.waitFor();
+  const consentControls=page.locator('.reading-consent input, .consent-box input').or(page.getByRole('checkbox',{name:/同意|授权/}));
+  for(const width of [320,390,768,1440]) {
+    await page.setViewportSize({width,height:width<500?844:1000});
+    check('no account, upload authorization or teaching-mode control at '+width+' px',!await accountControls.count() &&
+      !await consentControls.count() && !await button('教学引导').count() && await button('局部分析').isVisible());
+  }
   const workbench = page.locator('.studio-workbench');
   const palette = async () => workbench.evaluate(el => ({
     scheme: getComputedStyle(el).colorScheme,
@@ -93,9 +106,6 @@ try {
     check(action+' shows an actionable upload prompt on an empty case',
       await chat.getByRole('button',{name:'上传影像',exact:true}).isVisible() && submitted.length===0);
   }
-  await button('教学引导').click();
-  check('teaching opens an actionable first step before import',await chat.getByRole('status').filter({hasText:'教学引导'}).isVisible());
-  await button('教学引导').click();
   check('the composer has one send control and no full-film action button',
     await chat.locator('button[type=submit]').count()===1 && await button('全片分析').count()===0);
   await reportButton.focus();await page.keyboard.press('Enter');
@@ -121,9 +131,13 @@ try {
   check('reset restores fit and color',await page.getByLabel('影像缩放比例').textContent()==='100%' && await page.getByRole('button',{name:'反色',exact:true}).getAttribute('aria-pressed')==='false');
   await page.getByRole('button',{name:'关闭放大预览'}).click();
   check('display controls preserve model input',await page.locator('.ru-preview img').getAttribute('src')===original);
-  const consent=page.locator('#details-panel .consent-box input');
-  await consent.check();await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
+  const manualHistory='合成测试：手动导入影像并编辑病史。';
+  await page.locator('#clinical-context').fill(manualHistory);
+  check('a manually imported image and its history stay local until send',await page.locator('.ru-preview img').isVisible() && submitted.length===0);
+  await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
   await button('查看完整分析').waitFor();
+  check('one click analyzes a manually imported image with its edited history',submitted.length===1 &&
+    submitted[0].clinicalContext===manualHistory && !('consent' in submitted[0]));
   await reportButton.click();
   await page.getByRole('button',{name:'编辑草稿'}).click();
   check('draft split preserves sections',await page.locator('#draft-findings').inputValue()==='合成测试右侧区域，性质待核实。' && await page.locator('#draft-impression').inputValue()==='不能确诊，需医师核实。');
@@ -157,7 +171,7 @@ try {
   check('cancel leaves saved pixels unchanged',await page.locator('.ru-preview img').getAttribute('src')===redacted);
   if (!await chat.isVisible()) await back();
   await detailsButton.click();
-  check('privacy editing revokes previous consent',!await consent.isChecked());
+  check('redaction keeps the editable case history',await page.locator('#clinical-context').inputValue()===manualHistory);
   await back();
 
   // The first turn can anchor a question to the image without first running a full report.
@@ -172,38 +186,29 @@ try {
   await page.mouse.up();
   await chat.locator('.reading-chat-chip').waitFor();
   check('drawing a region links the image and composer',await layer.locator('.rv-region span').innerText()==='1');
-  await button('教学引导').click();
-  check('teaching mode is active',await button('教学引导').getAttribute('aria-pressed')==='true');
-  const question='请引导我观察圈选区域。';
+  const question='请核对这个圈选区域。';
   await composer.fill(question);
   await composer.dispatchEvent('keydown',{key:'Enter',code:'Enter',isComposing:true});
-  check('IME composition does not submit',!await page.locator('.reading-consent input').isVisible() && chatRequests.length===0);
-  await button('发送提问').click();
-  const chatConsent=page.locator('.reading-consent input');
-  await chatConsent.waitFor();
-  check('chat requests authorization before sending',chatRequests.length===0 && submitted.length===1 && await composer.inputValue()===question);
-  // The inline prompt unmounts immediately when the user checks it.
-  await chatConsent.click();
-  await chatConsent.waitFor({state:'detached'});
+  check('IME composition does not submit',chatRequests.length===0 && await composer.inputValue()===question);
   const heldRegion=Promise.withResolvers();
   holdChat=heldRegion.promise;
   chatFault=true;
   const regionSubmitted=page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname==='/api/chat');
   await button('发送提问').click();await regionSubmitted;
   await sentQuestion(question).waitFor();
-  check('a submitted teaching question clears the composer and shows its crop while awaiting a reply',
+  check('a submitted region question clears the composer and shows its crop while awaiting a reply',
     await composer.inputValue()==='' && await sentQuestion(question).locator('.reading-chat-preview').count()===1);
   heldRegion.resolve();holdChat=undefined;
   await retryChat.waitFor();
-  check('a failed teaching question keeps one sent bubble and waits for manual retry',
+  check('a failed region question keeps one sent bubble and waits for manual retry',
     chatRequests.length===1 && await sentQuestion(question).count()===1 && await composer.inputValue()==='');
   chatFault=false;
   await retryChat.click();
   const review=chat.locator('.reading-chat-review');
   await review.waitFor();
   const request=chatRequests[0], box=request.region;
-  check('local question bypasses full analysis and carries the teaching intent',submitted.length===1 && chatRequests.length===2 && request.intent==='teach' && request.messages.at(-1).content.includes(question));
-  check('retry sends the original region and teaching question once in context and once on screen',
+  check('local question bypasses full analysis and carries the regular ask intent',submitted.length===1 && chatRequests.length===2 && request.intent==='ask' && request.messages.at(-1).content.includes(question));
+  check('retry sends the original region and question once in context and once on screen',
     JSON.stringify(chatRequests[0])===JSON.stringify(chatRequests[1]) && chatRequests[1].messages.filter(m=>m.content===question).length===1 &&
     await sentQuestion(question).count()===1 && !await retryChat.count());
   check('region coordinates match the drag and identify the redacted source image',
@@ -228,7 +233,6 @@ try {
   check('region answer appears in the draft before full analysis',(await page.locator('#draft-panel').innerText()).includes(regionReply));
   await back();
   await button('移除圈选区域').click();
-  await button('教学引导').click();
   await button('发送并分析全片').click();
   await button('查看完整分析').waitFor();
   check('analysis sends redacted pixels only',submitted.length===2 && submitted[1].images[0].data===redacted && !JSON.stringify(submitted[1]).includes('SYNTHETIC_FILENAME'));
@@ -240,7 +244,6 @@ try {
   check('full analysis preserves the accepted region findings exactly once',findings.includes('合成测试右侧区域') && findings.split(regionReply).length===2);
   await button('完成编辑').click();await back();
   if (await button('移除圈选区域').isVisible()) await button('移除圈选区域').click();
-  if (await button('教学引导').getAttribute('aria-pressed')==='true') await button('教学引导').click();
   await composer.fill('请解释待核实事项');await composer.press('Enter');
   await chat.getByText('合成追问回复，未调用模型。',{exact:true}).waitFor();
   const followUp=chatRequests.at(-1);
@@ -281,13 +284,11 @@ try {
     !await page.locator('.ru-preview img').count() && !await chat.locator('.reading-chat-answer,.reading-chat-chip').count() && !await page.locator('.reading-draft-dot').count());
   await page.screenshot({path:output+'/workbench-empty.png'});
   check('the teaching examples appear next to the file chooser',await page.locator('.ru-empty-actions').getByRole('button',{name:'教学示例'}).isVisible());
-  await button('教学引导').click();
-  await button('选择教学示例').click();
+  await button('教学示例').click();
   await button('载入胸部平片示例').click();
   await page.locator('.ru-preview img').waitFor();
-  await button('先观察哪里？').waitFor();
-  check('loading a first example keeps the teaching guide open',await button('教学引导').getAttribute('aria-pressed')==='true');
-  await page.screenshot({path:output+'/workbench-teaching.png'});
+  check('loading a teaching example opens the regular history composer',await button('发送并分析全片').isEnabled() && (await composer.inputValue()).includes('【模拟病史】'));
+  await page.screenshot({path:output+'/workbench-example.png'});
   check('example, append and inline removal are visible with a film loaded',
     await button('本例补片').isVisible() && await button('教学示例').isVisible() && await button('删除第 1 张影像').isVisible());
   await detailsButton.click();
@@ -309,9 +310,9 @@ try {
   await addFilm();
   await page.locator('.ru-preview img').waitFor();
   await detailsButton.click();
-  check('removing the final film clears case A clinical fields and consent',
-    !await history.inputValue() && !await observation.inputValue() && !await questionField.inputValue() && !await consent.isChecked());
-  await consent.check();await back();
+  check('removing the final film clears case A clinical fields',
+    !await history.inputValue() && !await observation.inputValue() && !await questionField.inputValue());
+  await back();
   check('a film can be submitted without clinical text',await button('发送并分析全片').isEnabled() && await composer.inputValue()==='');
   await button('发送并分析全片').click();
   await button('查看完整分析').waitFor();
@@ -319,11 +320,10 @@ try {
   check('an image-only submission has one visible sent message',await sentCase.count()===1 && await sentCase.locator('p').innerText()==='已提交影像。');
   check('case B request starts with automatic study detection and no case A text',
     caseB.autoDetectStudy && caseB.images.length===1 && caseB.clinicalContext==='' && caseB.observations==='' && caseB.question==='');
-  await button('教学引导').click();
-  await button('如何判断体位？').waitFor();
-  await button('如何判断体位？').click();
+  await composer.fill('如何判断这次检查的投照体位？');
+  await composer.press('Enter');
   await chat.getByText('合成追问回复，未调用模型。',{exact:true}).waitFor();
-  check('a teaching starter sends a guided reading question',chatRequests.at(-1).intent==='teach' &&
+  check('an image-only report accepts a regular follow-up',chatRequests.at(-1).intent==='ask' &&
     chatRequests.at(-1).messages.at(-1).content.includes('投照体位'));
 
   const beforeExample = submitted.length;
@@ -335,15 +335,12 @@ try {
     exampleHistory.includes('【模拟病史】') && exampleHistory.includes('【公开影像资料】') && submitted.length===beforeExample);
   const editedHistory='【模拟病史】医生修改后的测试主诉，咳嗽两天。';
   await composer.fill(editedHistory);
-  await composer.press('Enter');
-  await chatConsent.waitFor();
-  check('authorization waits for an explicit send and preserves edits',submitted.length===beforeExample && await composer.inputValue()===editedHistory && !await sentCase.count());
-  await chatConsent.click();
+  check('editing an example preserves its history locally until send',submitted.length===beforeExample && await composer.inputValue()===editedHistory && !await sentCase.count());
   analysisFault='network';
   const heldAnalysis=Promise.withResolvers();
   holdAnalysis=heldAnalysis.promise;
   const caseSubmitted=page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname==='/api/analyze');
-  await button('发送并分析全片').click();await caseSubmitted;
+  await composer.press('Enter');await caseSubmitted;
   await sentCase.waitFor();
   check('a submitted history appears in the conversation and clears the composer before any response',
     await composer.inputValue()==='' && await sentCase.locator('p').innerText()===editedHistory && await sentCase.count()===1);
@@ -394,7 +391,6 @@ try {
   await page.locator('.ru-preview img').waitFor();
   check('a different example replaces the first history',/右膝/.test(await composer.inputValue()) && !(await composer.inputValue()).includes(editedHistory));
   await composer.fill('');
-  await button('发送并分析全片').click();await chatConsent.click();
   analysisFault=413;
   await button('发送并分析全片').click();
   await feed.getByRole('alert').waitFor();
@@ -405,8 +401,6 @@ try {
   const revisedHistory='模拟病史：医生复核后更正为右膝疼痛三天。';
   await sentCase.getByRole('button',{name:'编辑病史'}).click();
   await history.fill(originalHistory);await back();
-  await button('发送并分析全片').click();
-  await chatConsent.click();
   analysisFault='network';
   await button('发送并分析全片').click();
   await retry.waitFor();
@@ -415,17 +409,14 @@ try {
   check('editing a failed submission opens the actual case history',await history.inputValue()===originalHistory);
   await history.fill(revisedHistory);await back();
   await retry.waitFor({state:'detached'});
-  await button('发送并分析全片').click();
-  await chatConsent.waitFor();
-  check('editing after failure removes the previous retry and requests authorization again',
-    submitted.length===beforeRevision+1 && !await chatConsent.isChecked() && await composer.inputValue()===revisedHistory);
-  await chatConsent.click();
-  check('authorizing the revised history waits for an explicit send',submitted.length===beforeRevision+1);
+  check('editing after failure removes the old retry and keeps the new history ready to send',
+    submitted.length===beforeRevision+1 && !await consentControls.count() && await composer.inputValue()===revisedHistory);
   analysisFault=undefined;
   await button('发送并分析全片').click();
   await button('查看完整分析').waitFor();
-  check('the new authorized submission uses the revised history',submitted.length===beforeRevision+2 &&
-    submitted.at(-1).consent===true && submitted.at(-1).clinicalContext===revisedHistory);
+  check('one click after correction sends the revised history',submitted.length===beforeRevision+2 && submitted.at(-1).clinicalContext===revisedHistory);
+  check('analysis, local questions, follow-ups and retries omit the obsolete consent field',
+    [...submitted,...chatRequests].every(body=>!Object.hasOwn(body,'consent')));
   check('no browser runtime errors',errors.length===0);
   writeFileSync(output+'/browser-checks.json',JSON.stringify({checks,errors},null,2));
   console.log(JSON.stringify({passed:checks.length,checks},null,2));

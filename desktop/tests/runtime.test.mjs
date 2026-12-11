@@ -5,13 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 const result = await build({ entryPoints: [fileURLToPath(new URL('../sidecar/runtime.ts', import.meta.url))], platform: 'node', format: 'esm', bundle: true, write: false });
 const { execute, errorBody, gateway } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64'));
-const input = { mode: 'live', bodyPart: '胸部', consent: true, observations: '教学文字示例', messages: [{ role: 'user', content: '复核体位' }] };
+const input = { mode: 'live', bodyPart: '胸部', observations: '教学文字示例', messages: [{ role: 'user', content: '复核体位' }] };
 const noop = () => {};
 
-test('teaching analysis stays offline and uploaded images require consent', async () => {
+test('teaching analysis stays offline', async () => {
   const offline = () => { throw new Error('unexpected model call'); };
   assert.equal((await execute('analyze', { mode: 'demo', bodyPart: '胸部' }, noop, offline)).mode, 'demo');
-  await assert.rejects(execute('chat', { ...input, consent: false }, noop, offline), /确认/);
 });
 
 test('review requests send no device identifiers or credentials to the pinned gateway', async () => {

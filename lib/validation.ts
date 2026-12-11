@@ -42,10 +42,10 @@ const analyzeFields = z.object({
   bodyPart: z.enum(BODY_PARTS).default('部位不明'), anatomy: z.string().trim().min(1).max(40).optional(),
   laterality: z.enum(LATERALITY_OPTIONS).default('不明'),
   projection: z.string().max(40).default('未知'), question: z.string().max(2000).default(''),
-  consent: z.boolean().default(false),
   studyConfirmed: z.boolean().default(false),
   autoDetectStudy: z.boolean().default(false),
-  // Accept and discard the obsolete field from tabs opened before the public-access update.
+  // Discard obsolete fields sent by earlier clients.
+  consent: z.boolean().optional().transform(() => undefined),
   accessCode: z.string().max(256).optional().transform(() => undefined),
 }).strict();
 
@@ -131,8 +131,7 @@ export function assertImage(data: string): number {
   return byteLength;
 }
 
-export function validateLiveInput(input: StudyContext & ImageSelection & Pick<AnalyzeInput, 'consent' | 'observations'>) {
-  if (!input.consent) throw new Error('请先确认材料已脱敏且获准用于演示，并同意发送至页面列出的模型服务商处理。');
+export function validateLiveInput(input: StudyContext & ImageSelection & Pick<AnalyzeInput, 'observations'>) {
   const selection = studyContext(input);
   validateImageSelection(input);
   const images = inputImages(input);

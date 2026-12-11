@@ -180,13 +180,12 @@ input[type="checkbox"] { accent-color: var(--color-accent); }
 .clinical-card .card-toolbar svg { display: none; }
 .field-label { color: var(--color-ink); font-size: 14px; }
 
-/* Action bar: completeness chips, consent, primary action. */
+/* Completeness chips and primary action. */
 .completeness-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
 .completeness-chips li { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 10px; border-radius: 999px; font-size: 12px; line-height: 1.4; }
 .completeness-chips li.present { color: var(--color-accent); background: var(--color-surface-raised); box-shadow: var(--shadow-neu-raised-sm); }
 .completeness-chips li.missing { color: var(--color-muted); background: var(--color-surface-well); box-shadow: var(--shadow-neu-inset); }
 .completeness-chips .presence-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .6; }
-.input-action-bar .consent-box { min-height: 0; margin-bottom: 10px; font-size: 12px; line-height: 1.65; }
 
 /* ==================== Result pane: reading order and hierarchy ==================== */
 .result-topline { padding: 14px 20px 4px; }
@@ -453,7 +452,6 @@ input[type="checkbox"] { accent-color: var(--color-accent); }
 .workbench-scroll .field-label > input, .workbench-scroll .field-label > textarea, .workbench-scroll select { scroll-margin-top: var(--module-scroll-offset); }
 .workbench-scroll .input-action-bar { padding: 24px 30px 26px; border-radius: 0 0 20px 20px; background: rgb(247 249 251 / 60%); }
 .workbench-scroll .input-action-row { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 22px; }
-.workbench-scroll .input-action-bar .consent-box { margin: 16px 0 18px; max-width: 900px; }
 .workbench-scroll .result-card, .workbench-scroll .result-card.result-empty { display: block; flex: none; min-height: 0; overflow: visible; border-radius: 0 0 20px 20px; }
 .workbench-scroll .result-body, .workbench-scroll .study-review-scroll, .workbench-scroll .empty-result-content, .workbench-scroll .chat-thread-scroll { display: block; height: auto; min-height: 0; flex: none; overflow: visible; overscroll-behavior: auto; scrollbar-gutter: auto; }
 .workbench-scroll .result-body { padding: 28px 40px 40px; }

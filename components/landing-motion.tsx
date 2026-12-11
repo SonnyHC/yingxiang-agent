@@ -142,7 +142,7 @@ export default function LandingMotion({ rootRef, canvasRef, paused, launching }:
       // The sheet responds in 3D. Only the ambient light layer shifts in CSS;
       // the heading and the real link remain fixed in the page.
       // Keep per-frame writes on the decorative layer. Inherited CSS variables
-      // on the page root forced style recalculation through the whole login UI.
+      // on the page root forced style recalculation through the whole landing page.
       const transform = `translate3d(${(-x * 10).toFixed(2)}px, ${(-y * 8).toFixed(2)}px, 0)`;
       if (farLayer && transform !== lastAmbientTransform) {
         farLayer.style.transform = transform;

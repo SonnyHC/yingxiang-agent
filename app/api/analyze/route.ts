@@ -5,7 +5,6 @@ import { acquire, analysisApiError, config, json, readBody } from '@/lib/server'
 import { StudyReviewError } from '@/lib/study-review';
 import { abortable, abortError, operation } from '@/lib/analysis-operation';
 import type { Analysis, AnalysisProgress, AnalysisStreamEvent } from '@/lib/contracts';
-import { requireApiSession } from '@/lib/auth-server';
 
 export const maxDuration = 300;
 
@@ -18,8 +17,6 @@ function wantsStream(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const denied = await requireApiSession(request);
-  if (denied) return denied;
   // Return a terminal event while the production function can still flush the stream.
   const scope = operation(request.signal, process.env.VERCEL === '1' ? (maxDuration - 15) * 1000 : undefined);
   const startedAt = performance.now();

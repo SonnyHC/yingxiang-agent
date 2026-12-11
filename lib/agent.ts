@@ -19,7 +19,7 @@ function modelOperation(parent: AbortSignal | undefined, timeoutMs: number) {
 export type AgentRunOptions = { signal?: AbortSignal; onProgress?: (progress: AnalysisProgress) => void; timeoutMs?: number };
 type Progress = (stage: AnalysisProgress['stage'], status: AnalysisProgress['status'], model?: string, detail?: string) => void;
 const stageText: Record<AnalysisProgress['stage'], [string, string, string]> = {
-  input: ['核对输入', '正在核对输入格式与材料确认。', '已完成输入格式与材料确认。'],
+  input: ['核对输入', '正在检查提交资料的格式。', '已完成输入格式检查。'],
   'study-review': ['核对图像材料', '影像模型已开始核对逐图类别、可读性与部位。', '影像模型已返回材料核对；是否可继续仍由检查结果决定。'],
   vision: ['观察影像', '影像模型正在整理候选观察。', '已取得候选观察，尚待复核。'],
   checklist: ['检查复核要点', '正在请求模型调用复核清单。', '已实际取得本项目复核清单。'],
@@ -323,7 +323,7 @@ export async function runAgent(input: AnalyzeInput, rawConfig: ModelConfig, fetc
     input = resolvedInput(input, study);
     const images = inputImages(input);
     const context = studyContext(input);
-    const steps: Step[] = [{ id: 'input', title: '核对输入', status: 'done', detail: images.length ? `已核对 ${images.length} 张图像的格式、总大小与材料确认。成像质量仍由模型及医师复核。` : '仅使用人工观察文字，本次未进行图像判读。' }];
+    const steps: Step[] = [{ id: 'input', title: '核对输入', status: 'done', detail: images.length ? `已核对 ${images.length} 张图像的格式与总大小。成像质量仍由模型及医师复核。` : '仅使用人工观察文字，本次未进行图像判读。' }];
     if (images.length) steps.push({ id: 'study-review', title: '完成图像材料核对', status: 'done', detail: studyLimitation || '影像模型返回逐图类别、可读性与部位核对；模型核对也可能出错，不能作为分类保证。' });
     let initial: Collaboration['initial'] | undefined;
     if (pipeline.pipeline === 'dual') {

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { ReadingChat, type ReadingAction, type ReadingMessage } from "@/components/reading-chat";
+import { ReadingChat, type ReadingMessage } from "@/components/reading-chat";
 import { normalizeRegion, type ImageRegion } from "@/lib/region-selection";
 import ReportDraftEditor from "@/components/report-draft-editor";
 import { EMPTY_DRAFT, splitDraft, joinDraft, type DraftSections } from "@/lib/report-draft";
@@ -23,14 +23,12 @@ type WorkbenchProps = {
   request: (path: string, init?: RequestInit) => Promise<Response>;
   host: "web" | "desktop";
   BrandLink: ComponentType<{ children: ReactNode }>;
-  sessionControls?: ReactNode;
   saveFile?: SaveReportFile;
   analysisBodyLimit?: number;
 };
 
 type Mode = "demo" | "live";
 type InspectorTab = "conversation" | "details" | "findings" | "draft";
-type ChatTurn = { question: ReadingMessage; intent: "ask" | "teach" };
 type ModelStatus = { role: "vision" | "review"; label: string; provider: string; model: string; configured: boolean; imageInput: boolean };
 type Status = { configured: boolean; model: string; provider: string; reason?: string; pipeline?: "single" | "dual"; models?: ModelStatus[]; dataRecipients?: string[] };
 type Analysis = {
@@ -133,7 +131,7 @@ function collectReviewPriorities(analysis: Analysis) {
   analysis.collaboration?.review.unresolved.forEach((item) => add(item));
   return items;
 }
-export default function WorkbenchClient({ request, BrandLink, host, sessionControls, saveFile = downloadReportFile, analysisBodyLimit }: WorkbenchProps) {
+export default function WorkbenchClient({ request, BrandLink, host, saveFile = downloadReportFile, analysisBodyLimit }: WorkbenchProps) {
   const [clinicalContext, setClinicalContext] = useState("");
   const [observations, setObservations] = useState("");
   const [projection, setProjection] = useState("体位不明");
@@ -146,12 +144,10 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [status, setStatus] = useState<Status>(EMPTY_STATUS);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState("");
-  const [consent, setConsent] = useState(false);
-  const [consentNotice, setConsentNotice] = useState("");
   const [supplementaryOpen, setSupplementaryOpen] = useState(true);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [studyConfirmed, setStudyConfirmed] = useState(false);
-  const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number; turn?: ChatTurn } | null>(null);
+  const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number; message?: ReadingMessage } | null>(null);
   const [draftSections, setDraftSections] = useState<DraftSections>({ ...EMPTY_DRAFT });
   const draft = joinDraft(draftSections);
   const [pdfExporting, setPdfExporting] = useState(false);
@@ -174,9 +170,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [region, setRegion] = useState<ImageRegion | null>(null);
   const [locateRegion, setLocateRegion] = useState<{ region: ImageRegion; revision: number } | null>(null);
   const [selectRegionRequest, setSelectRegionRequest] = useState(0);
-  const [teaching, setTeaching] = useState(false);
-  const [actionHint, setActionHint] = useState<ReadingAction | "上传影像" | null>(null);
-  const [showConsent, setShowConsent] = useState(false);
+  const [uploadHint, setUploadHint] = useState<"局部分析" | "上传影像" | null>(null);
   const [chatStudy, setChatStudy] = useState<ResolvedStudy>();
   const [draftModified, setDraftModified] = useState(false);
   const [draftEditing, setDraftEditing] = useState(false);
@@ -185,15 +179,13 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
-  const [chatRequest, setChatRequest] = useState<{ input: AnalyzeInput; turn: ChatTurn } | null>(null);
+  const [chatRequest, setChatRequest] = useState<{ input: AnalyzeInput; message: ReadingMessage } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const workbenchRoot = useRef<HTMLDivElement>(null);
   const exampleTrigger = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
-  const chatConsent = useRef<HTMLInputElement>(null);
   const supplementaryDetails = useRef<HTMLDetailsElement>(null);
-  const consentInput = useRef<HTMLInputElement>(null);
   const configurationButton = useRef<HTMLButtonElement>(null);
   const studyReviewRegion = useRef<HTMLDivElement>(null);
   const helpModal = useRef<HTMLElement>(null);
@@ -206,12 +198,12 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
   const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
-  const composingHistory = !analysis && !region && !teaching;
+  const composingHistory = !analysis && !region;
   const historySent = messages.some(message => message.caseSubmission);
   const resolvedStudy = analysis?.study ?? chatStudy;
   const hasDraft = Boolean(analysis || draftModified);
   const caseHasWork = Boolean(hasImages || clinicalContext || observations || question || bodyPart !== "部位不明" ||
-    anatomy || laterality !== "不明" || projection !== "体位不明" || consent || hasDraft || messages.length || chatInput || busy);
+    anatomy || laterality !== "不明" || projection !== "体位不明" || hasDraft || messages.length || chatInput || busy);
   const imageIndex = images.findIndex(item => item.id === region?.imageId) + 1;
   const displayStudy = resolvedStudy ?? { bodyPart, anatomy: anatomy || "不明", laterality, projection };
   const displayImages = images.map((image) => ({ ...image, projection: resolvedStudy?.images.find((entry) => entry.id === image.id)?.projection ?? image.projection }));
@@ -250,7 +242,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
 
   async function loadExample(example: ExampleCase) {
     if (busy) return;
-    resetCase(!caseHasWork && teaching);
+    resetCase();
     const group = BODY_PARTS.includes(example.bodyPart as BodyPart) ? example.bodyPart as BodyPart : "部位不明";
     const exampleProfile = RADIOGRAPHY_PROFILES[group];
     setBodyPart(group); setAnatomy(exampleProfile.anatomies.includes(example.anatomy) ? example.anatomy : exampleProfile.allowCustomAnatomy ? example.anatomy.slice(0, 40) : "");
@@ -282,13 +274,12 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   }
 
   async function fetchStatus() {
-    if (consent) setConsentNotice("模型配置已重新检查，请核对接收方并重新授权。");
-    clearResult(); setConsent(false);
+    clearResult();
     setStatusLoading(true); setStatusError("");
     try {
       const response = await request("/api/status", { cache: "no-store" });
       if (!response.ok) throw new Error("暂时无法读取模型状态");
-      setStatus(await response.json()); setConsent(false);
+      setStatus(await response.json());
     } catch { setStatus(EMPTY_STATUS); setStatusError("模型配置状态读取失败，可重试。"); }
     finally { setStatusLoading(false); }
   }
@@ -366,31 +357,29 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setExampleLoading(false); setPendingExampleFile(null);
     setAnalysis(null); setDraftSections({ ...EMPTY_DRAFT }); setPdfError(""); setReviewed(false); setError(""); setUploadError("");
     setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false); setCheckedItems([]);
-    setRegion(null); setLocateRegion(null); setActionHint(null); setShowConsent(false);
+    setRegion(null); setLocateRegion(null); setUploadHint(null);
     setChatStudy(undefined); setDraftModified(false);
     if (hasDraft) setDraftEditing(false);
   }
   function invalidateInput() {
-    if (consent) setConsentNotice("检查资料已更改，原授权已撤销。");
-    if (analysis || messages.length || pendingReview || loading || chatLoading) setInputNotice("检查资料已修改，请重新分析。原结果与追问已清除，请重新确认资料使用授权后提交。");
-    clearResult(); setConsent(false);
+    if (analysis || messages.length || pendingReview || loading || chatLoading) setInputNotice("检查资料已修改，原结果与追问已清除。可发送更新后的资料重新分析。");
+    clearResult();
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
   function editClinicalContext(value: string) {
     if (value === clinicalContext && !historySent) return;
-    if (consent || pendingReview || runOutcome !== "idle" || messages.length || hasDraft || chatLoading || chatError) {
+    if (pendingReview || runOutcome !== "idle" || messages.length || hasDraft || chatLoading || chatError) {
       invalidateInput();
-      if (consent) setShowConsent(true);
     }
     setClinicalContext(value);
   }
-  function resetCase(keepTeaching = false) {
+  function resetCase() {
     clearResult();
     setCaseRevision(previous => previous + 1);
     setImages([]); setClinicalContext(""); setObservations(""); setQuestion("");
     setBodyPart("部位不明"); setAnatomy(""); setProjection("体位不明"); setLaterality("不明");
-    setConsent(false); setConsentNotice(""); setInputNotice(""); setProcessing(false);
-    setTeaching(keepTeaching); setSelectRegionRequest(0); setDraftEditing(false);
+    setInputNotice(""); setProcessing(false);
+    setSelectRegionRequest(0); setDraftEditing(false);
     setTab("conversation"); setInspectorOpen(true); setSupplementaryOpen(true);
   }
   function changeBodyPart(next: BodyPart) {
@@ -429,12 +418,12 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   }
   function payload(): AnalyzeInput {
     return {
-      mode: "live", clinicalContext, observations, bodyPart, anatomy: anatomy || "不明", laterality, projection, question, consent, studyConfirmed, autoDetectStudy: hasImages && bodyPart === "部位不明",
+      mode: "live", clinicalContext, observations, bodyPart, anatomy: anatomy || "不明", laterality, projection, question, studyConfirmed, autoDetectStudy: hasImages && bodyPart === "部位不明",
       images: hasImages ? images.map(({ id, data, projection: view }) => ({ id, data, projection: view })) : undefined,
     };
   }
   // A review belongs to one exact request snapshot, never to subsequently edited state.
-  function acceptStudyReview(statusCode: number, data: { code?: string; studyReview?: StudyReview }, input: AnalyzeInput, version: number, turn?: ChatTurn) {
+  function acceptStudyReview(statusCode: number, data: { code?: string; studyReview?: StudyReview }, input: AnalyzeInput, version: number, message?: ReadingMessage) {
     const candidate = data.studyReview;
     const confirmation = statusCode === 409 && data.code === "STUDY_CONFIRMATION_REQUIRED";
     const rejection = statusCode === 422 && ["IMAGE_NOT_SUPPORTED", "IMAGE_UNREADABLE", "STUDY_MISMATCH"].includes(data.code ?? "");
@@ -455,7 +444,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     };
     setChatError(""); setError("");
     setTab("findings"); setInspectorOpen(true);
-    setStudyConfirmed(false); setPendingReview({ review, input, version, turn });
+    setStudyConfirmed(false); setPendingReview({ review, input, version, message });
     setRunOutcome(canConfirm ? "confirmation" : "rejected");
     return true;
   }
@@ -604,19 +593,13 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       } else if (actionBlocker.target === "configuration") {
         setTab("details");
         window.requestAnimationFrame(() => focusInput(configurationButton.current));
-      } else if (actionBlocker.target === "consent") {
-        if (tab === "conversation") {
-          setShowConsent(true);
-          window.requestAnimationFrame(() => chatConsent.current?.focus());
-        } else focusInput(consentInput.current);
-      }
-      else revealSupplementary(actionBlocker.target);
+      } else revealSupplementary(actionBlocker.target);
       return;
     }
     if (canAnalyze) await submitAnalysis(payload());
   }
   function confirmStudy(selection: StudySelection, projections: { id: string; projection: string }[]) {
-    if (!pendingReview || pendingReview.review.status !== "needs_confirmation" || pendingReview.version !== requestVersion.current || busy || !consent) return;
+    if (!pendingReview || pendingReview.review.status !== "needs_confirmation" || pendingReview.version !== requestVersion.current || busy) return;
     const nextPart = selection.bodyPart as BodyPart;
     const nextProfile = RADIOGRAPHY_PROFILES[nextPart];
     const nextAnatomy = selection.anatomy.trim();
@@ -637,38 +620,26 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     setLaterality(selection.laterality as (typeof LATERALITY_OPTIONS)[number]);
     setImages((current) => current.map((image) => ({ ...image, projection: views.get(image.id) ?? image.projection })));
     // Pass callback values directly: React state above is not synchronously updated.
-    if (pendingReview.turn) void submitChat(input, pendingReview.turn);
+    if (pendingReview.message) void submitChat(input, pendingReview.message);
     else void submitAnalysis(input);
   }
   function dismissStudyReview() {
-    clearResult(); setConsent(false);
-    setConsentNotice("已返回修改检查资料，请重新确认授权。");
-    setInputNotice("请核实并修改检查资料，重新确认授权后提交。");
+    clearResult();
+    setInputNotice("请核实并修改检查资料后重新提交。");
     revealSupplementary("body-part");
   }
-  function selectReadingAction(action: ReadingAction) {
+  function selectRegion() {
     if (busy || statusLoading) return;
-    if (action === "教学引导") {
-      setTeaching(!teaching);
-      setActionHint(teaching ? null : action);
-    } else if (!hasImages) {
-      setActionHint(action);
-    } else {
-      setActionHint(null);
-      setSelectRegionRequest(n => n + 1);
-    }
+    if (!hasImages) { setUploadHint("局部分析"); return; }
+    setSelectRegionRequest(n => n + 1);
   }
-  function sendChat(lessonQuestion?: string) {
+  function sendChat() {
     if (busy || statusLoading) return;
-    if (!hasImages) { setActionHint(teaching ? "教学引导" : "上传影像"); return; }
+    if (!hasImages) { setUploadHint("上传影像"); return; }
     if (composingHistory) { if (!historySent) void analyze(); return; }
-    const content = (lessonQuestion ?? chatInput).trim();
+    const content = chatInput.trim();
     if (!content) return;
-    if (actionBlocker) {
-      if (lessonQuestion) setChatInput(lessonQuestion);
-      void analyze(); return;
-    }
-    setActionHint(null);
+    if (actionBlocker) { void analyze(); return; }
     const base = payload();
     const input: AnalyzeInput = resolvedStudy ? {
       ...base, bodyPart: resolvedStudy.bodyPart, anatomy: resolvedStudy.anatomy, laterality: resolvedStudy.laterality,
@@ -676,21 +647,20 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       images: base.images?.map(image => ({ ...image, projection: resolvedStudy.images.find(entry => entry.id === image.id)?.projection ?? image.projection })),
     } : base;
     void submitChat(input, {
-      intent: teaching ? "teach" : "ask",
-      question: { role: "user", content, region: region ?? undefined, imageIndex: region ? imageIndex : undefined, unanswered: true },
+      role: "user", content, region: region ?? undefined, imageIndex: region ? imageIndex : undefined, unanswered: true,
     });
   }
-  async function submitChat(input: AnalyzeInput, turn: ChatTurn) {
+  async function submitChat(input: AnalyzeInput, sentMessage: ReadingMessage) {
     if (activeController.current) return;
-    const selection = turn.question.region;
+    const selection = sentMessage.region;
     const source = images.find(image => image.id === selection?.imageId);
     if (selection && !source) { setChatError("请选择本次检查中的影像区域。"); return; }
-    const resumed = messages.at(-1) === turn.question;
-    const history = resumed ? messages : [...messages, turn.question];
+    const resumed = messages.at(-1) === sentMessage;
+    const history = resumed ? messages : [...messages, sentMessage];
     const body: ChatInput = {
-      ...input, intent: turn.intent,
+      ...input, intent: "ask",
       region: selection && source ? { id: selection.id, imageId: selection.imageId, ...normalizeRegion(selection, source) } : undefined,
-      messages: history.filter(message => !message.caseSubmission && (!message.unanswered || message === turn.question))
+      messages: history.filter(message => !message.caseSubmission && (!message.unanswered || message === sentMessage))
         .slice(-16).map(({ role, content }) => ({ role, content: content.slice(0, 6000) })),
       reportContext: analysis || draft ? JSON.stringify({
         draft, summary: analysis?.report.summary, findings: analysis?.report.findings,
@@ -698,7 +668,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       }).slice(0, 20000) : undefined,
     };
     setTab("conversation"); setPendingReview(null); setStudyConfirmed(input.studyConfirmed === true);
-    setMessages(history); setChatRequest({ input, turn }); setChatLoading(true); setChatError(""); setInputNotice(""); setError("");
+    setMessages(history); setChatRequest({ input, message: sentMessage }); setChatLoading(true); setChatError(""); setInputNotice(""); setError("");
     if (!resumed) setChatInput("");
     const version = ++requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
@@ -715,7 +685,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       if (requestVersion.current !== version) return;
       controller.signal.throwIfAborted();
       if (!response.ok) {
-        if (acceptStudyReview(response.status, data, input, version, turn)) {
+        if (acceptStudyReview(response.status, data, input, version, sentMessage)) {
           setChatRequest(null); setProgress([]); setElapsedMs(0); return;
         }
         throw analysisHttpError(response.status, data.error, data.code);
@@ -723,9 +693,9 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
       if (!data.reply?.trim()) throw new AnalysisRequestError("未收到回答，请重试。", true);
       if (data.study) setChatStudy(data.study);
       setChatRequest(null);
-      setMessages([...history.slice(0, -1), { ...turn.question, unanswered: false }, {
+      setMessages([...history.slice(0, -1), { ...sentMessage, unanswered: false }, {
         role: "assistant", content: data.reply, model: data.model, usesImage: data.usesImage,
-        region: selection, imageIndex: turn.question.imageIndex,
+        region: selection, imageIndex: sentMessage.imageIndex,
         review: data.initial ? {
           initial: data.initial.model + " · " + data.initial.summary,
           review: data.model + (data.usesImage ? " · " : "（文字复核） · ") + (data.reply.match(/^[^。！？\n]*[。！？]?/)?.[0] || data.reply),
@@ -792,7 +762,7 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
   }
   const selectionRequired = bodyPart === "部位不明" && !hasImages;
   const customAnatomyRequired = Boolean(profile.allowCustomAnatomy) && (!anatomy.trim() || ["不明", "未知", "部位不明", "其他", "其他部位"].includes(anatomy.trim()));
-  const canAnalyze = !pendingReview && !selectionRequired && !customAnatomyRequired && !busy && !statusLoading && !statusError && status.configured && (hasImages || Boolean(observations.trim())) && consent;
+  const canAnalyze = !pendingReview && !selectionRequired && !customAnatomyRequired && !busy && !statusLoading && !statusError && status.configured && (hasImages || Boolean(observations.trim()));
   const actionBlocker = pendingReview
     ? { target: "review", message: pendingReview.review.status === "needs_confirmation" ? "请在“AI 分析”中核对检查资料，再确认继续。" : "本次资料未通过核对，请在“AI 分析”中查看原因并返回修改。" }
     : statusError ? { target: "configuration", message: "无法读取模型配置，请点击上方刷新按钮重试。" }
@@ -800,14 +770,13 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
     : selectionRequired ? { target: "body-part", message: "请上传影像；仅整理文字时，须先选择检查部位并填写人工观察。" }
     : customAnatomyRequired ? { target: "anatomy", message: "已选择其他部位，请填写具体解剖部位。" }
     : !hasImages && !observations.trim() ? { target: "observations", message: "未上传影像，请填写需要整理的人工观察。" }
-    : !consent ? { target: "consent", message: "请勾选资料使用授权，再开始分析或整理医师所见。" }
     : null;
   const actionReadiness = loading ? "正在分析，可随时取消本次请求。"
     : chatLoading ? "正在生成追问回复，请等待完成后再提交。"
     : processing ? "正在本地处理影像，完成后即可继续。"
     : exampleLoading || pendingExampleFile ? "正在载入公开示例，请等待图片处理完成。"
     : statusLoading ? "正在读取模型配置，请稍候。"
-    : actionBlocker ? `${!consent && consentNotice ? `${consentNotice} ` : ""}${actionBlocker.message}`
+    : actionBlocker ? actionBlocker.message
     : hasImages ? "资料已就绪，可开始 AI 辅助分析；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
   const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading || pendingExampleFile ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
 
@@ -835,7 +804,6 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
         <div className="studio-title-actions">
           <ModelWorkflow hasImages={hasImages} models={models} pipeline={status.pipeline ?? "single"} loading={statusLoading} failed={Boolean(statusError)} reason={status.reason} progress={progress} outcome={runOutcome}/>
           <button className="guide-button" aria-label="使用说明" title="使用说明" onClick={() => setHelpOpen(true)}><CircleHelp size={17}/></button>
-          {sessionControls}
           <button className="studio-inspector-toggle" aria-controls="studio-inspector" aria-expanded={inspectorOpen}
             aria-label={inspectorOpen ? "收起侧栏" : "展开侧栏"} title={inspectorOpen ? "收起侧栏" : "展开侧栏"}
             onClick={() => setInspectorOpen(!inspectorOpen)}><PanelRight size={19}/></button>
@@ -872,21 +840,16 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
             <ReadingChat messages={messages} composingHistory={composingHistory} historySent={historySent} onEditHistory={supplementInputs}
               input={composingHistory ? (historySent ? "" : clinicalContext) : chatInput}
               onInput={composingHistory ? editClinicalContext : setChatInput} region={region} imageIndex={imageIndex}
-              onAction={selectReadingAction} onSend={() => sendChat()}
+              onSelectRegion={selectRegion} onSend={sendChat}
               onAttach={() => workbenchRoot.current?.querySelector<HTMLInputElement>(".ru-file-input")?.click()}
-              teaching={teaching} actionHint={actionHint}
-              onTeachingQuestion={sendChat} onExample={() => exampleTrigger.current?.click()} onClearRegion={() => setRegion(null)}
+              uploadHint={uploadHint} onExample={() => exampleTrigger.current?.click()} onClearRegion={() => setRegion(null)}
               onLocate={selected => setLocateRegion(current => ({ region: selected, revision: (current?.revision ?? 0) + 1 }))}
-              onAdd={addReply} onDetails={() => setTab("findings")} busy={busy || statusLoading} hasImages={hasImages}
-              footer={showConsent && !consent && <label className="reading-consent">
-                <input ref={chatConsent} type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setConsentNotice(""); }}/>
-                <span>{consentNotice && `${consentNotice} `}本次尚未发送。我确认教学资料已获授权并脱敏，同意发送至 {destination} 处理，结果交由医师复核。勾选后请再次提交。</span>
-              </label>}>
+              onAdd={addReply} onDetails={() => setTab("findings")} busy={busy || statusLoading} hasImages={hasImages}>
               {pendingReview && <button className="secondary-button" onClick={() => setTab("findings")}>核对检查资料</button>}
               {analysisErrorPanel}
               {chatError && <p className="error-message" role="alert">{chatError}</p>}
               {chatRequest && !busy && !pendingReview && <button type="button" className="secondary-button" disabled={!canAnalyze}
-                onClick={() => void submitChat(chatRequest.input, chatRequest.turn)}>重试本次提问</button>}
+                onClick={() => void submitChat(chatRequest.input, chatRequest.message)}>重试本次提问</button>}
               {historySent && !analysis && !busy && !pendingReview && !error && (runOutcome === "cancelled" || runOutcome === "error") &&
                 <button type="button" className="secondary-button" onClick={() => void analyze()}>重新分析</button>}
               {inputNotice && <p role="status" className="reading-notice">{inputNotice}</p>}
@@ -932,7 +895,6 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
               </details>
               <div className="input-action-bar">
               <ul className="completeness-chips" aria-label="资料填写情况">{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12} aria-hidden="true"/> : <span className="presence-dot" aria-hidden="true"/>}{item.label}<span className="visually-hidden">{item.present ? "已提供" : "未提供"}</span></li>)}</ul>
-              <label className="consent-box"><input ref={consentInput} type="checkbox" checked={consent} aria-describedby="analysis-readiness" onChange={(event) => { if (!event.target.checked) clearResult(); setConsent(event.target.checked); setConsentNotice(""); }}/><span>我确认仅使用获授权、已脱敏的教学科研资料，同意将本次检查资料按模型分工发送至 {destination} 处理，并由医师复核结果。</span></label>
               <div className="input-action-row">
               <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
               <p id="analysis-readiness" className="action-readiness" role="status" aria-live="polite" aria-atomic="true">{canAnalyze ? <Check size={14} aria-hidden="true"/> : <Info size={14} aria-hidden="true"/>}<span>{actionReadiness}</span></p>
@@ -1022,14 +984,14 @@ export default function WorkbenchClient({ request, BrandLink, host, sessionContr
           <div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div>
           <ol className="help-steps" data-help-motion>
             <li><strong>开始一个病例</strong><p>上传 X 光片或选择教学示例。“本例补片”可为同一次检查添加影像，最多 4 张。换到下一例时点“新建病例”。每张缩略图旁都可以删除影像。</p></li>
-            <li><strong>分析与练习</strong><p>导入影像后，可在输入框补充病史或修改教学示例的模拟病史。点击发送或按 Enter 开始全片分析，病史可留空。分析完成后可继续追问。“局部分析”支持圈选原片后提问，“教学引导”提供体位判断和观察顺序等练习。</p></li>
+            <li><strong>分析与提问</strong><p>导入影像后，可补充病史或修改教学示例的模拟病史。点击发送或按 Enter 开始全片分析，病史可留空。想看某个位置时，点击“局部分析”，在原片上圈选区域，再输入问题并发送。全片分析完成后也可直接追问。</p></li>
             <li><strong>核对与导出</strong><p>点击“加入报告草稿”保留选中的回答。在右上角“报告”中编辑、复核并导出 PDF 或 TXT。</p></li>
           </ol>
           <details className="help-details">
             <summary>文件要求与其他说明</summary>
             <p>普通图片支持 PNG、JPEG、WebP，每张不超过 8 MiB。DICOM 原文件不超过 64 MiB，仅支持单帧 CR/DX 原生未压缩灰度片，其中 DX 限 For Presentation 类型。处理后的图片合计不超过 8 MiB。</p>
             <p>工作台仅支持普通 X 光，不支持 CT、MRI、乳腺摄影、牙科专用影像或透视。类别不支持、不可读或部位冲突的影像需更换或补正；资料待确认时，您需对照原图核实后继续。</p>
-            <p>如需整理文字，可在“病例资料”中选择检查部位、填写人工观察并确认授权，再点击“整理医师所见”。资料更改后，旧结果与追问会清除，您需重新授权并分析。草稿修改后需再次复核，导出文件保留当前复核状态。</p>
+            <p>如需整理文字，可在“病例资料”中选择检查部位、填写人工观察，再点击“整理医师所见”。资料更改后，旧结果与追问会清除，可发送更新后的资料重新分析。草稿修改后需再次复核，导出文件保留当前复核状态。</p>
             <p>图片在提交前仅由{host === "web" ? "浏览器" : "本机"}处理，原 DICOM 和文件元数据不会提交；画面内的个人信息需您自行遮除。各模型接收的内容见右上角“AI 分析流程”。</p>
           </details>
           <div className="help-privacy" data-help-motion><LockKeyhole size={17}/><p>您需先遮除姓名等个人信息。提交后，资料会发送至 {destination}；{host === "web" ? "本站" : "桌面版"}不持久保存病例，模型服务按各自政策处理。</p></div>

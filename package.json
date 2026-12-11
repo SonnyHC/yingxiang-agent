@@ -6,8 +6,6 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "auth:setup": "node scripts/setup-local-auth.mjs",
-    "test:auth": "node scripts/test-auth.mjs",
     "install:ci": "node scripts/install-ci.mjs",
     "dev": "node scripts/run-framework.mjs dev",
     "build": "node scripts/run-framework.mjs build",

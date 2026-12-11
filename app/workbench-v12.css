@@ -110,12 +110,7 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
 .supplementary-details > .input-completeness { margin: 20px 14px 14px; }
 .supplementary-details .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .supplementary-details .field-label, .supplementary-details .select-wrap, .supplementary-details select { min-width: 0; }
-.consent-box { margin: 20px 0 4px; color: var(--color-ink-secondary); }
 .input-action-bar { min-width: 0; padding: 12px 16px 10px; border-top: 1px solid var(--color-glass-line); background: var(--color-glass-chrome); border-radius: 0 0 var(--radius-workbench) var(--radius-workbench); }
-/* Consent stays readable outside the independently scrolling input pane. */
-.input-action-bar .consent-box { min-height: 44px; margin: 0 0 8px; line-height: 1.6; cursor: pointer; }
-.input-action-bar .consent-box > input { flex: 0 0 auto; }
-.input-action-bar .consent-box > span { min-width: 0; overflow-wrap: anywhere; }
 .input-action-row { display: grid; grid-template-columns: minmax(180px, .85fr) minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; }
 .input-action-bar .analyze-button { min-width: 0; min-height: 44px; margin: 0; border: 1px solid var(--color-glass-dark-edge); border-radius: 10px; box-shadow: 0 4px 12px -6px var(--color-glass-depth), inset 0 1px 0 var(--color-glass-dark-edge); }
 .input-action-bar .analyze-button > svg { flex-shrink: 0; }
@@ -249,7 +244,6 @@ h1 { font-size: 30px; letter-spacing: -.045em; line-height: 1.25; }
   .muted-small { font-size: 12px; }
   .input-action-bar { padding-inline: 12px; }
   .input-action-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .input-action-bar .consent-box { margin-bottom: 12px; }
   .supplementary-details > .exam-fields, .supplementary-details > .clinical-card, .supplementary-details > .input-completeness { margin-inline: 12px; }
   .result-tabs { margin-inline: 10px; }
   .result-tabs button { font-size: 12px; gap: 4px; padding-inline: 2px; }

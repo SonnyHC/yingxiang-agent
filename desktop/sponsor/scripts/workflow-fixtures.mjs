@@ -23,7 +23,7 @@ const systems = {}, finals=new Set(), samples=[];
 const jsonMessage = data => Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(data)}}]});
 for (const scenario of ['text','image','limited']) {
   const img=scenario!=='text';
-  const input = {mode:'live',bodyPart:'胸部',anatomy:'胸部',laterality:'不明',projection:'PA',consent:true,studyConfirmed:scenario==='limited',
+  const input = {mode:'live',bodyPart:'胸部',anatomy:'胸部',laterality:'不明',projection:'PA',studyConfirmed:scenario==='limited',
     clinicalContext:'合成教学材料',observations:'人工记录的教学观察',question:'',
     images:img ? [{id:'image-42',projection:'PA',data:'data:image/jpeg;base64,/9j/2Q=='}] : []};
   const gate={textApplicable:true,imageChecks:input.images.map(({id})=>({id,ordinaryRadiograph:true,matchesRequestedRegion:true,readable:true}))};

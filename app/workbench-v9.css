@@ -147,7 +147,6 @@ h1 { font-size: var(--text-title); line-height: 1.35; letter-spacing: -.015em; f
 .input-completeness li.present { background: var(--color-accent-soft); color: var(--color-accent); }
 .input-completeness small, .input-completeness li.missing small { color: var(--color-muted); font-size: var(--text-note); }
 .presence-dot { border-color: var(--color-muted); }
-.consent-box { margin: var(--space-lg) 0 var(--space-md); gap: var(--space-sm); font-size: var(--text-note); color: var(--color-ink-secondary); }
 input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--color-accent); }
 .analyze-button { min-height: 48px; margin-top: var(--space-md); padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-control); font-size: var(--text-body); background: var(--color-accent); color: var(--color-accent-ink); }
 .analyze-button > svg:last-child:not(:first-child) { color: inherit; }

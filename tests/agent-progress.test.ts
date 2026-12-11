@@ -8,15 +8,15 @@ import { inputImages, studyContext } from '../lib/validation';
 import { demoAnalysis } from '../lib/demo';
 import { POST as analyzePost } from '../app/api/analyze/route';
 import { POST as chatPost } from '../app/api/chat/route';
+import { GET as statusGet } from '../app/api/status/route';
 import { acquire } from '../lib/server';
-import { syntheticSessionCookie } from './auth-fixture.mjs';
 
 // Synthetic bytes test contracts only. No patient data, credentials or network.
 globalThis.fetch = async () => { throw new Error('External network disabled'); };
 const pixels = 'data:image/png;base64,iVBORw0KGgo=';
 const input: AnalyzeInput = {
   mode: 'live', bodyPart: '部位不明', anatomy: '不明', laterality: '不明', projection: '体位不明', autoDetectStudy: true,
-  clinicalContext: 'PRIVATE_CONTEXT_TEST', observations: '', question: '', consent: true,
+  clinicalContext: 'PRIVATE_CONTEXT_TEST', observations: '', question: '',
   images: [{ id: 'image-1', data: pixels, projection: '体位不明' }, { id: 'image-2', data: pixels, projection: '体位不明' }],
 };
 const dual = resolveConfig({ MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'private-test-vision', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'private-test-review', REVIEW_IMAGE_INPUT: 'false' });
@@ -50,7 +50,7 @@ const expectCode = (code: string) => (error: unknown) => error instanceof StudyR
 function resolve(candidate = checks(), material = input) { return resolveStudyReview(candidate, inputImages(material), studyContext(material), !!material.studyConfirmed, { autoDetectStudy: material.autoDetectStudy, projection: material.projection }); }
 let sequence = 0;
 function request(material: unknown = input, accept = 'application/x-ndjson', signal?: AbortSignal, ip = 'v17-' + sequence++) {
-  return new Request('https://local.invalid/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', accept, 'cf-connecting-ip': ip, cookie: syntheticSessionCookie() }, body: JSON.stringify(material), signal });
+  return new Request('https://local.invalid/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', accept, 'cf-connecting-ip': ip }, body: JSON.stringify(material), signal });
 }
 async function streamed(material: unknown, fetcher: typeof fetch) {
   const previous = globalThis.fetch; globalThis.fetch = fetcher;
@@ -62,6 +62,53 @@ async function streamed(material: unknown, fetcher: typeof fetch) {
     return events;
   } finally { globalThis.fetch = previous; }
 }
+
+test('visitors can read model status and use analyze and chat without a session', async () => {
+  const status = await statusGet();
+  assert.equal(status.status, 200);
+  const settings = await status.json() as { configured: boolean };
+  assert.equal(settings.configured, true);
+  assert.doesNotMatch(JSON.stringify(settings), /synthetic-test-key-not-real|synthetic-review-not-real/);
+  const demo = { mode: 'demo', caseId: 'quality', bodyPart: '胸部' };
+  const analysis = await analyzePost(request(demo, 'application/json'));
+  const chat = await chatPost(request({ ...demo, messages: [{ role: 'user', content: '请解释体位。' }] }, 'application/json'));
+  for (const response of [status, analysis, chat]) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.has('set-cookie'), false);
+    assert.match(response.headers.get('cache-control') || '', /no-store/);
+  }
+  assert.equal((await analysis.json() as { mode: string }).mode, 'demo');
+  assert.equal((await chat.json() as { mode: string }).mode, 'demo');
+});
+
+test('public analysis and chat reject cross-origin POSTs before handling the case', async () => {
+  for (const post of [analyzePost, chatPost]) {
+    const req = request({}, 'application/json');
+    req.headers.set('origin', 'https://other.invalid');
+    const response = await post(req);
+    assert.equal(response.status, 400);
+    assert.match((await response.json() as { error: string }).error, /跨站/);
+  }
+});
+
+test('live public requests run directly and discard consent flags sent by older clients', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const legacy of [{}, { consent: true }, { consent: false }]) {
+      const mock = transport();
+      globalThis.fetch = mock.fetcher;
+      const material = { ...input, ...legacy };
+      const analysis = await analyzePost(request(material, 'application/json'));
+      assert.equal(analysis.status, 200);
+      assert.equal((await analysis.json() as { mode: string }).mode, 'live');
+      const chat = await chatPost(request({ ...material, messages: [{ role: 'user', content: '请解释局限。' }] }, 'application/json'));
+      assert.equal(chat.status, 200);
+      assert.equal((await chat.json() as { mode: string }).mode, 'live');
+      assert.ok(mock.sent.length > 0);
+      for (const wire of mock.sent) assert.equal('consent' in metadata(wire), false);
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
 
 test('confident auto selection preserves unknown projection/side and exact image order', () => {
   const candidate = checks(); candidate.images.reverse();
@@ -274,7 +321,7 @@ test('JSON clients keep results and 409/422 statuses; streaming result is opt-in
 test('stream yields one result with study and no fabricated model events for demo', async () => {
   const events = await streamed(input, transport().fetcher); const last = events.at(-1)!;
   assert.equal(last.type, 'result'); if (last.type === 'result') assert.equal(last.analysis.study?.source, 'model');
-  const demo = await streamed({ mode: 'demo', caseId: 'quality', bodyPart: '胸部', consent: true }, globalThis.fetch);
+  const demo = await streamed({ mode: 'demo', caseId: 'quality', bodyPart: '胸部' }, globalThis.fetch);
   assert.equal(demo.length, 1); assert.equal(demo[0].type, 'result');
 });
 

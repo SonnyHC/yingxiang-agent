@@ -239,8 +239,6 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
 .reading-case > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .reading-header :is(button,summary):hover, .reading-case:hover, .reading-back:hover { background: var(--studio-inset); }
 .reading-back, .reading-wait > button { color: var(--studio-accent); gap: 4px; }
-.reading-consent { display: flex; align-items: start; gap: 8px; padding: 8px var(--studio-gutter); font-size: 12px; line-height: 1.55; color: var(--studio-secondary); }
-.reading-consent input { flex: none; margin-top: 3px; accent-color: var(--studio-accent); }
 .reading-notice, .reading-wait { font-size: 13px; color: var(--studio-secondary); }
 .reading-wait > button { margin-left: auto; white-space: nowrap; }
 .studio-panel {
@@ -368,7 +366,7 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
 .studio-inspector :is(textarea, input)::placeholder { color: var(--studio-muted); }
 .studio-inspector .input-action-bar { margin-top: 16px; padding: 15px 0 0; border-radius: 0; background: transparent; }
 .studio-inspector .input-action-row { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-.studio-inspector .consent-box, .studio-inspector .review-checkbox {
+.studio-inspector .review-checkbox {
   align-items: flex-start;
   gap: 8px;
   min-height: auto;
@@ -381,7 +379,6 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   font-size: 12px;
   line-height: 1.6;
 }
-.studio-inspector .input-action-bar .consent-box { margin: 10px 0 15px; }
 .studio-inspector .analyze-button, .studio-workbench .help-modal .analyze-button {
   min-width: 0;
   min-height: 38px;

@@ -9,7 +9,6 @@ import { resolveConfig } from '../lib/providers';
 import { demoAnalysis } from '../lib/demo';
 import { POST as analyzePost } from '../app/api/analyze/route';
 import { POST as chatPost } from '../app/api/chat/route';
-import { syntheticSessionCookie } from './auth-fixture.mjs';
 
 // No patient data or external requests. All pixels below are synthetic signature
 // bytes; they test transport and contracts, never radiographic interpretation.
@@ -17,7 +16,7 @@ globalThis.fetch = async () => { throw new Error('External network disabled in t
 const pixels = 'data:image/png;base64,iVBORw0KGgo=';
 const base: AnalyzeInput = {
   mode: 'live', bodyPart: '四肢骨关节', anatomy: '膝关节', laterality: '左侧', projection: '体位不明',
-  clinicalContext: '虚构流程测试', observations: '', question: '', consent: true,
+  clinicalContext: '虚构流程测试', observations: '', question: '',
   images: [{ id: 'image-1', data: pixels, projection: '正位' }, { id: 'image-2', data: pixels, projection: '侧位' }],
 };
 const single = resolveConfig({ VISION_PROVIDER: 'qwen', VISION_API_KEY: 'synthetic-vision-only' });
@@ -75,7 +74,7 @@ async function route(post: typeof analyzePost, material: AnalyzeInput, fetcher: 
   const saved = globalThis.fetch;
   globalThis.fetch = fetcher;
   try {
-    const response = await post(new Request('https://local-test.invalid/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `test-${routeId++}`, cookie: syntheticSessionCookie() }, body: JSON.stringify({ ...material, ...extra }) }));
+    const response = await post(new Request('https://local-test.invalid/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `test-${routeId++}` }, body: JSON.stringify({ ...material, ...extra }) }));
     return { status: response.status, body: await response.json() as RouteResponse };
   } finally { globalThis.fetch = saved; }
 }
@@ -373,12 +372,11 @@ test('teaching and region prompts share the original views and target only the s
   assert.ok(JSON.stringify(solo.requests[1]).includes('区域 #2 仅位于原图 image-2'));
 });
 
-test('bad regions and missing consent are rejected before any model call, even on confirmed retries', async () => {
+test('bad regions are rejected before any model call, even on confirmed retries', async () => {
   const mock = transport(base);
   for (const invalid of [{ imageId: 'image-missing' }, { id: 0 }, { x: -1 }, { width: 0 }, { height: 1 }, { x: 0.9 }, { thumbnail: 'local-only' }]) {
     await assert.rejects(runChat({ ...base, studyConfirmed: true, region: { ...region, ...invalid }, messages: question }, dual, mock.fetcher));
   }
-  await assert.rejects(runChat({ ...base, consent: false, region, messages: question }, dual, mock.fetcher), /确认/);
   assert.equal(mock.requests.length, 0);
 });
 

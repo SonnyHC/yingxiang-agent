@@ -185,7 +185,6 @@ h1 { margin-right: auto; color: var(--ink); font-size: 24px; font-weight: 650; l
 .input-completeness small { display: block; width: 100%; padding-left: 16px; color: var(--muted); font-size: 12px; }
 .input-completeness li.missing small { color: #886b41; }
 .presence-dot { width: 5px; height: 5px; margin: 0 4px 0 3px; border: 1px solid #84978b; border-radius: 50%; }
-.consent-box { display: flex; align-items: flex-start; gap: 9px; margin: 18px 2px; color: var(--ink-soft); font-size: 12px; line-height: 1.8; }
 .analyze-button { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 44px; padding: 11px 16px; margin-top: 19px; border-radius: 6px; background: var(--teal); color: #ffffff; font-size: 14px; font-weight: 550; line-height: 1.6; }
 .analyze-button > svg:last-child:not(:first-child) { margin-left: 4px; color: #d7e9dc; }
 .analyze-button:not(:disabled):hover { background: var(--teal-hover); }

@@ -233,7 +233,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
     setSelectedId(id);
     publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, id, redacted: true } : item));
     closeViewer(false); reportError('');
-    setNotice('遮盖已保存，待上传图片已替换，请检查并重新确认授权。');
+    setNotice('遮盖已保存，下次发送将使用遮盖后的影像。');
   }
 
   function reportError(message: string) {

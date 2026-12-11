@@ -45,7 +45,7 @@ export type StudyReview = {
 };
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
-  bodyPart: string; projection: string; question: string; consent: boolean;
+  bodyPart: string; projection: string; question: string;
   anatomy?: string; laterality?: string; images?: RadiographInput[]; studyConfirmed?: boolean; autoDetectStudy?: boolean;
 };
 // The ellipse's bounding box in untransformed image space, normalized to [0, 1].

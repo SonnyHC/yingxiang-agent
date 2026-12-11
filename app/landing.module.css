@@ -414,30 +414,6 @@
 }
 
 /* ==================== 光纱收成光带后，以工作台底色衔接 ==================== */
-.landingRoot[data-auth-state="checking"] .uiLayer {
-  opacity: .86;
-  transform: translate3d(0, -2px, 0);
-}
-
-.landingRoot[data-login-open="true"] .uiLayer {
-  opacity: .65;
-  transform: translate3d(-8px, 0, 0) scale(.99);
-}
-
-.landingRoot[data-login-open="true"] .midLayer {
-  opacity: .65;
-}
-
-.landingRoot:has(dialog[data-state="closing"]) .uiLayer,
-.landingRoot:has(dialog[data-state="closing"]) .midLayer {
-  opacity: 1;
-  transform: none;
-  transition-duration: 160ms;
-}
-
-.sessionSpinner { animation: sessionSpin 700ms linear infinite; }
-@keyframes sessionSpin { to { transform: rotate(360deg); } }
-
 .transitionVeil {
   position: absolute;
   inset: 0;
@@ -451,11 +427,6 @@
 .transitionVeilActive {
   opacity: 1;
   transition-delay: 0.52s;
-}
-
-.transitionVeilFromLogin {
-  transition-duration: 220ms;
-  transition-delay: 0s;
 }
 
 /* ==================== 暂停与减少动态效果 ==================== */
@@ -499,8 +470,6 @@
     transition: none !important;
   }
 
-  .landingRoot[data-auth-state] .uiLayer { transform: none; }
-  .sessionSpinner { animation: none; }
 }
 
 /* ==================== 竖向画面：光纱在上，START 在拇指区 ==================== */

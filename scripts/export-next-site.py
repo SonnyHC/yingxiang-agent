@@ -74,8 +74,11 @@ def write_json(file, obj):
     file.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + '\n')
 
 def adapt(out, patch):
-    for name in ('auth-server', 'server'):
-        replace_once(out / f'lib/{name}.ts', "import { env } from 'cloudflare:workers';", 'const env = process.env;')
+    # Older application revisions also sourced their login settings from Workers.
+    for name in ('server', 'auth-server'):
+        module = out / f'lib/{name}.ts'
+        if name == 'server' or module.exists():
+            replace_once(module, "import { env } from 'cloudflare:workers';", 'const env = process.env;')
     loader = out / 'lib/dicom-browser.ts'
     replace_once(loader, "import DicomWorker from './dicom-worker?worker';\n", '')
     replace_once(loader, 'new DicomWorker()', "new Worker(new URL('./dicom-worker.ts', import.meta.url), { type: 'module' })")

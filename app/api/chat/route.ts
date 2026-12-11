@@ -4,10 +4,7 @@ import { runChat } from '@/lib/agent';
 import { acquire, analysisApiError, config, json, readBody } from '@/lib/server';
 import { StudyReviewError } from '@/lib/study-review';
 import { abortable, abortError, operation } from '@/lib/analysis-operation';
-import { requireApiSession } from '@/lib/auth-server';
 export async function POST(request: Request) {
-  const denied = await requireApiSession(request);
-  if (denied) return denied;
   const scope = operation(request.signal);
   let release: (() => void) | undefined;
   const releasePermit = () => { const current = release; release = undefined; current?.(); };

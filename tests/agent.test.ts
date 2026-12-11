@@ -31,7 +31,7 @@ function acceptStudy(material: AnalyzeInput, fetcher?: typeof fetch): typeof fet
 const runAgent: typeof runAgentWithPreflight = (input, config, fetcher) => runAgentWithPreflight(input, config, acceptStudy(input, fetcher));
 const runChat: typeof runChatWithPreflight = (input, config, fetcher) => runChatWithPreflight(input, config, acceptStudy(input, fetcher));
 
-const input: AnalyzeInput = { mode: 'live', clinicalContext: '教学材料', observations: '人工观察待复核', bodyPart: '胸部', projection: 'PA', question: '', consent: true };
+const input: AnalyzeInput = { mode: 'live', clinicalContext: '教学材料', observations: '人工观察待复核', bodyPart: '胸部', projection: 'PA', question: '' };
 const config = { apiKey: 'unit-test-secret-never-a-real-key', model: 'deepseek-flash' };
 const completion = (message: unknown, finish_reason = 'stop') => Response.json({ choices: [{ message, finish_reason }] });
 const tool = (name: string) => ({ role: 'assistant', content: null, tool_calls: [{ id: name + '-id', type: 'function', function: { name, arguments: name === 'lookup_reference' ? '{"topic":"胸片局限"}' : '{}' } }] });
@@ -355,8 +355,7 @@ test('upstream output has a bounded body size before JSON parsing', async () => 
   await assert.rejects(() => runAgent(input, config, async () => new Response(' '.repeat(512_001))), /长度限制/);
 });
 
-test('live input rejects missing consent, unsupported anatomy and disguised images', () => {
-  assert.throws(() => validateLiveInput({ ...input, consent: false }), /脱敏/);
+test('live input rejects unsupported anatomy and disguised images', () => {
   assert.throws(() => validateLiveInput({ ...input, bodyPart: '膝关节' }), /部位|支持|普通/);
   assert.throws(() => validateLiveInput({ ...input, observations: '' }), /上传/);
   assert.throws(() => assertImage('data:image/png;base64,aGVsbG8='), /格式不一致/);
@@ -1098,7 +1097,6 @@ test('analysis and chat reject invalid requests before making any model call', a
     { ...material, bodyPart: 'CT' },
     { ...material, anatomy: '腰椎' },
     { ...material, laterality: '不适用' },
-    { ...material, consent: false },
     { ...material, images: [material.images![0], material.images![0]] },
     { ...material, images: [{ ...material.images![0], id: 'patient.png' }] },
     { ...material, images: [{ ...material.images![0], projection: '' }] },

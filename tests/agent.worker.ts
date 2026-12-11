@@ -22,7 +22,6 @@ export default {
         clinicalContext: '虚构教学材料',
         observations: '仅用于测试请求流程，没有提供影像。',
         question: '',
-        consent: true,
         messages: [{ role: 'user', content: '请说明本次资料的局限。' }],
       }, config);
       return Response.json(result);

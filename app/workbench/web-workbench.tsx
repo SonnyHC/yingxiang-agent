@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import SessionControls, { authenticatedFetch } from "@/components/session-controls";
 import WorkbenchClient from "./workbench-client";
 
 function HomeLink({ children }: { children: ReactNode }) {
@@ -10,6 +9,5 @@ function HomeLink({ children }: { children: ReactNode }) {
 }
 
 export default function WebWorkbench({ analysisBodyLimit }: { analysisBodyLimit?: number }) {
-  return <WorkbenchClient host="web" request={authenticatedFetch} BrandLink={HomeLink} analysisBodyLimit={analysisBodyLimit}
-    sessionControls={<SessionControls />}/>;
+  return <WorkbenchClient host="web" request={fetch} BrandLink={HomeLink} analysisBodyLimit={analysisBodyLimit}/>;
 }

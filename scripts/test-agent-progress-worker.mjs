@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { build } from 'esbuild';
 import { Miniflare, Response, Log, LogLevel } from 'miniflare';
-import { syntheticAuthBindings, syntheticSessionCookie } from '../tests/auth-fixture.mjs';
 const bundled = await build({ entryPoints: ['tests/agent-progress.worker.ts'], bundle: true, platform: 'browser', format: 'esm', target: 'es2022', write: false, external: ['cloudflare:workers', 'node:crypto'] });
-const input = { mode: 'live', bodyPart: '部位不明', anatomy: '不明', laterality: '不明', projection: '体位不明', autoDetectStudy: true, consent: true, clinicalContext: 'Synthetic contract test', observations: '', question: '', images: [{ id: 'image-1', data: 'data:image/png;base64,iVBORw0KGgo=', projection: '体位不明' }] };
+const input = { mode: 'live', bodyPart: '部位不明', anatomy: '不明', laterality: '不明', projection: '体位不明', autoDetectStudy: true, clinicalContext: 'Synthetic contract test', observations: '', question: '', images: [{ id: 'image-1', data: 'data:image/png;base64,iVBORw0KGgo=', projection: '体位不明' }] };
 
 for (const mode of ['stream', 'json']) await test(`Workers incoming ${mode} TCP reset aborts native model fetch and releases permits`, { timeout: 15000 }, async () => {
   let reached;
@@ -15,7 +14,7 @@ for (const mode of ['stream', 'json']) await test(`Workers incoming ${mode} TCP 
     unsafeDirectSockets: [{ host: '127.0.0.1', port: 0 }],
     modules: true, script: bundled.outputFiles[0].text, compatibilityDate: '2026-05-15',
     compatibilityFlags: ['nodejs_compat', 'enable_request_signal'], log: new Log(LogLevel.ERROR),
-    bindings: { ...syntheticAuthBindings, MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'fake-worker-vision', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'fake-worker-review', REVIEW_IMAGE_INPUT: 'false' },
+    bindings: { MODEL_PIPELINE: 'dual', VISION_PROVIDER: 'qwen', VISION_API_KEY: 'fake-worker-vision', REVIEW_PROVIDER: 'deepseek', REVIEW_API_KEY: 'fake-worker-review', REVIEW_IMAGE_INPUT: 'false' },
     // No external request is possible, including unexpected destinations.
     outboundService: async request => {
       const body = await request.json();
@@ -30,7 +29,7 @@ for (const mode of ['stream', 'json']) await test(`Workers incoming ${mode} TCP 
     const url = new URL('/api/analyze', await mf.unsafeGetDirectURL());
     let headersReceived;
     const headers = new Promise(resolve => { headersReceived = resolve; });
-    client = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': 'offline-native-cancel', accept: mode === 'stream' ? 'application/x-ndjson' : 'application/json', cookie: syntheticSessionCookie() } }, response => {
+    client = http.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': 'offline-native-cancel', accept: mode === 'stream' ? 'application/x-ndjson' : 'application/json' } }, response => {
       upstream = response; response.on('error', () => {}); response.on('data', () => {}); headersReceived(response);
     });
     client.on('error', () => {});
