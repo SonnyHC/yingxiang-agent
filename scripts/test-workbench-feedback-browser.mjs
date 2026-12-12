@@ -70,7 +70,7 @@ async function openWorkbench(t, { viewport = { width: 1366, height: 850 }, holdS
   const requests = { analyses: [], chats: [], status: 0 };
   const statusGate = Promise.withResolvers();
   const analysisGate = Promise.withResolvers();
-  const mock = { failStatus: holdStatus, failExample: false, pauseAnalysis: false, confirmFirstChat: false };
+  const mock = { failStatus: holdStatus, failExample: false, pauseAnalysis: false, confirmChat: 0 };
   t.after(async () => {
     statusGate.resolve();
     analysisGate.resolve();
@@ -114,7 +114,7 @@ async function openWorkbench(t, { viewport = { width: 1366, height: 850 }, holdS
     if (url.pathname === '/api/chat') {
       const input = request.postDataJSON();
       const n = requests.chats.push(input);
-      if (mock.confirmFirstChat && n === 1) return route.fulfill(confirmation(input));
+      if (mock.confirmChat === n) return route.fulfill(confirmation(input));
       return route.fulfill({ json: {
         mode: 'live', model: 'test', usesImage: Boolean(input.images?.length),
         reply: '测试回答' + n, study: input.images?.length ? study(input) : undefined,
@@ -253,7 +253,7 @@ test('case-preservation keeps edits and original pixels on cancellation and fail
 
 test('projection corrections survive the confirmation request and later questions', async t => {
   const { page, button, sample, analyze, mock, ask, feed, requests, exportText } = await openWorkbench(t);
-  mock.confirmFirstChat = true;
+  mock.confirmChat = 1;
   await sample();
   await analyze();
   await ask('请核对本次体位。');
@@ -270,6 +270,37 @@ test('projection corrections survive the confirmation request and later question
   assert.match(original, /已过期/);
   assert.match(original, /检查整体体位：PA/);
   assert.doesNotMatch(original, /用户已核对并确认此版本检查资料/);
+});
+
+test('prior answers stay read-only after a correction and a new analysis', async t => {
+  const { page, button, sample, analyze, mock, ask, feed, requests, exportText } = await openWorkbench(t);
+  await sample();
+  await analyze();
+  await ask('第一次提问。');
+  await feed.getByText('测试回答1', { exact: true }).waitFor();
+  mock.confirmChat = 2;
+  await ask('请更正体位。');
+  await page.locator('.srp-projection select').selectOption(AP);
+  await button('确认资料并重新核对').click();
+  await feed.getByText('测试回答3', { exact: true }).waitFor();
+  const old = feed.locator('.reading-chat-answer').filter({ hasText: '测试回答1' });
+  assert.match(await old.innerText(), /历史回复/);
+  assert.equal(await button('加入报告草稿').count(), 1);
+  assert.doesNotMatch(JSON.stringify(requests.chats.at(-1).messages), /第一次提问|测试回答1/);
+  await button('加入报告草稿').click();
+  await button('报告').click();
+  const corrected = await exportText();
+  assert.match(corrected, /检查整体体位：AP/);
+  assert.match(corrected, /测试回答3/);
+  assert.doesNotMatch(corrected, /测试回答1/);
+  await button('返回阅片助手').click();
+  await button('重新分析').click();
+  await feed.getByText('批次2摘要', { exact: true }).waitFor();
+  assert.equal(await button('加入报告草稿').count(), 0);
+  await ask('新报告的问题。');
+  await feed.getByText('测试回答4', { exact: true }).waitFor();
+  assert.doesNotMatch(JSON.stringify(requests.chats.at(-1).messages), /测试回答[13]/);
+  assert.equal(await button('加入报告草稿').count(), 1);
 });
 
 test('regional-chat reports that the local film was submitted and allows re-adding deleted replies', async t => {

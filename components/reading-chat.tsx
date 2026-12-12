@@ -19,7 +19,7 @@ export type ReadingMessage = {
   added?: boolean;
   edited?: boolean;
   textOnly?: boolean;
-  startsContext?: boolean;
+  archived?: boolean;
   analysisSummary?: boolean;
   caseSubmission?: boolean;
   unanswered?: boolean;
@@ -112,7 +112,9 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
       {(usesImage === false || (model && !review)) && (
         <p className="reading-chat-note">{[model, usesImage === false && "本次回复仅依据文字资料"].filter(Boolean).join(" · ")}</p>
       )}
-      {analysisSummary ? (
+      {message.archived ? (
+        <p className="reading-chat-note">历史回复 · 仅供查看</p>
+      ) : analysisSummary ? (
         <button type="button" className="reading-chat-add" onClick={onDetails}>
           <FileText size="1.2em" aria-hidden />查看完整分析
         </button>

@@ -483,12 +483,16 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     setRunOutcome(canConfirm ? "confirmation" : "rejected");
     return true;
   }
+  // Keep earlier conversations visible, without reusing their replies in a different study or report.
+  function archiveMessages(history: ReadingMessage[]) {
+    return history.map(message => message.archived || message.caseSubmission ? message : { ...message, archived: true });
+  }
   function finishAnalysis(result: Analysis, input: AnalyzeInput, stages: AnalysisProgress[] = []) {
     reports.finish(result, input, collectReviewPriorities(result).map(item => item.text));
     setAnalysisStale(false); setChatStudy(undefined);
     setCompletedRun({progress: stages, duration: performance.now() - runStartedAt.current});
     const trace = result.collaboration;
-    setMessages(current => [...current.filter(message => !message.analysisSummary), {
+    setMessages(current => [...(analysis ? archiveMessages(current) : current).filter(message => !message.analysisSummary), {
       role: "assistant", analysisSummary: true, textOnly: !input.images?.length, content: result.report.summary, model: result.model,
       usesImage: trace?.review.usesImage ?? hasImages,
       review: trace && !trace.isDemo ? { initial: trace.initial.summary, review: trace.review.agreements.join("；") || result.report.summary } : undefined,
@@ -679,7 +683,10 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     setImages((current) => current.map((image) => ({ ...image, projection: views.get(image.id) ?? image.projection })));
     // Pass callback values directly: React state above is not synchronously updated.
     if (pendingReview.message) void submitChat(input, pendingReview.message, changed);
-    else void submitAnalysis(input);
+    else {
+      if (changed) setMessages(archiveMessages);
+      void submitAnalysis(input);
+    }
   }
   function dismissStudyReview() {
     setPendingReview(null); setRunOutcome(analysis ? "complete" : "idle"); setError("");
@@ -714,16 +721,13 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     const source = images.find(image => image.id === selection?.imageId);
     if (selection && !source) { setChatError("请选择本次检查中的影像区域。"); return; }
     const resumed = messages.at(-1) === sentMessage;
-    if (studyChanged) sentMessage = { ...sentMessage, startsContext: true };
-    const history = resumed ? [...messages.slice(0, -1), sentMessage] : [...messages, sentMessage];
-    // A correction starts a new conversation context but preserves the earlier messages on screen.
-    const contextStart = studyChanged ? history.length - 1 : history.findLastIndex(message => message.startsContext);
-    const contextual = contextStart < 0 ? history : history.slice(contextStart);
+    const previous = resumed ? messages.slice(0, -1) : messages;
+    const history = [...(studyChanged ? archiveMessages(previous) : previous), sentMessage];
     const useCurrentReport = !studyChanged && !analysisStale;
     const body: ChatInput = {
       ...input, intent: "ask",
       region: selection && source ? { id: selection.id, imageId: selection.imageId, ...normalizeRegion(selection, source) } : undefined,
-      messages: contextual.filter(message => !message.caseSubmission && (!message.unanswered || message === sentMessage))
+      messages: history.filter(message => !message.archived && !message.caseSubmission && (!message.unanswered || message === sentMessage))
         .slice(-16).map(({ role, content }) => ({ role, content: content.slice(0, 6000) })),
       reportContext: useCurrentReport && (analysis || draft) ? JSON.stringify({
         draft, summary: analysis?.report.summary, findings: analysis?.report.findings,

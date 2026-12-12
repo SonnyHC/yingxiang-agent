@@ -75,7 +75,7 @@ export function useReportVersions({ host, images, saveFile }: Options) {
   }
 
   function add(reply: ReadingMessage | undefined, input: AnalyzeInput, study?: ResolvedStudy) {
-    if (!reply || reply.role !== "assistant" || reply.analysisSummary || exporting || findAddition(active, reply)) return;
+    if (!reply || reply.role !== "assistant" || reply.archived || reply.analysisSummary || exporting || findAddition(active, reply)) return;
     const timestamp = new Date().toISOString();
     setVersions(previous => {
       const last = previous.at(-1);
