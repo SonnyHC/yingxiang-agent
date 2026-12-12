@@ -1,0 +1,64 @@
+.report-versions {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--studio-rule);
+  color: var(--studio-secondary);
+  font-size: 14px;
+}
+.report-versions label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.report-versions select {
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid var(--studio-control);
+  border-radius: 6px;
+  color: var(--studio-ink);
+  background: var(--studio-inset);
+  font: inherit;
+}
+.report-compare summary, .report-history button {
+  color: var(--studio-accent);
+  cursor: pointer;
+  background: none;
+}
+.report-history {
+  color: var(--color-warning);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.report-history button { padding: 0 0 0 6px; font: inherit; }
+.report-compare summary { padding-block: 4px; }
+.report-compare[open] { padding: 10px; background: var(--studio-inset); border-radius: 6px; }
+.report-compare p { font-size: 14px; line-height: 1.65; }
+.report-compare > p { color: var(--studio-muted); font-size: 13px; }
+.report-compare > div { border-top: 1px solid var(--studio-control); margin-block: 10px; padding-top: 8px; }
+.report-compare small { display: block; margin-top: 6px; color: var(--studio-accent); font-size: 13px; }
+.report-compare button { margin-top: 8px; }
+.report-time, .studio-review-list small, .report-save-note {
+  color: var(--studio-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.report-time { margin-bottom: 12px; }
+.review-checkbox + .report-time { margin: 4px 0 0; }
+.studio-review-list small { white-space: nowrap; margin-inline-start: 6px; }
+.studio-panel-footer :is(.report-save-note, .draft-export-error) {
+  flex: 1 0 100%;
+  text-align: start;
+  margin: 0;
+  max-height: 6em;
+  overflow-y: auto;
+}
+.studio-panel-footer .draft-export-error { color: var(--color-error); }
+@media (max-height: 660px) {
+  #draft-panel .studio-panel-content { flex: 1 0 auto; overflow-y: visible; }
+}

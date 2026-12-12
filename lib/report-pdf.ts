@@ -73,6 +73,6 @@ export async function downloadReportPdf(report: ReportDocument, isCurrent: () =>
     .then(async response => { if (!response.ok) throw new Error('无法载入 PDF 中文字体，请检查连接后重试。'); return new Uint8Array(await response.arrayBuffer()); })
     .catch(error => { fontRequest = undefined; throw error; });
   const bytes = await createReportPdf(report, await fontRequest);
-  if (!isCurrent()) return;
-  await saveFile(`阅片搭子_报告草稿_${new Date().toISOString().slice(0, 10)}.pdf`, bytes);
+  if (!isCurrent()) return false;
+  return saveFile(`阅片搭子_报告草稿_${new Date().toISOString().slice(0, 10)}.pdf`, bytes);
 }

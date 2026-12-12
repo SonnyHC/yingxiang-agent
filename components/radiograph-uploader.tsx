@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type Ref } from "react";
 import { Dialog } from "radix-ui";
 import { AlertCircle, Expand, FolderPlus, Images, ImagePlus, Info, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, X } from "lucide-react";
-import RadiographViewer from './radiograph-viewer';
+import RadiographViewer, { defaultDisplay, type FilmDisplay, type FilmPosition } from './radiograph-viewer';
 import ExampleCases, { type ExampleCase } from './example-cases';
 import { redactImage, type RedactionRect } from '@/lib/image-redaction';
 import type { ExampleImageSource } from '@/lib/public-example-transport';
@@ -48,6 +48,7 @@ type Props = {
   onRegionChange?: (region: ImageRegion | null) => void;
   locateRegion?: { region: ImageRegion; revision: number } | null;
   selectRegionRequest?: number;
+  onOpenConversation?: () => void;
 };
 type Batch = { controller: AbortController; base: UploadedRadiograph[] };
 type CaseAction = { kind: "new" | "clear" } | { kind: "example"; example: ExampleCase };
@@ -118,7 +119,7 @@ async function prepareImage(file: File, signal: AbortSignal): Promise<Omit<Uploa
   }
 }
 
-export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection, onNewCase, caseHasWork, onSelectExample, exampleTriggerRef, examplesDisabled, region, onRegionChange, locateRegion, selectRegionRequest }: Props) {
+export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection, onNewCase, caseHasWork, onSelectExample, exampleTriggerRef, examplesDisabled, region, onRegionChange, locateRegion, selectRegionRequest, onOpenConversation }: Props) {
   const uid = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
@@ -144,22 +145,20 @@ export default function RadiographUploader({ value, onChange, projections, disab
   const [infoOpen, setInfoOpen] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const privacyRef = useRef(false);
+  // Docked and full-screen viewers share display preferences for this case only.
+  const [displays, setDisplays] = useState<Record<string, FilmDisplay>>({});
+  const positions = useRef(new Map<string, FilmPosition>());
   const active = value.find((item) => item.id === selectedId) ?? value[0];
   const location = locateRegion && value.some(item => item.id === locateRegion.region.imageId) ? locateRegion : null;
   // Consume each external navigation once. A manual series change must then win.
   if (locationRevision !== location?.revision) {
     setLocationRevision(location?.revision);
-    if (location) setSelectedId(location.region.imageId);
+    if (location) {
+      const id = location.region.imageId;
+      setSelectedId(id);
+      setDisplays(current => ({ ...current, [id]: { ...(current[id] ?? defaultDisplay), zoom: 1 } }));
+    }
   }
-  const viewerRegion = {
-    region: region?.imageId === active?.id ? region : null,
-    location: location && location.region.imageId === active?.id && region?.id === location.region.id ? location : null,
-    selectRegionRequest,
-    onSelectRegion: onRegionChange && ((selection: Omit<ImageRegion, 'id'>) => {
-      regionSerial.current = Math.max(regionSerial.current, region?.id ?? 0) + 1;
-      onRegionChange({ ...selection, id: regionSerial.current });
-    }),
-  };
   const processing = progress !== null;
   const totalBytes = value.reduce((sum, item) => sum + item.processedSize, 0);
   const projectionOptions = [...new Set([UNKNOWN_PROJECTION, ...projections, ...(active?.projection ? [active.projection] : [])])];
@@ -183,6 +182,20 @@ export default function RadiographUploader({ value, onChange, projections, disab
     setZoomed(open);
     if (!open && privacyRef.current) changePrivacy(false);
   }, [changePrivacy]);
+
+  const viewerRegion = {
+    display: displays[active?.id] ?? defaultDisplay,
+    onDisplayChange: (display: FilmDisplay) => setDisplays(current => ({ ...current, [active.id]: display })),
+    positions,
+    region: region?.imageId === active?.id ? region : null,
+    location: location && location.region.imageId === active?.id && region?.id === location.region.id ? location : null,
+    selectRegionRequest,
+    onSelectRegion: onRegionChange && ((selection: Omit<ImageRegion, 'id'>) => {
+      regionSerial.current = Math.max(regionSerial.current, region?.id ?? 0) + 1;
+      if (zoomed) closeViewer(false);
+      onRegionChange({ ...selection, id: regionSerial.current });
+    }),
+  };
 
   useLayoutEffect(() => {
     if (location && lastLocation.current !== location.revision) {
@@ -244,6 +257,15 @@ export default function RadiographUploader({ value, onChange, projections, disab
   }
 
   function publish(next: UploadedRadiograph[]) {
+    const removed = valueRef.current.filter(previous => !next.some(item => item.id === previous.id));
+    if (removed.length) {
+      for (const image of removed) positions.current.delete(image.id);
+      setDisplays(current => {
+        const nextDisplays = { ...current };
+        for (const image of removed) delete nextDisplays[image.id];
+        return nextDisplays;
+      });
+    }
     valueRef.current = next;
     callbacks.current.onChange(next);
   }
@@ -294,7 +316,10 @@ export default function RadiographUploader({ value, onChange, projections, disab
         closeViewer(false);
       }
       setNotice(added.length ? `已添加 ${added.length} 张，当前共 ${base.length + added.length} 张。` : "未添加图片，已选图片保持不变。");
-      if (failures.length) reportError(failures.slice(0, 4).join("\n") + (failures.length > 4 ? `\n另有 ${failures.length - 4} 个文件未添加。` : ""));
+      if (failures.length) {
+        const outcome = added.length ? `已添加 ${added.length} 张。` : base.length ? "补片失败，原片和已有记录已保留。" : "图片未添加。";
+        reportError([outcome, ...failures.slice(0, 4), ...(failures.length > 4 ? [`另有 ${failures.length - 4} 个文件未添加。`] : [])].join("\n"));
+      }
     } finally {
       // A cancelled older batch must never unset the busy state of a newer batch.
       if (batchRef.current === batch) batchRef.current = null;
@@ -365,7 +390,8 @@ export default function RadiographUploader({ value, onChange, projections, disab
     if (projection.startsWith("AP（")) return "前后位 · AP";
     return projection === "自动识别" ? `影像 ${String(index + 1).padStart(2, "0")}` : projection;
   };
-  const importDisabled = disabled || processing || value.length >= MAX_RADIOGRAPH_IMAGES;
+  const full = value.length >= MAX_RADIOGRAPH_IMAGES;
+  const importDisabled = disabled || processing || full;
   const openFilePicker = () => inputRef.current?.click();
 
   return (
@@ -380,9 +406,10 @@ export default function RadiographUploader({ value, onChange, projections, disab
             {onNewCase && <button type="button" className="ru-new-case" onClick={() => requestCaseAction({ kind: "new" })}><FolderPlus size={15}/>新建病例</button>}
           </div>
           <input ref={inputRef} id={`${uid}-files`} type="file" multiple accept={ACCEPTED_FILES.join(",")} className="ru-file-input" tabIndex={-1} aria-label="选择脱敏 X 光图片或 DICOM" disabled={importDisabled} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void addFiles(files); }}/>
-          <button ref={addRef} type="button" className="ru-import" disabled={importDisabled} onClick={openFilePicker}><Plus size={17}/>{value.length ? "本例补片" : "导入影像"}</button>
+          <button ref={addRef} type="button" className="ru-import" disabled={importDisabled} aria-describedby={full ? `${uid}-capacity` : undefined} onClick={openFilePicker}><Plus size={17}/>{value.length ? "本例补片" : "导入影像"}</button>
           {onSelectExample && active && <button type="button" ref={exampleTriggerRef} className="ru-import ru-change-example" disabled={examplesDisabled || disabled} onClick={() => setExamplesOpen(true)}><Images size={16}/>教学示例</button>}
         </div>
+        {full && <p id={`${uid}-capacity`} className="ru-capacity" role="status">已有 {value.length} / {MAX_RADIOGRAPH_IMAGES} 张，删除一张后可继续添加。</p>}
         {value.length > 0 && <ol className="ru-thumbnails" aria-label="已选影像，可切换预览">
           {value.map((item, index) => <li key={item.id} data-radiograph-id={item.id}>
             <button type="button" ref={(node) => { if (node) thumbRefs.current.set(item.id, node); else thumbRefs.current.delete(item.id); }} className="ru-thumbnail" aria-pressed={active?.id === item.id} aria-label={`查看第 ${index + 1} 张，${displayProjection(item)}`} title={item.name} onClick={() => setSelectedId(item.id)}>
@@ -405,7 +432,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
             <button type="button" ref={previewRef} aria-label={`放大预览第 ${activeIndex + 1} 张影像，${displayProjection(active)}`} title="全屏阅片" onClick={() => setZoomed(true)}><Expand size={17}/></button>
           </div>
           {zoomed ? <div className="ru-film-backdrop"><img src={active.data} alt=""/></div> :
-            <RadiographViewer key={active.id + active.data.slice(-48)} image={active} {...viewerRegion} privacy={false} onPrivacyChange={changePrivacy} onSave={saveRedactions} embedded filmCount={`${activeIndex + 1} / ${value.length}`}/>}
+            <RadiographViewer key={active.id + active.data.slice(-48)} image={active} {...viewerRegion} privacy={false} onPrivacyChange={changePrivacy} onSave={saveRedactions} embedded filmCount={`${activeIndex + 1} / ${value.length}`} onOpenConversation={onOpenConversation}/>}
         </> : <div className="ru-empty">
           <ImagePlus size={42} strokeWidth={1.15} aria-hidden="true"/>
           <h3>导入同一次检查的影像</h3>
@@ -418,7 +445,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
         </div>}
         {dragging && <div className="ru-drag-hint"><Upload size={26}/><span>松开以添加到本次检查</span></div>}
         {processing && <div className="ru-processing"><span role="status"><LoaderCircle size={15} className="ru-spinner"/>正在处理 {progress.current} / {progress.total}</span><button type="button" disabled={disabled} onClick={() => { cancelBatch(); setNotice("已取消本批处理。"); addRef.current?.focus(); }}>取消处理</button></div>}
-        {error && <div className="ru-error" role="alert"><AlertCircle size={16}/><p>{error}</p><button type="button" aria-label="关闭图片错误提示" onClick={() => reportError("")}><X size={15}/></button></div>}
+        {error && <div className="ru-error" role="alert"><AlertCircle size={16}/><p>{error}</p>{!importDisabled && <button type="button" onClick={openFilePicker}>重新选择</button>}<button type="button" aria-label="关闭图片错误提示" onClick={() => reportError("")}><X size={15}/></button></div>}
       </div>
       <span className="ru-sr-only" role="status" aria-live="polite">{notice}</span>
 

@@ -460,6 +460,7 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   border-color: var(--studio-rule); color: var(--color-error); background: var(--color-error-soft);
 }
 .studio-title-actions button[aria-label]:hover:not(:disabled) { color: var(--studio-ink); background: var(--studio-raised); }
+.studio-mobile-tabs { display: none; }
 @media (max-width: 760px) {
   .studio-workbench { --studio-title-height: 44px; }
   .studio-titlebar { position: sticky; top: 0; min-height: 44px; padding-inline: 10px; }
@@ -489,7 +490,42 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
 @media (max-width: 700px) {
   .studio-imaging .radiograph-uploader { grid-template-rows: auto minmax(0, 1fr); }
 }
-@media (max-width: 760px) and (max-height: 630px) {
-  .studio-imaging { flex-basis: 39%; }
-  .studio-workbench:has(.reading-chat-compose textarea:focus) .studio-imaging { display: none; }
+/* Use one full-height panel on short screens. Both remain mounted so the film,
+   the active tool, the draft and the conversation keep their positions. */
+@media (max-width: 760px) and (max-height: 740px) {
+  .studio-mobile-tabs {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: var(--studio-chrome);
+    border-bottom: 1px solid var(--studio-rule);
+  }
+  .studio-mobile-tabs button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 5px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--studio-secondary);
+    font-size: 14px;
+    font-weight: 550;
+    background: transparent;
+  }
+  .studio-mobile-tabs button[aria-pressed=true] { color: var(--studio-accent); border-bottom-color: currentColor; background: var(--studio-tint); }
+  .studio-mobile-tabs button:focus-visible { outline-offset: -3px; }
+  .studio-title-actions .studio-inspector-toggle,
+  .reading-header > button[aria-label="报告"],
+  .studio-workbench[data-mobile-view=film] .studio-inspector,
+  .studio-workbench[data-mobile-view]:not([data-mobile-view=film]) .studio-imaging { display: none; }
+  .studio-workbench[data-mobile-view=film] .studio-imaging { flex: 1; }
+  .studio-workbench[data-mobile-view]:not([data-mobile-view=film]) .studio-inspector { display: flex; border-top: none; }
+}
+@media (min-width: 520px) and (max-width: 700px) and (max-height: 480px) {
+  .studio-imaging .radiograph-uploader { grid-template-columns: 142px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .studio-imaging .ru-series { flex-flow: column; align-items: stretch; overflow: auto; max-height: none; }
+  .studio-imaging .ru-series-head, .studio-imaging .ru-series-actions { display: grid; margin: 0; gap: 6px; }
+  .studio-imaging .ru-thumbnails { flex: none; flex-direction: column; overflow: visible; }
 }

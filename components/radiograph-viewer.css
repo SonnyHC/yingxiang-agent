@@ -44,6 +44,7 @@
 .rv-embedded .rv-viewport:focus-visible { outline-offset: -3px; }
 .rv-embedded .rv-image-layer img { max-width: none; }
 .rv-film-count { padding: 4px; background: #070809; text-align: center; font-size: 11px; line-height: 1.1; color: #dddddf; font-variant-numeric: tabular-nums; }
+.rv-film-count .rv-open-chat { display: none; }
 .rv-film-tools {
   position: relative; display: flex; flex: none; align-items: center; justify-content: center;
   gap: clamp(4px, 2.1vw, 34px); min-height: 50px; padding: 4px 9px;
@@ -67,3 +68,25 @@
 @container radiograph (max-width: 495px) { .rv-film-tools { gap: 3px; } .rv-film-tools button { font-size: 12px; padding-inline: 8px; } }
 @container radiograph (max-width: 370px) { .rv-film-tools { padding-inline: 4px; } .rv-film-tools button { gap: 4px; padding-inline: 5px; } }
 @container radiograph (max-width: 310px) { .rv-film-tools button { flex-direction: column; gap: 2px; } }
+@media (max-width: 760px) and (max-height: 740px) {
+  .rv-film-count:has(.rv-open-chat) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+  .rv-film-count .rv-open-chat {
+    display: inline-flex;
+    min-height: 32px;
+    padding: 4px 13px;
+    border: 1px solid var(--studio-accent);
+    border-radius: 6px;
+    color: var(--studio-accent);
+    background: var(--studio-tint);
+  }
+  .rv-film-tools { min-height: 44px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .rv-film-tools button { min-height: 36px; }
+  .rv-film-window { max-height: 146px; overflow: auto; }
+}

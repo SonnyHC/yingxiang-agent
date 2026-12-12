@@ -17,6 +17,9 @@ export type ReadingMessage = {
   usesImage?: boolean;
   review?: { initial: string; review: string };
   added?: boolean;
+  edited?: boolean;
+  textOnly?: boolean;
+  startsContext?: boolean;
   analysisSummary?: boolean;
   caseSubmission?: boolean;
   unanswered?: boolean;
@@ -42,6 +45,9 @@ type Props = {
   onAttach?: () => void;
   busy: boolean;
   hasImages: boolean;
+  atCapacity: boolean;
+  connection: ReactNode;
+  submissionBlocked: boolean;
   children?: ReactNode;
 };
 
@@ -91,7 +97,7 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
             aria-label={`定位${regionLabel(region, imageIndex)}`}>
             {regionLabel(region, imageIndex)}<LocateFixed size="1.2em" aria-hidden />
           </button>
-        ) : analysisSummary ? "全片分析" : "阅片助手"}
+        ) : analysisSummary ? (message.textOnly ? "医师所见整理" : "全片分析") : "阅片助手"}
       </div>
       <p>{message.content}</p>
       {review && (
@@ -113,7 +119,7 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
       ) : (
         <button type="button" className="reading-chat-add" onClick={onAdd} disabled={busy || added}>
           {added ? <Check size="1.2em" aria-hidden /> : <FilePlus2 size="1.2em" aria-hidden />}
-          {added ? "已加入报告草稿" : "加入报告草稿"}
+          {added ? (message.edited ? "已加入，内容已编辑" : "已加入报告草稿") : "加入报告草稿"}
         </button>
       )}
     </article>
@@ -122,11 +128,12 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
 
 export function ReadingChat({
   messages, region, imageIndex, input, composingHistory, historySent, onEditHistory, onInput, onSend, onSelectRegion, uploadHint,
-  onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, children,
+  onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, atCapacity, connection, submissionBlocked, children,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const canSend = !busy && ((composingHistory && !historySent) || !hasImages || Boolean(input.trim()));
+  const limit = composingHistory ? 3000 : 2000;
+  const canSend = !busy && !submissionBlocked && input.length <= limit && (composingHistory ? !historySent : Boolean(input.trim()));
   const sendLabel = composingHistory ? "发送并分析全片" : "发送提问";
   const needsImage = !hasImages && Boolean(uploadHint);
 
@@ -149,7 +156,7 @@ export function ReadingChat({
   return (
     <section className="reading-chat" aria-label="阅片对话">
       <div ref={feed} className="reading-chat-feed" role="log" aria-label="阅片对话记录" tabIndex={0}>
-        {!messages.length && !busy && !needsImage && (
+        {!messages.length && !busy && !needsImage && !connection && (
           <div className="reading-chat-empty">
             <Scan size={34} strokeWidth={1.5} aria-hidden />
             <strong>{region ? "想了解这个区域的什么？" : hasImages ? "从这组影像开始" : "导入影像，开始阅片"}</strong>
@@ -170,8 +177,10 @@ export function ReadingChat({
         </div>}
       </div>
       <div className="reading-chat-bottom">
+        {connection}
         <div className="reading-chat-tools" role="group" aria-label="阅片操作">
           <button type="button" onClick={onSelectRegion} disabled={busy} title="在原片上圈选区域并提问"><LocateFixed size="1.3em" aria-hidden />局部分析</button>
+          {input.length >= limit * .9 && <LengthHint value={input} limit={limit}/>}
         </div>
         <form className="reading-chat-form" onSubmit={(event) => { event.preventDefault(); if (canSend) onSend(); }}>
           {region && (
@@ -181,10 +190,10 @@ export function ReadingChat({
             </div>
           )}
           <div className="reading-chat-compose">
-            {onAttach && <button type="button" title="导入影像" aria-label="添加影像" disabled={busy} onClick={onAttach}><Plus size="1.3em" aria-hidden /></button>}
-            <textarea ref={editor} aria-label={composingHistory ? "患者情况、病史与主诉" : "输入追问内容"} rows={1} value={input} maxLength={composingHistory ? 3000 : 2000}
+            {onAttach && <button type="button" title={atCapacity ? "已达 4 张上限，删除一张后可继续添加" : "导入影像"} aria-label="添加影像" disabled={busy || atCapacity} onClick={onAttach}><Plus size="1.3em" aria-hidden /></button>}
+            <textarea ref={editor} aria-label={composingHistory ? "患者情况、病史与主诉" : "输入追问内容"} rows={1} value={input} aria-invalid={input.length > limit}
               disabled={busy} onChange={(event) => onInput(event.target.value)}
-              placeholder={composingHistory ? (historySent ? "可填写更新后的病史…" : "请医生补充患者情况、病史、主诉等信息。") : region ? "想了解圈选区域的什么？" : "追问本次影像分析…"}
+              placeholder={composingHistory ? (historySent ? "可填写更新后的病史…" : "请医生补充患者情况、病史、主诉等信息。") : region ? "想了解圈选区域的什么？" : hasImages ? "追问本次影像分析…" : "继续询问这份文字记录…"}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
                 event.preventDefault();
@@ -196,4 +205,12 @@ export function ReadingChat({
       </div>
     </section>
   );
+}
+
+export function LengthHint({ value, limit }: { value: string; limit: number }) {
+  if (value.length < limit * .9) return null;
+  const extra = value.length - limit;
+  return <small className="reading-length" role="status" data-over={extra > 0}>
+    {extra > 0 ? `超出 ${extra} 字，精简后发送` : `${value.length} / ${limit} 字`}
+  </small>;
 }

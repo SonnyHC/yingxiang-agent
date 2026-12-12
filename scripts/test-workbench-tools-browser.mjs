@@ -143,6 +143,7 @@ try {
   await reportButton.click();
   await page.getByRole('button',{name:'编辑草稿'}).click();
   check('draft split preserves sections',await page.locator('#draft-findings').inputValue()==='合成测试右侧区域，性质待核实。' && await page.locator('#draft-impression').inputValue()==='不能确诊，需医师核实。');
+  for (const item of await page.locator('.studio-review-list input').all()) await item.check();
   await page.locator('.review-checkbox input').check();
   await page.locator('#draft-impression').fill('修改后的意见：仍需核实，不能排除异常。');
   check('editing revokes review',!await page.locator('.review-checkbox input').isChecked());
@@ -154,7 +155,9 @@ try {
   check('TXT uses edited sections',readFileSync(output+'/browser-report.txt','utf8').includes('修改后的意见：仍需核实，不能排除异常。'));
   await page.locator('#draft-panel').screenshot({path:output+'/draft-desktop.png'});
   await page.getByRole('button',{name:'隐私遮盖',exact:true}).click();
-  check('privacy editing invalidates old report',await page.locator('#draft-findings').count()===0);
+  await button('关闭放大预览').click();
+  check('dismissing privacy controls preserves the edited report',await page.locator('#draft-impression').inputValue()==='修改后的意见：仍需核实，不能排除异常。');
+  await button('隐私遮盖').click();
   await page.locator('.rv-image-layer').click({position:{x:20,y:20}});
   await page.locator('.rv-image-layer').click({position:{x:110,y:60}});
   check('two-corner selection creates a region',await page.getByText('已选 1 处',{exact:true}).isVisible());
