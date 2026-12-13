@@ -5,6 +5,8 @@ import { PDFDocument } from 'pdf-lib';
 import { splitDraft, joinDraft, type ReportDocument } from '../lib/report-draft';
 import { redactionRect } from '../lib/image-redaction';
 import { createReportPdf } from '../lib/report-pdf';
+import type { Analysis, AnalyzeInput } from '../lib/contracts';
+import { addResponse, analysisVersion, draftRows, editSections, reportDocument, reportText } from '../app/workbench/report-version';
 
 test('explicit headings preserve clinical uncertainty, repeated sections and unknown text', () => {
   const draft = splitDraft('【AI 辅助草稿｜待医师复核】\n【影像所见】右侧局部线影，不能确定。\n【提示】待排骨折，不能确诊。\n【必要局限】单一体位。\n【部位核对局限】侧别待核实。\n【附注】保留原文。');
@@ -18,6 +20,66 @@ test('unstructured legacy draft is never discarded or promoted to a diagnosis', 
   const source = '未读取影像，只整理人工观察。\n不能确定侧别。';
   assert.deepEqual(splitDraft(source), { findings: source, impression: '', limitations: '' });
   assert.deepEqual(splitDraft(''), { findings: '', impression: '', limitations: '' });
+});
+
+const views = ['first', 'second'].map(id => ({
+  id, projection: '体位不明', width: 640, height: 640, name: 'excluded.png', data: 'excluded-pixels',
+  originalSize: 1, processedSize: 1,
+}));
+const material: AnalyzeInput = {
+  mode: 'live', bodyPart: '胸部', projection: '体位不明', clinicalContext: '', observations: '', question: '',
+  images: views.map(({id, projection, data}) => ({id, projection, data})),
+};
+const result: Analysis = {
+  mode: 'live', model: 'test', generatedAt: '2026-11-01T00:00:00Z', steps: [],
+  report: {
+    summary: '', quality: [], findings: [], differentials: [], priorityReview: [], questions: [], limitations: [],
+    draft: '【影像所见】原始 AI 所见。\n【提示】原始提示。', references: [],
+  },
+};
+
+test('report keeps both originals, binds comparisons by submitted image ID and exports revisions separately', () => {
+  const physicianDrafts = [{text:'综合原文'}, {imageId:'second',text:'第二张原文'}, {imageId:'first',text:'第一张原文\n  保留缩进'}];
+  const draftComparison = [
+    {imageId:'second',agreements:['第二张一致项'],discrepancies:[],omissions:[]},
+    {imageId:'first',agreements:[],discrepancies:['第一张分歧'],omissions:['第一张遗漏']},
+    {agreements:[],discrepancies:[],omissions:[]},
+  ];
+  const analysis = {...result, report: {...result.report, draftComparison}};
+  const version = analysisVersion(1, {...material, physicianDrafts}, views, analysis, []);
+  physicianDrafts[1].text = '后续输入';
+  draftComparison[0].agreements[0] = '后续对照';
+  analysis.report.draft = '后续初稿';
+  const revision = editSections(version, {...version.sections, findings:'人工修订'});
+  const txt = reportText(revision);
+  assert.ok(txt.includes('【医师原稿】\n图 1\n第一张原文\n  保留缩进\n图 2\n第二张原文\n综合稿\n综合原文'));
+  assert.ok(txt.includes('【AI 初稿】\n' + result.report.draft));
+  assert.match(txt, /图 1\n分歧\n· 第一张分歧\n可能遗漏\n· 第一张遗漏\n图 2\n一致\n· 第二张一致项/);
+  assert.match(txt, /综合稿\n未列出分歧或可能遗漏/);
+  assert.match(txt, /【医师修订稿】\n【影像所见】\n人工修订/);
+  assert.doesNotMatch(txt, /后续|excluded/);
+  assert.equal(reportDocument(revision).draft.findings, '人工修订');
+  assert.doesNotMatch(JSON.stringify(reportDocument(revision)), /原文|原始 AI 所见|第一张分歧/);
+  const next = analysisVersion(2, material, views, result, [], revision);
+  assert.doesNotMatch(reportText(next), /人工修订|原文|第一张分歧|医师原稿/);
+  assert.equal(reportText(revision), txt);
+});
+
+test('no comparisons for unsubmitted drafts and no inferred agreement for an absent result', () => {
+  assert.deepEqual(draftRows(views, undefined), []);
+  const rows = draftRows(views, [{imageId:'second',text:'单张原文'}]);
+  assert.deepEqual(rows, [{label:'图 2',text:'单张原文',groups:[],note:'本次未返回对照结果。'}]);
+});
+
+test('accepted chat text stays in the revision only, scoped to its original submission', () => {
+  const reply = {role:'assistant' as const,content:'区域回复'};
+  const chat = addResponse(undefined, 1, material, views, reply, result.generatedAt);
+  const first = analysisVersion(1, material, views, result, [], chat);
+  assert.equal(first.analysis?.report.draft, result.report.draft);
+  assert.equal(first.sections.findings, '原始 AI 所见。\n\n区域回复');
+  assert.equal(reportText(first).split(reply.content).length, 2);
+  assert.doesNotMatch(reportText(analysisVersion(2, material, views, result, [], first)), /区域回复/);
+  assert.doesNotMatch(reportText(analysisVersion(2, material, views, result, [], {...chat,stale:true})), /区域回复/);
 });
 test('redaction bounds expand outward, clamp at edges and support reverse selection', () => {
   assert.deepEqual(redactionRect({x:120.7,y:90.2}, {x:10.4,y:20.7}, 100, 80), {x:10,y:20,width:90,height:60});

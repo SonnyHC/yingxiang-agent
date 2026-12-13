@@ -92,11 +92,14 @@ test('every prepared example restores the exact preview and keeps local, redacte
     const prepared = await loadPreparedImage(key, new AbortController().signal);
     const view = { id: 'image-1', projection: '体位不明', data: prepared.data };
     const file = { id: 'image-2', projection: '侧位', data: pixels };
-    const material = { ...input, images: [view, file] };
+    const material = { ...input, images: [view, file], physicianDrafts: [
+      { text: '综合稿' }, { imageId: file.id, text: '本地图稿' }, { imageId: view.id, text: '示例图稿' },
+    ] };
     const displayed = { ...view, ...prepared, name: example.image!.filename };
     const sameNameUpload = { ...file, name: displayed.name };
     const compact = JSON.parse(serializeStudyRequest(material, [displayed, sameNameUpload], 'web'));
     assert.deepEqual(compact.images, [{ id: view.id, projection: view.projection, exampleId: key }, file]);
+    assert.deepEqual(compact.physicianDrafts, material.physicianDrafts);
     assert.deepEqual(resolvePublicExamples(compact), material);
     assert.deepEqual(JSON.parse(serializeStudyRequest(material, [displayed, sameNameUpload], 'desktop')), material);
     for (const changed of [
@@ -108,6 +111,37 @@ test('every prepared example restores the exact preview and keeps local, redacte
       const sent = serializeStudyRequest({ ...input, images: [current] }, [changed], 'web');
       assert.deepEqual(JSON.parse(sent).images, [current]);
     }
+  }
+});
+
+test('public example drafts survive streaming analysis and regional chat, isolated from both first reads', async t => {
+  const physicianDrafts = [{ imageId: 'image-1', text: 'PRIVATE_EXAMPLE_DRAFT' }, { text: 'PRIVATE_WHOLE_DRAFT' }];
+  const draftComparison = [{ imageId: 'image-1', agreements: ['一致'], discrepancies: [], omissions: [] },
+    { agreements: [], discrepancies: ['综合分歧'], omissions: ['综合遗漏'] }];
+  const key = EXAMPLE_CASES[0].image!.preparedId;
+  const material = { ...input, physicianDrafts,
+    images: [{ id: 'image-1', projection: '体位不明', exampleId: key }, input.images![1]] };
+  const mock = transport(checks(), body => {
+    if (!preflight(body) && !initial(body) && !body.tools && !String(body.messages[0].content).includes('本轮为医生追问')) {
+      return completion({ ...demoAnalysis('quality').report, draftComparison,
+        review: { agreements: [], disagreements: [], unresolved: [] }, evidenceGate: { textApplicable: true, imageChecks: [] } });
+    }
+  });
+  const events = await streamed(material, mock.fetcher);
+  const final = events.at(-1)!;
+  assert.ok(final.type === 'result');
+  assert.deepEqual(final.analysis.report.draftComparison, draftComparison);
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_.*_DRAFT/);
+  t.mock.method(globalThis, 'fetch', mock.fetcher);
+  const chat = await chatPost(request({ ...material, messages: [{ role: 'user', content: '圈选处？' }],
+    region: { id: 1, imageId: 'image-1', x: 0.1, y: 0.1, width: 0.2, height: 0.2 } }, 'application/json'));
+  assert.equal(chat.status, 200);
+  assert.equal(mock.sent.length, 8);
+  for (const body of mock.sent) {
+    const independent = preflight(body) || initial(body);
+    assert.deepEqual(metadata(body).physicianDrafts, independent ? undefined : physicianDrafts);
+    assert.deepEqual(metadata(body).providedImages.map((image: {id: string}) => image.id), ['image-1', 'image-2']);
+    if (independent) assert.doesNotMatch(JSON.stringify(body), /PRIVATE_(EXAMPLE|WHOLE)_DRAFT/);
   }
 });
 

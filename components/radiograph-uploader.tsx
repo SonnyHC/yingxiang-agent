@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type Ref } from "react";
 import { Dialog } from "radix-ui";
-import { AlertCircle, Expand, FolderPlus, Images, ImagePlus, Info, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, Expand, FolderPlus, Images, ImagePlus, Info, LoaderCircle, Plus, Replace, ShieldCheck, Trash2, Undo2, Upload, X } from "lucide-react";
 import RadiographViewer, { defaultDisplay, type FilmDisplay, type FilmPosition } from './radiograph-viewer';
 import ExampleCases, { type ExampleCase } from './example-cases';
 import { redactImage, type RedactionRect } from '@/lib/image-redaction';
@@ -30,9 +30,30 @@ export type UploadedRadiograph = {
   exampleSource?: ExampleImageSource;
 };
 
+export type RadiographChange = {
+  kind: "remove" | "replace" | "redact" | "undo";
+  oldId?: string;
+  newId?: string;
+};
+
+type UndoChange = {
+  previous: UploadedRadiograph[];
+  next: UploadedRadiograph[];
+  index: number;
+  label: string;
+  revision: number;
+  expires: number;
+  display?: FilmDisplay;
+  position?: FilmPosition;
+};
+
 type Props = {
   value: UploadedRadiograph[];
-  onChange: (next: UploadedRadiograph[]) => void;
+  onChange: (next: UploadedRadiograph[], change?: RadiographChange) => void;
+  onActiveImageChange?: (id: string | null) => void;
+  selectImageRequest?: { id: string };
+  draftImageIds?: string[];
+  undoRevision?: number;
   projections: readonly string[];
   disabled?: boolean;
   studyLabel?: string;
@@ -119,13 +140,19 @@ async function prepareImage(file: File, signal: AbortSignal): Promise<Omit<Uploa
   }
 }
 
-export default function RadiographUploader({ value, onChange, projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection, onNewCase, caseHasWork, onSelectExample, exampleTriggerRef, examplesDisabled, region, onRegionChange, locateRegion, selectRegionRequest, onOpenConversation }: Props) {
+export default function RadiographUploader({
+  value, onChange, onActiveImageChange, selectImageRequest, draftImageIds, undoRevision = 0,
+  projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection,
+  onNewCase, caseHasWork, onSelectExample, exampleTriggerRef, examplesDisabled,
+  region, onRegionChange, locateRegion, selectRegionRequest, onOpenConversation,
+}: Props) {
   const uid = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const replacementTarget = useRef<UploadedRadiograph | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<HTMLButtonElement>(null);
   const thumbRefs = useRef(new Map<string, HTMLButtonElement>());
-  const callbacks = useRef({ onChange, onError, onProcessingChange });
+  const callbacks = useRef({ onChange, onError, onProcessingChange, onActiveImageChange });
   const valueRef = useRef(value);
   const batchRef = useRef<Batch | null>(null);
   const serialRef = useRef(0);
@@ -134,10 +161,13 @@ export default function RadiographUploader({ value, onChange, projections, disab
   const mountedRef = useRef(true);
   const dragDepth = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [lastSelection, setLastSelection] = useState<Props["selectImageRequest"]>(undefined);
   const [locationRevision, setLocationRevision] = useState<number | undefined>(undefined);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<UndoChange | null>(null);
   const [notice, setNotice] = useState("");
   const [zoomed, setZoomed] = useState(false);
   const [examplesOpen, setExamplesOpen] = useState(false);
@@ -150,7 +180,14 @@ export default function RadiographUploader({ value, onChange, projections, disab
   const positions = useRef(new Map<string, FilmPosition>());
   const active = value.find((item) => item.id === selectedId) ?? value[0];
   const location = locateRegion && value.some(item => item.id === locateRegion.region.imageId) ? locateRegion : null;
+  if (undo && (undo.next !== value || undo.revision !== undoRevision)) setUndo(null);
   // Consume each external navigation once. A manual series change must then win.
+  if (lastSelection !== selectImageRequest) {
+    setLastSelection(selectImageRequest);
+    if (selectImageRequest && value.some(item => item.id === selectImageRequest.id)) {
+      setSelectedId(selectImageRequest.id);
+    }
+  }
   if (locationRevision !== location?.revision) {
     setLocationRevision(location?.revision);
     if (location) {
@@ -210,13 +247,32 @@ export default function RadiographUploader({ value, onChange, projections, disab
   }, [value, active, region, location, onRegionChange]);
 
   useLayoutEffect(() => {
-    callbacks.current = { onChange, onError, onProcessingChange };
+    callbacks.current = { onChange, onError, onProcessingChange, onActiveImageChange };
     if (privacyRef.current && valueRef.current !== value) closeViewer(false);
     valueRef.current = value;
     // An external reset/replacement cancels even when both arrays are empty.
     // Parent state changes caused only by onProcessingChange do not cancel work.
     if (batchRef.current && batchRef.current.base !== value) cancelBatch();
-  }, [value, onChange, onError, onProcessingChange, closeViewer]);
+  }, [value, onChange, onError, onProcessingChange, onActiveImageChange, closeViewer]);
+
+  useLayoutEffect(() => {
+    callbacks.current.onActiveImageChange?.(active?.id ?? null);
+    if (active?.id) thumbRefs.current.get(active.id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active?.id]);
+
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(current => current === undo ? null : current), undo.expires - performance.now());
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const cancel = () => { replacementTarget.current = null; input.multiple = true; };
+    input.addEventListener('cancel', cancel);
+    return () => input.removeEventListener('cancel', cancel);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -246,18 +302,31 @@ export default function RadiographUploader({ value, onChange, projections, disab
     // Old crop references must never resolve to a replacement image.
     const id = nextImageId(valueRef.current);
     setSelectedId(id);
-    publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, id, redacted: true, exampleSource: undefined } : item));
+    publish(valueRef.current.map(item => item.id === original.id ? { ...item, ...rendered, id, redacted: true, exampleSource: undefined } : item),
+      { kind: "redact", oldId: original.id, newId: id });
     closeViewer(false); reportError('');
     setNotice('遮盖已保存，下次发送将使用遮盖后的影像。');
   }
 
-  function reportError(message: string) {
+  function reportError(message: string, retryReplacementId: string | null = null) {
     setError(message);
+    setRetryId(retryReplacementId);
     callbacks.current.onError(message);
   }
 
-  function publish(next: UploadedRadiograph[]) {
-    const removed = valueRef.current.filter(previous => !next.some(item => item.id === previous.id));
+  function publish(next: UploadedRadiograph[], change?: RadiographChange) {
+    const previous = valueRef.current;
+    const removed = previous.filter(image => !next.some(item => item.id === image.id));
+    // Retain one original only until the next edit, submission or timeout.
+    if (next.length && removed.length === 1 && (change?.kind === "remove" || change?.kind === "replace")) {
+      const original = removed[0];
+      const index = previous.indexOf(original);
+      setUndo({
+        previous, next, index, revision: undoRevision, expires: performance.now() + 10_000,
+        label: `已${change.kind === "replace" ? "替换" : "删除"}第 ${index + 1} 张影像`,
+        display: displays[original.id], position: positions.current.get(original.id),
+      });
+    } else setUndo(null);
     if (removed.length) {
       for (const image of removed) positions.current.delete(image.id);
       setDisplays(current => {
@@ -267,14 +336,31 @@ export default function RadiographUploader({ value, onChange, projections, disab
       });
     }
     valueRef.current = next;
-    callbacks.current.onChange(next);
+    callbacks.current.onChange(next, change);
   }
 
-  async function addFiles(files: File[]) {
+  function restoreImage() {
+    if (!undo || disabled || processing || undo.next !== valueRef.current || undo.revision !== undoRevision) return;
+    if (performance.now() >= undo.expires) { setUndo(null); return; }
+    const { previous, index, display, position } = undo;
+    const { id } = previous[index];
+    publish(previous, { kind: "undo" });
+    if (display) setDisplays(current => ({ ...current, [id]: display }));
+    if (position) positions.current.set(id, position);
+    setSelectedId(id);
+    reportError("");
+    setNotice(`已恢复第 ${index + 1} 张原片。`);
+    requestAnimationFrame(() => thumbRefs.current.get(id)?.focus());
+  }
+
+  async function addFiles(files: File[], original: UploadedRadiograph | null = null) {
     if (!files.length || disabled) return;
     if (batchRef.current) { reportError("正在处理上一批图片，请等待完成或先取消处理。"); return; }
     const base = valueRef.current;
-    if (base.length >= MAX_RADIOGRAPH_IMAGES) { reportError(`同次检查最多 ${MAX_RADIOGRAPH_IMAGES} 张，请先删除不需要的图片。`); return; }
+    if (original && !base.includes(original)) { reportError("影像已改变，请重新选择要替换的影像。"); return; }
+    if (original && files.length !== 1) { reportError("请只选择一张影像进行替换。", original.id); return; }
+    const retained = original ? base.filter(item => item !== original) : base;
+    if (retained.length >= MAX_RADIOGRAPH_IMAGES) { reportError(`同次检查最多 ${MAX_RADIOGRAPH_IMAGES} 张，请先删除不需要的图片。`); return; }
     const batch: Batch = { controller: new AbortController(), base };
     batchRef.current = batch;
     reportError("");
@@ -283,12 +369,12 @@ export default function RadiographUploader({ value, onChange, projections, disab
     callbacks.current.onProcessingChange?.(true);
     const added: UploadedRadiograph[] = [];
     const failures: string[] = [];
-    let bytes = base.reduce((sum, item) => sum + item.processedSize, 0);
+    let bytes = retained.reduce((sum, item) => sum + item.processedSize, 0);
     const current = () => mountedRef.current && batchRef.current === batch && valueRef.current === base && !batch.controller.signal.aborted;
     try {
       for (let index = 0; index < files.length; index++) {
         if (!current()) return;
-        if (base.length + added.length >= MAX_RADIOGRAPH_IMAGES) {
+        if (retained.length + added.length >= MAX_RADIOGRAPH_IMAGES) {
           failures.push(`已达到 ${MAX_RADIOGRAPH_IMAGES} 张上限，其余 ${files.length - index} 个文件未添加。`);
           break;
         }
@@ -297,19 +383,31 @@ export default function RadiographUploader({ value, onChange, projections, disab
         try {
           const prepared = await prepareImage(file, batch.controller.signal);
           if (!current()) return;
-          if (bytes + prepared.processedSize > MAX_RADIOGRAPH_BYTES) throw new Error(`添加后处理图片总量超过 ${formatBytes(MAX_RADIOGRAPH_BYTES)}，请减少图片或缩小原图。`);
+          if (bytes + prepared.processedSize > MAX_RADIOGRAPH_BYTES) throw new Error(`处理后图片总量超过 ${formatBytes(MAX_RADIOGRAPH_BYTES)}，请减少图片或缩小原图。`);
           const id = nextImageId([...base, ...added]);
           added.push({ ...prepared, id, projection: UNKNOWN_PROJECTION });
           bytes += prepared.processedSize;
         } catch (cause) {
           if (!current()) return;
           const reason = cause instanceof Error ? cause.message : "图片处理失败，请重试。";
-          failures.push(`第 ${index + 1} 个文件：${reason}`);
+          failures.push(original ? reason : `第 ${index + 1} 个文件：${reason}`);
         }
       }
       if (!current()) return;
       // Commit once, after all files settle. A bad file never removes existing/good images.
       batchRef.current = null;
+      if (original) {
+        const replacement = added[0];
+        if (!replacement) {
+          reportError(`替换第 ${base.indexOf(original) + 1} 张失败，原片已保留。\n${failures[0]}`, original.id);
+          return;
+        }
+        publish(base.map(item => item === original ? replacement : item),
+          { kind: "replace", oldId: original.id, newId: replacement.id });
+        setSelectedId(replacement.id);
+        closeViewer(false);
+        return;
+      }
       if (added.length) {
         publish([...base, ...added]);
         setSelectedId(added[0].id);
@@ -336,8 +434,8 @@ export default function RadiographUploader({ value, onChange, projections, disab
     const previous = valueRef.current;
     const index = previous.findIndex((item) => item.id === id);
     const next = previous.filter((item) => item.id !== id);
-    const following = next[Math.min(index, next.length - 1)];
-    publish(next);
+    const following = next.find(item => item.id === active?.id) ?? next[Math.min(index, next.length - 1)];
+    publish(next, { kind: "remove", oldId: id });
     setSelectedId(following?.id ?? null);
     closeViewer(false);
     reportError("");
@@ -360,6 +458,7 @@ export default function RadiographUploader({ value, onChange, projections, disab
   function applyCaseAction(action: CaseAction) {
     setCaseAction(null);
     cancelBatch();
+    setUndo(null);
     if (action.kind === "example") onSelectExample?.(action.example);
     else if (onNewCase) onNewCase();
     else clearImages();
@@ -392,7 +491,15 @@ export default function RadiographUploader({ value, onChange, projections, disab
   };
   const full = value.length >= MAX_RADIOGRAPH_IMAGES;
   const importDisabled = disabled || processing || full;
-  const openFilePicker = () => inputRef.current?.click();
+  const retryTarget = value.find(item => item.id === retryId);
+  function openFilePicker() { inputRef.current?.click(); }
+  function openReplacement(original: UploadedRadiograph) {
+    const input = inputRef.current;
+    if (!input || disabled || processing) return;
+    replacementTarget.current = original;
+    input.multiple = false;
+    input.click();
+  }
 
   return (
     <section className={`radiograph-uploader${dragging ? " radiograph-uploader--dragging" : ""}`} aria-label="同次检查影像"
@@ -405,21 +512,38 @@ export default function RadiographUploader({ value, onChange, projections, disab
           <div className="ru-series-title"><h2>影像序列</h2>
             {onNewCase && <button type="button" className="ru-new-case" onClick={() => requestCaseAction({ kind: "new" })}><FolderPlus size={15}/>新建病例</button>}
           </div>
-          <input ref={inputRef} id={`${uid}-files`} type="file" multiple accept={ACCEPTED_FILES.join(",")} className="ru-file-input" tabIndex={-1} aria-label="选择脱敏 X 光图片或 DICOM" disabled={importDisabled} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void addFiles(files); }}/>
+          <input ref={inputRef} id={`${uid}-files`} type="file" multiple accept={ACCEPTED_FILES.join(",")} className="ru-file-input" tabIndex={-1} aria-label="选择脱敏 X 光图片或 DICOM" disabled={disabled || processing} onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? []);
+            const original = replacementTarget.current;
+            replacementTarget.current = null;
+            event.currentTarget.value = "";
+            event.currentTarget.multiple = true;
+            void addFiles(files, original);
+          }}/>
           <button ref={addRef} type="button" className="ru-import" disabled={importDisabled} aria-describedby={full ? `${uid}-capacity` : undefined} onClick={openFilePicker}><Plus size={17}/>{value.length ? "本例补片" : "导入影像"}</button>
           {onSelectExample && active && <button type="button" ref={exampleTriggerRef} className="ru-import ru-change-example" disabled={examplesDisabled || disabled} onClick={() => setExamplesOpen(true)}><Images size={16}/>教学示例</button>}
         </div>
         {full && <p id={`${uid}-capacity`} className="ru-capacity" role="status">已有 {value.length} / {MAX_RADIOGRAPH_IMAGES} 张，删除一张后可继续添加。</p>}
         {value.length > 0 && <ol className="ru-thumbnails" aria-label="已选影像，可切换预览">
-          {value.map((item, index) => <li key={item.id} data-radiograph-id={item.id}>
-            <button type="button" ref={(node) => { if (node) thumbRefs.current.set(item.id, node); else thumbRefs.current.delete(item.id); }} className="ru-thumbnail" aria-pressed={active?.id === item.id} aria-label={`查看第 ${index + 1} 张，${displayProjection(item)}`} title={item.name} onClick={() => setSelectedId(item.id)}>
-              <span className="ru-thumb-image"><img src={item.data} alt=""/></span>
-              <span className="ru-thumb-copy"><strong>{seriesTitle(item, index)}</strong><small>{index + 1} / {value.length}</small></span>
-            </button>
-            <button type="button" className="ru-remove" disabled={disabled} aria-label={`删除第 ${index + 1} 张影像`} title={`删除第 ${index + 1} 张影像`} onClick={() => removeFromSeries(item.id)}><Trash2 size={15}/><span>删除</span></button>
-          </li>)}
+          {value.map((item, index) => {
+            const hasDraft = draftImageIds?.includes(item.id);
+            return <li key={item.id} data-radiograph-id={item.id}>
+              <button type="button" ref={(node) => { if (node) thumbRefs.current.set(item.id, node); else thumbRefs.current.delete(item.id); }}
+                className="ru-thumbnail" aria-pressed={active?.id === item.id}
+                aria-label={`查看第 ${index + 1} 张，${displayProjection(item)}${hasDraft ? "，有草稿" : ""}`}
+                title={item.name} onClick={() => setSelectedId(item.id)}>
+                <span className="ru-thumb-image"><img src={item.data} alt=""/></span>
+                <span className="ru-thumb-copy">
+                  <strong>{seriesTitle(item, index)}</strong>
+                  <small>{index + 1} / {value.length}{hasDraft && <span className="ru-thumb-draft">有稿</span>}</small>
+                </span>
+              </button>
+              <button type="button" className="ru-remove" disabled={disabled} aria-label={`删除第 ${index + 1} 张影像`} title={`删除第 ${index + 1} 张影像`} onClick={() => removeFromSeries(item.id)}><Trash2 size={15}/><span>删除</span></button>
+            </li>;
+          })}
         </ol>}
         <div className="ru-series-actions">
+          {active && <button type="button" className="ru-replace" disabled={disabled || processing} onClick={() => openReplacement(active)}><Replace size={16}/>替换此图</button>}
           {active && <button type="button" disabled={disabled || processing} onClick={() => { setZoomed(true); changePrivacy(true); }}><ShieldCheck size={16}/>{active.redacted ? "继续隐私遮盖" : "隐私遮盖"}</button>}
           <button type="button" onClick={() => setInfoOpen(true)}><Info size={16}/>{active ? "影像信息" : "导入说明"}</button>
         </div>
@@ -445,7 +569,15 @@ export default function RadiographUploader({ value, onChange, projections, disab
         </div>}
         {dragging && <div className="ru-drag-hint"><Upload size={26}/><span>松开以添加到本次检查</span></div>}
         {processing && <div className="ru-processing"><span role="status"><LoaderCircle size={15} className="ru-spinner"/>正在处理 {progress.current} / {progress.total}</span><button type="button" disabled={disabled} onClick={() => { cancelBatch(); setNotice("已取消本批处理。"); addRef.current?.focus(); }}>取消处理</button></div>}
-        {error && <div className="ru-error" role="alert"><AlertCircle size={16}/><p>{error}</p>{!importDisabled && <button type="button" onClick={openFilePicker}>重新选择</button>}<button type="button" aria-label="关闭图片错误提示" onClick={() => reportError("")}><X size={15}/></button></div>}
+        {error && <div className="ru-error" role="alert"><AlertCircle size={16}/><p>{error}</p>
+          {retryTarget && !disabled && !processing ? <button type="button" onClick={() => openReplacement(retryTarget)}>重新选择</button>
+            : !retryId && !importDisabled && <button type="button" onClick={openFilePicker}>重新选择</button>}
+          <button type="button" aria-label="关闭图片错误提示" onClick={() => reportError("")}><X size={15}/></button>
+        </div>}
+        {undo && <div className="ru-undo" role="status">
+          <span>{undo.label}，10 秒内可撤销</span>
+          <button type="button" disabled={disabled || processing || privacy} onClick={restoreImage}><Undo2 size={15}/>撤销</button>
+        </div>}
       </div>
       <span className="ru-sr-only" role="status" aria-live="polite">{notice}</span>
 

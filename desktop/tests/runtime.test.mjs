@@ -24,11 +24,51 @@ test('review requests send no device identifiers or credentials to the pinned ga
   assert.equal(data.reply, '教学测试回复');
 });
 
+test('the desktop sidecar sends physician drafts only to review, including regional follow-ups', async () => {
+  const image = { id: 'image-9', projection: 'PA', data: 'data:image/jpeg;base64,/9j/2Q==' };
+  const physicianDrafts = [{ imageId: image.id, text: 'PRIVATE_VIEW_DRAFT' }, { text: 'PRIVATE_STUDY_DRAFT' }];
+  const material = { mode: 'live', bodyPart: '胸部', images: [image], physicianDrafts };
+  const evidenceGate = { textApplicable: true, imageChecks: [{ id: image.id, ordinaryRadiograph: true, readable: true, matchesRequestedRegion: true }] };
+  const initial = { evidenceGate, applicable: true, summary: '测试', quality: ['合成材料'], findings: [], limitations: ['测试'] };
+  const draftComparison = [{ imageId: image.id, agreements: ['测试'], discrepancies: [], omissions: [] },
+    { agreements: [], discrepancies: [], omissions: [] }];
+  const roles = [];
+  const respond = data => Response.json({ choices: [{ message: { role: 'assistant', content: JSON.stringify(data) } }] });
+  const send = async (url, init) => {
+    const role = new URL(url).searchParams.get('role');
+    roles.push(role);
+    const body = JSON.parse(init.body);
+    const [system, intro] = body.messages;
+    const metadata = JSON.parse(intro.content[0].text.split('\n').at(-1));
+    if (role === 'vision') {
+      assert.doesNotMatch(init.body, /PRIVATE_|physicianDrafts/);
+      if (system.content.includes('STUDY_REVIEW_V1')) return respond({ images: [{
+        id: image.id, projection: image.projection, bodyPart: '胸部', anatomy: '胸部', laterality: '不明',
+        ordinaryRadiograph: true, readable: true, regionMatch: 'match', identification: 'confident', needsConfirmation: false, reason: '测试',
+      }] });
+      return respond(initial);
+    }
+    assert.deepEqual(metadata.physicianDrafts, physicianDrafts);
+    const name = body.tools?.[0].function.name;
+    if (name) return Response.json({ choices: [{ message: { role: 'assistant', content: null,
+      tool_calls: [{ id: name, type: 'function', function: { name, arguments: '{}' } }] } }] });
+    if (system.content.includes('本轮为医生追问')) return respond({ evidenceGate, reply: '圈选回复' });
+    return respond({ ...initial, priorityReview: [], questions: [], differentials: [], draft: '测试',
+      review: { agreements: [], disagreements: [], unresolved: [] }, draftComparison });
+  };
+  const analysis = await execute('analyze', material, noop, send);
+  assert.deepEqual(analysis.report.draftComparison, draftComparison);
+  const chat = await execute('chat', { ...material, messages: input.messages,
+    region: { id: 1, imageId: image.id, x: 0.2, y: 0.2, width: 0.2, height: 0.2 } }, noop, send);
+  assert.equal(chat.reply, '圈选回复');
+  assert.deepEqual(roles, ['vision', 'vision', 'review', 'review', 'review', 'vision', 'vision', 'review']);
+});
+
 test('first read sends the vision role, reports real progress and respects cancellation', async () => {
   const controller = new AbortController();
   const events = [];
-  const { messages, ...analysisInput } = input;
-  await assert.rejects(execute('analyze', analysisInput, p => events.push(p), async (url, init) => {
+  const { mode, bodyPart, observations } = input;
+  await assert.rejects(execute('analyze', { mode, bodyPart, observations }, p => events.push(p), async (url, init) => {
     assert.equal(url, gateway + '/v1/chat/completions?role=vision');
     assert.equal(JSON.parse(init.body).model, 'qwen3.8-max');
     controller.abort();

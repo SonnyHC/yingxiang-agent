@@ -1,0 +1,179 @@
+.physician-editor .studio-panel-content {
+  padding: 18px var(--studio-gutter);
+  overflow-y: auto;
+}
+.physician-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--studio-inset);
+  border-radius: 10px;
+  margin-bottom: 24px;
+}
+.physician-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  min-height: 36px;
+  gap: 4px;
+  padding-inline: 4px;
+  border-radius: 7px;
+  color: var(--studio-secondary);
+  font-size: 14px;
+}
+.physician-tabs button[aria-pressed="true"] {
+  background: var(--studio-raised);
+  color: var(--studio-ink);
+  box-shadow: 0 1px 4px #0003;
+}
+.physician-tabs i {
+  width: 5px;
+  height: 5px;
+  background: var(--studio-accent);
+  border-radius: 50%;
+}
+.physician-title,
+.physician-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.physician-title label {
+  font-size: 16px;
+  font-weight: 600;
+}
+.physician-title span,
+.physician-options span {
+  color: var(--studio-muted);
+  font-size: 13px;
+}
+.physician-editor textarea {
+  display: block;
+  width: 100%;
+  padding: 13px 14px;
+  margin: 10px 0;
+  height: clamp(154px, 35dvh, 400px);
+  resize: vertical;
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--studio-ink);
+  background: var(--studio-inset);
+  border: 1px solid var(--studio-control);
+  border-radius: 10px;
+}
+.physician-editor textarea:focus {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 1px;
+}
+.physician-options {
+  font-size: 14px;
+}
+.physician-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+}
+.physician-options input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--studio-accent);
+}
+.physician-options [data-over="true"] {
+  color: var(--color-error);
+}
+.physician-editor .physician-hold,
+.physician-transfer {
+  padding: 12px;
+  margin-block: 10px;
+  background: var(--studio-inset);
+  color: var(--studio-secondary);
+  border-radius: 8px;
+}
+.physician-transfer p {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 130px;
+  overflow: auto;
+}
+.physician-transfer button,
+.physician-hold button,
+.physician-restore {
+  color: var(--studio-accent);
+  padding: 3px;
+}
+.physician-attachments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 9px;
+  font-size: 13px;
+  color: var(--studio-secondary);
+  max-height: 105px;
+  overflow: auto;
+}
+.physician-attachments > span,
+.physician-attachments button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+.physician-attachments > span[data-off] {
+  border-radius: 7px;
+  gap: 0;
+  background: var(--studio-tint);
+  color: var(--studio-accent);
+}
+.physician-attachments > span[data-off="true"] {
+  background: var(--studio-inset);
+  color: var(--studio-secondary);
+}
+.physician-attachments button {
+  padding: 2px 7px;
+  border-radius: 7px;
+}
+.physician-attachments button + button {
+  padding-left: 3px;
+}
+.physician-attachments button:hover,
+.physician-tabs button:hover {
+  background: var(--studio-raised);
+}
+.reading-chat-tools {
+  gap: 8px;
+}
+@media (max-height: 530px) {
+  .physician-attachments {
+    max-height: 40px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .physician-attachments > span {
+    flex-shrink: 0;
+  }
+}
+.physician-sent {
+  margin-block: 6px;
+  font-size: 14px;
+}
+.physician-sent summary {
+  cursor: pointer;
+}
+.physician-sent div {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.physician-sent p {
+  white-space: pre-wrap;
+}
+
+@media (max-height: 640px) {
+  .physician-editor .studio-panel-content { padding-block: 11px; }
+  .physician-editor textarea { height: clamp(120px, 29dvh, 186px); }
+  .physician-tabs { margin-bottom: 12px; }
+}

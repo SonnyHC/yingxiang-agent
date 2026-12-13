@@ -1,5 +1,5 @@
 import { resolvePublicExamples } from '@/lib/resolve-public-examples';
-import { analyzeSchema, validateDemoInput, validateLiveInput } from '@/lib/validation';
+import { analyzeSchema, physicianDraftError, validateDemoInput, validateLiveInput } from '@/lib/validation';
 import { demoAnalysis } from '@/lib/demo';
 import { runAgent } from '@/lib/agent';
 import { acquire, analysisApiError, config, json, readBody } from '@/lib/server';
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     try {
       if (scope.signal.aborted) throw abortError(scope.signal);
       const parsed = analyzeSchema.safeParse(resolvePublicExamples(await abortable(readBody(request), scope.signal)));
-      if (!parsed.success) return { error: '输入字段格式有误，请核对检查部位、侧别、图片数量与体位。', status: 400 };
+      if (!parsed.success) return { error: physicianDraftError(parsed.error) || '输入字段格式有误，请核对检查部位、侧别、图片数量与体位。', status: 400 };
       const input = parsed.data;
       if (input.mode === 'demo') {
         validateDemoInput(input);

@@ -285,6 +285,9 @@ test('prior answers stay read-only after a correction and a new analysis', async
   await feed.getByText('测试回答3', { exact: true }).waitFor();
   const old = feed.locator('.reading-chat-answer').filter({ hasText: '测试回答1' });
   assert.match(await old.innerText(), /历史回复/);
+  await button('查看上次分析').click();
+  assert.match(await page.locator('#findings-panel').innerText(), /下方为上次分析/);
+  await button('返回阅片助手').click();
   assert.equal(await button('加入报告草稿').count(), 1);
   assert.doesNotMatch(JSON.stringify(requests.chats.at(-1).messages), /第一次提问|测试回答1/);
   await button('加入报告草稿').click();

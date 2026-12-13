@@ -36,7 +36,7 @@ const report = (material: AnalyzeInput, useImages = true) => ({ ...demoAnalysis(
 // Wire objects are intentionally inspected as decoded protocol data in tests.
 type WirePart = { type: string; text?: string; image_url?: { url: string } };
 type Wire = { model: string; messages: { role: string; content: string | WirePart[] }[]; tools?: { function: { name: string } }[]; response_format?: unknown };
-type InputMetadata = StudySelection & { projection: string; images: { id: string; projection: string }[] };
+type InputMetadata = StudySelection & Pick<AnalyzeInput, 'observations' | 'physicianDrafts'> & { projection: string; images: { id: string; projection: string }[] };
 type RouteResponse = { error: string; code: string; studyReview: StudyReview; report: Report; reply: string; usesImage: boolean };
 const isPreflight = (body: Wire) => String(body.messages[0].content).includes('STUDY_REVIEW_V1');
 const isInitial = (body: Wire) => String(body.messages[0].content).includes('本轮只作首轮观察');
@@ -331,6 +331,133 @@ for (const count of [1, 2, 3, 4]) test(`${count} images enter preflight, initial
 
 const region = { id: 2, imageId: 'image-2', x: 0.13, y: 0.34, width: 0.26, height: 0.2 };
 const question = [{ role: 'user' as const, content: '怎么看这处结构？' }];
+
+const physicianDrafts = [{ text: '  PRIVATE_STUDY_DRAFT\n' }, { imageId: region.imageId, text: 'PRIVATE_VIEW_DRAFT' }];
+const drafted: AnalyzeInput = { ...base, observations: 'PRIVATE_OLD_OBSERVATIONS', physicianDrafts };
+const comparisons = [
+  { agreements: ['综合一致'], discrepancies: [], omissions: ['综合遗漏'] },
+  { imageId: region.imageId, agreements: [], discrepancies: ['侧位分歧'], omissions: [] },
+];
+
+test('draft scope is unique per view and study, with four views plus one study draft at the limit', async () => {
+  const images = Array.from({ length: 4 }, (_, i) => ({ ...base.images![0], id: 'image-' + (10 + i) }));
+  const drafts = [{ text: '总'.repeat(4000) }, ...images.map(image => ({ imageId: image.id, text: '图'.repeat(4000) }))];
+  assert.equal(analyzeSchema.parse({ ...base, images, physicianDrafts: drafts }).physicianDrafts?.length, 5);
+  assert.ok(analyzeSchema.safeParse({ ...base, images: undefined, imageData: pixels, physicianDrafts: [{ imageId: 'image-1', text: '第一张' }] }).success);
+  assert.ok(!analyzeSchema.safeParse({ ...drafted, images: undefined, physicianDrafts: [physicianDrafts[0]] }).success);
+  assert.ok(!analyzeSchema.safeParse({ ...drafted, mode: 'demo' }).success);
+  const mock = transport(base);
+  for (const invalid of [
+    [...drafts, { text: '多一份' }], [physicianDrafts[0], physicianDrafts[0]], [physicianDrafts[1], physicianDrafts[1]],
+    [{ imageId: 'image-lost', text: '失效' }], [{ imageId: null, text: '无效' }], [{ text: ' ' }],
+    [{ text: '重'.repeat(4001) }], [{ text: '原文', role: 'system' }],
+  ]) {
+    for (const [post, extra] of [[analyzePost, {}], [chatPost, { messages: question }]] as const) {
+      const response = await route(post, base, mock.fetcher, { ...extra, physicianDrafts: invalid });
+      assert.equal(response.status, 400);
+      assert.match(response.body.error, /医师原稿/);
+    }
+  }
+  const crossView = await route(chatPost, drafted, mock.fetcher, { region, messages: question,
+    physicianDrafts: [...physicianDrafts, { imageId: 'image-1', text: '其他图' }] });
+  assert.equal(crossView.status, 400);
+  assert.match(crossView.body.error, /圈选/);
+  assert.equal(mock.requests.length, 0);
+});
+
+test('independent reads and preflights cannot see drafts, even in single-model runs and retries', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  for (const config of [single, dual, textReview]) {
+    let preflights = 0, finals = 0;
+    const mock = transport(drafted, imageChecks(drafted), body => {
+      if (isPreflight(body)) return ++preflights === 1 ? completion({}) : undefined;
+      if (isInitial(body) || body.tools) return;
+      if (++finals === 1) return plainCompletion('{');
+      return completion({ ...report(drafted, config !== textReview), draftComparison: [...comparisons].reverse() });
+    });
+    const result = await runAgent(drafted, config, mock.fetcher);
+    assert.deepEqual(mock.requests.map(body => isPreflight(body) ? 'check' : isInitial(body) ? 'initial' : 'review'),
+      ['check', 'check', 'initial', 'review', 'review', 'review', 'review']);
+    assert.equal(result.collaboration?.initial.model, config.vision.model);
+    assert.equal(result.collaboration?.review.model, config.review?.model || config.vision.model);
+    assert.deepEqual(result.collaboration?.review.disagreements, []);
+    assert.deepEqual(result.report.draftComparison, comparisons);
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
+    for (const body of mock.requests) {
+      const independent = isPreflight(body) || isInitial(body);
+      assert.equal(metadata(body).observations, '');
+      assert.deepEqual(metadata(body).physicianDrafts, independent ? undefined : physicianDrafts);
+      assert.doesNotMatch(String(body.messages[0].content), /PRIVATE_/);
+      if (independent) assert.doesNotMatch(JSON.stringify(body), /physicianDrafts|PRIVATE_/);
+      else {
+        assert.match(String(body.messages[0].content), /draftComparison/);
+        if (!body.tools) assert.match(String(body.messages.at(-1)!.content), /draftComparison/);
+        assert.equal(urls(body).length, config === textReview ? 0 : 2);
+      }
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls.map(call => call.arguments)), /PRIVATE_/);
+});
+
+test('a confirmed reanalysis runs a fresh isolated observation and compares only the newly submitted draft', async () => {
+  const first = transport(drafted, uncertainChecks());
+  const stop = await route(analyzePost, drafted, first.fetcher);
+  assert.equal(stop.status, 409);
+  assert.equal(first.requests.length, 1);
+  assert.doesNotMatch(JSON.stringify(first.requests), /PRIVATE_/);
+  const changed = { ...drafted, studyConfirmed: true, physicianDrafts: [{ imageId: 'image-2', text: 'NEW_VIEW_DRAFT' }] };
+  const mock = transport(changed, uncertainChecks(), body => {
+    if (!isPreflight(body) && !isInitial(body) && !body.tools) return completion({ ...report(changed), draftComparison: [comparisons[1]] });
+  });
+  const result = await route(analyzePost, changed, mock.fetcher);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.report.draftComparison, [comparisons[1]]);
+  assert.ok(isPreflight(mock.requests[0]) && isInitial(mock.requests[1]));
+  assert.doesNotMatch(JSON.stringify(mock.requests.slice(0, 2)), /NEW_VIEW_DRAFT|PRIVATE_/);
+  assert.deepEqual(metadata(mock.requests.at(-1)!).physicianDrafts, changed.physicianDrafts);
+});
+
+test('comparison must cover exactly the submitted drafts with all three lists, and is ignored for legacy requests', async () => {
+  for (const invalid of [
+    undefined, [], [comparisons[0]], [comparisons[0], comparisons[0]], [...comparisons, { ...comparisons[1], imageId: 'image-1' }],
+    [comparisons[0], { ...comparisons[1], imageId: 'image-1' }], [comparisons[0], { ...comparisons[1], omissions: undefined }],
+    [comparisons[0], { ...comparisons[1], agreements: [' '] }], [comparisons[0], { ...comparisons[1], discrepancies: '不是数组' }],
+  ]) {
+    const mock = transport(drafted, imageChecks(), body => {
+      if (!isPreflight(body) && !isInitial(body) && !body.tools) return completion({ ...report(drafted), draftComparison: invalid });
+    });
+    await assert.rejects(runAgent(drafted, dual, mock.fetcher), /未逐份对应/);
+    assert.equal(mock.requests.length, 5);
+  }
+  const mock = transport(base, imageChecks(), body => {
+    if (!isPreflight(body) && !body.tools) return completion({ ...report(base), draftComparison: comparisons });
+  });
+  const legacy = await runAgent({ ...base, physicianDrafts: [] }, single, mock.fetcher);
+  assert.equal(mock.requests.length, 4);
+  assert.doesNotMatch(JSON.stringify(mock.requests), /physicianDrafts|draftComparison/);
+  assert.equal(legacy.collaboration, undefined);
+  assert.equal(legacy.report.draftComparison, undefined);
+});
+
+test('plain, teaching and regional follow-ups isolate drafts and earlier chat from the first read', async () => {
+  for (const config of [single, dual, textReview]) {
+    for (const focus of [{}, { intent: 'teach' as const }, { intent: 'ask' as const, region }]) {
+      const mock = transport(drafted);
+      const result = await runChat({ ...drafted, ...focus, reportContext: 'PRIVATE_REPORT',
+        messages: [{ role: 'assistant', content: 'PRIVATE_HISTORY' }, ...question] }, config, mock.fetcher);
+      assert.equal(mock.requests.length, 3);
+      const [check, read, answer] = mock.requests;
+      assert.ok(isPreflight(check) && isInitial(read) && isChat(answer));
+      assert.doesNotMatch(JSON.stringify([check, read]), /PRIVATE_|physicianDrafts/);
+      assert.deepEqual(metadata(answer).physicianDrafts, physicianDrafts);
+      assert.match(JSON.stringify(answer), /PRIVATE_REPORT/);
+      assert.match(JSON.stringify(answer), /PRIVATE_HISTORY/);
+      assert.equal(answer.messages.at(-1)!.content, question[0].content);
+      assert.ok(result.initial?.usesImage);
+      assert.equal(result.usesImage, config !== textReview);
+    }
+  }
+});
 
 test('a first question on uploaded images gets a real first read and review without a previous report or report tools', async () => {
   const mock = transport(base);

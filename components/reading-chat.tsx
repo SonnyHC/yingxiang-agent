@@ -2,9 +2,10 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import {
-  ArrowUp, Blend, Check, ChevronDown, FilePlus2, FileText,
+  ArrowUp, Blend, Check, ChevronDown, FilePenLine, FilePlus2, FileText,
   LocateFixed, Plus, Scan, X,
 } from "lucide-react";
+import type { PhysicianDraft } from "@/lib/contracts";
 import type { ImageRegion } from "@/lib/region-selection";
 import "./reading-chat.css";
 
@@ -23,6 +24,9 @@ export type ReadingMessage = {
   analysisSummary?: boolean;
   caseSubmission?: boolean;
   unanswered?: boolean;
+  physicianDrafts?: PhysicianDraft[];
+  historyOmitted?: boolean;
+  attached?: {label: string; text: string}[];
 };
 
 type Props = {
@@ -36,6 +40,8 @@ type Props = {
   onInput: (s: string) => void;
   onSend: () => void;
   onSelectRegion: () => void;
+  onWriteDraft: () => void;
+  attachments: ReactNode;
   uploadHint: "局部分析" | "上传影像" | null;
   onExample: () => void;
   onClearRegion: () => void;
@@ -74,6 +80,10 @@ function Question({ message, onLocate, onEditHistory, busy }: {
         {message.caseSubmission && <small>已发送病例资料</small>}
         {region && <small>{imageIndex && `图 ${imageIndex} · `}圈选区域</small>}
         <p>{content}</p>
+        {!!message.attached?.length && <details className="physician-sent">
+          <summary>已附医师草稿 · {message.attached.length} 份</summary>
+          {message.attached.map(item=><div key={item.label}><strong>{item.label}</strong><p>{item.text}</p></div>)}
+        </details>}
         {message.caseSubmission && <button type="button" onClick={onEditHistory} disabled={busy} className="reading-edit-history">编辑病史</button>}
       </div>
     </div>
@@ -102,7 +112,7 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
       <p>{message.content}</p>
       {review && (
         <details className="reading-chat-review" open>
-          <summary><Blend size="1.25em" aria-hidden />双模型复核<ChevronDown size="1.15em" aria-hidden /></summary>
+          <summary><Blend size="1.25em" aria-hidden />两轮复核<ChevronDown size="1.15em" aria-hidden /></summary>
           <dl>
             <div><dt>初读</dt><dd>{review.initial}</dd></div>
             <div><dt>复核</dt><dd>{review.review}</dd></div>
@@ -129,7 +139,7 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
 }
 
 export function ReadingChat({
-  messages, region, imageIndex, input, composingHistory, historySent, onEditHistory, onInput, onSend, onSelectRegion, uploadHint,
+  messages, region, imageIndex, input, composingHistory, historySent, onEditHistory, onInput, onSend, onSelectRegion, onWriteDraft, attachments, uploadHint,
   onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, atCapacity, connection, submissionBlocked, children,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
@@ -182,8 +192,10 @@ export function ReadingChat({
         {connection}
         <div className="reading-chat-tools" role="group" aria-label="阅片操作">
           <button type="button" onClick={onSelectRegion} disabled={busy} title="在原片上圈选区域并提问"><LocateFixed size="1.3em" aria-hidden />局部分析</button>
+          {hasImages && <button type="button" onClick={onWriteDraft}><FilePenLine size="1.25em" aria-hidden />写草稿</button>}
           {input.length >= limit * .9 && <LengthHint value={input} limit={limit}/>}
         </div>
+        {attachments}
         <form className="reading-chat-form" onSubmit={(event) => { event.preventDefault(); if (canSend) onSend(); }}>
           {region && (
             <div className="reading-chat-chip">

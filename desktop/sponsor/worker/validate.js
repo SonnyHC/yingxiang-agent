@@ -38,9 +38,10 @@ function parseMaterial(message) {
   check(message.role === 'user' && Array.isArray(message.content));
   const [intro, ...parts] = message.content;
   ownKeys(intro, ['type','text']);
-  check(intro.type === 'text' && string(intro.text, 65536) && intro.text.startsWith(inputLead));
+  // Includes JSON escaping of up to 5 x 4,000 draft characters.
+  check(intro.type === 'text' && string(intro.text, 200000) && intro.text.startsWith(inputLead));
   const m = JSON.parse(intro.text.slice(inputLead.length));
-  ownKeys(m,['bodyPart','anatomy','laterality','projection','clinicalContext','observations','question','hasImage','imageCount','images','providedImages']);
+  ownKeys(m,['bodyPart','anatomy','laterality','projection','clinicalContext','observations','question','hasImage','imageCount','images','providedImages'],['physicianDrafts']);
   check(Object.hasOwn(policy.profiles,m.bodyPart) && string(m.projection,40) && string(m.anatomy,40,1));
   const profile = policy.profiles[m.bodyPart];
   check(profile.custom || m.anatomy === '不明' || profile.anatomies.includes(m.anatomy));
@@ -66,6 +67,17 @@ function parseMaterial(message) {
     imageBytes += payload.length/4*3 - (payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0);
     check(imageBytes <= 8*1024*1024 && atob(payload.slice(-8)).endsWith('\xff\xd9'));
   }
+  if (Object.hasOwn(m,'physicianDrafts')) {
+    const drafts = m.physicianDrafts;
+    check(m.hasImage && m.observations === '' && Array.isArray(drafts) && drafts.length > 0 && drafts.length <= ids.size + 1);
+    const seen = new Set();
+    for (const draft of drafts) {
+      ownKeys(draft,['text'],['imageId']);
+      check(string(draft.text,4000,1) && draft.text.trim() && !seen.has(draft.imageId));
+      check(draft.imageId === undefined || ids.has(draft.imageId));
+      seen.add(draft.imageId);
+    }
+  } else check(intro.text.length <= 65536);
   return m;
 }
 
@@ -74,7 +86,7 @@ function finalOrCorrection(text, material) {
   const ids = material.images.map(view => view.id);
   const gate = { evidenceGate: { textApplicable: true, imageChecks: ids.map(id => ({id,ordinaryRadiograph:true,matchesRequestedRegion:true,readable:true})) } };
   const canonical = text.replace(JSON.stringify(gate), '【证据门】');
-  return policy.finalInstructions.includes(canonical);
+  return (material.physicianDrafts ? policy.draftFinalInstructions : policy.finalInstructions).includes(canonical);
 }
 
 function reportHistory(rest, material, body) {
@@ -146,7 +158,11 @@ export async function validateRequest(body, role) {
   ownKeys(system,['role','content']); check(system.role === 'system' && string(system.content,16000,1));
   const material = parseMaterial(input), profile = policy.profiles[material.bodyPart];
   check(!/【(?:检查|视图|重点|证据门)】/.test(system.content));
-  const stage = policy.systems[await digest(normalizedPrompt(system.content, material, profile))];
+  // Match a separate pair of review prompts for drafts. Legacy clients keep
+  // their exact original workflow, including final JSON correction requests.
+  if (material.physicianDrafts) check(!vision);
+  const systems = material.physicianDrafts ? policy.draftSystems : policy.systems;
+  const stage = systems[await digest(normalizedPrompt(system.content, material, profile))];
   check(stage && (vision ? ['preflight','observe'] : ['report','chat']).includes(stage));
   if (stage !== 'preflight') check(material.bodyPart !== '部位不明');
   if (stage !== 'report') {

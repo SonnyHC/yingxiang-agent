@@ -55,13 +55,23 @@
 .ru-thumbnail[aria-pressed="true"] .ru-thumb-image { border-color: var(--ru-accent); }
 .ru-thumb-copy { display: grid; align-content: center; gap: 2px; min-width: 0; }
 .ru-thumb-copy strong { overflow-wrap: anywhere; color: var(--ru-text); font-size: 13px; font-weight: 550; line-height: 1.5; }
-.ru-thumb-copy small { color: var(--ru-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ru-thumb-copy small { display: flex; flex-wrap: wrap; gap: 2px 5px; align-items: center; color: var(--ru-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ru-thumb-draft { color: var(--ru-accent); font-weight: 600; white-space: nowrap; }
 .ru-series-actions { display: grid; gap: 3px; margin-top: auto; }
 .ru-series-actions button {
   display: flex; align-items: center; gap: 8px; min-height: 33px; padding: 5px 4px;
   background: transparent; border: 0; border-radius: 5px; color: var(--ru-muted); text-align: left; font-size: 12px;
 }
 .ru-stage { position: relative; display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; background: #070809; color: #f4f4f5; }
+.ru-undo {
+  flex: none; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 2px 6px; background: var(--ru-sidebar); color: var(--ru-text); font-size: 12px; line-height: 1.4;
+}
+.ru-undo button {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  min-height: 32px; padding: 3px 8px; border-radius: 5px; background: transparent; color: var(--ru-accent);
+}
+.ru-undo button:hover:not(:disabled) { background: var(--ru-hover); }
 .ru-film-header { position: absolute; z-index: 2; inset: 12px 14px auto; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
 .ru-film-header > div { display: grid; gap: 1px; color: #f1f1f4; font-size: 13px; line-height: 1.45; text-shadow: 0 1px 5px #000, 0 1px 2px #000; }
 .ru-film-header strong { font-weight: 550; }
@@ -143,17 +153,22 @@
   .ru-sheet .ec-select:hover:not(:disabled) { background: var(--ru-hover); }
 }
 @media (hover: none) { .ru-film-header button { opacity: 1; } }
-@media (max-width: 1100px) { .ru-thumbnails .ru-remove span { display: none; } }
+@media (max-width: 1250px) { .ru-thumbnails .ru-remove span { display: none; } }
+@media (min-width: 701px) and (max-width: 1250px) {
+  .ru-series { padding-inline: 11px; }
+  .ru-thumbnail { gap: 5px; }
+  .ru-thumb-copy strong { font-size: 12px; }
+}
 @media (max-width: 700px) {
   .radiograph-uploader { grid-template-columns: 1fr; grid-template-rows: auto minmax(250px, 1fr); }
   .ru-series { display: flex; flex-flow: row wrap; align-items: center; gap: 5px 14px; padding: 6px 12px; border-right: 0; border-bottom: 1px solid var(--ru-line); max-height: min(165px, 38dvh); overflow: auto; }
-  .ru-series-head { display: flex; align-items: center; gap: clamp(5px, 2.4vw, 12px); }
+  .ru-series-head { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(5px, 2.4vw, 12px); }
   .ru-capacity { margin: 0; order: 2; }
   .ru-series-title { gap: 4px; }
   .ru-series-title:has(.ru-new-case) h2 { display: none; }
   .ru-series-head h2 { font-size: 13px; }
   .ru-series .ru-import { padding: 5px 8px; }
-  .ru-series-actions { display: flex; margin: 0 0 0 auto; gap: 2px; }
+  .ru-series-actions { display: flex; flex-wrap: wrap; margin: 0 0 0 auto; gap: 2px; }
   .ru-series-actions button { gap: 4px; padding-inline: 4px; font-size: 11px; }
   .ru-thumbnails { order: 3; display: flex; min-width: 0; flex-basis: 100%; gap: 10px; overflow: auto; }
   .ru-thumbnails li { flex: none; }

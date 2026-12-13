@@ -49,6 +49,36 @@
   font-variant-numeric: tabular-nums;
 }
 .report-time { margin-bottom: 12px; }
+.report-original summary, .draft-comparison summary {
+  padding-block: 6px;
+  color: var(--studio-accent);
+  cursor: pointer;
+}
+.report-original summary:hover, .draft-comparison summary:hover { color: var(--studio-accent-hover); }
+.report-original > div, .report-original > p { margin: 4px 0 10px; }
+.report-original strong { color: var(--studio-muted); font-size: 13px; }
+.studio-draft-preview .report-original p { white-space: pre-wrap; }
+.draft-comparison { margin-top: 16px; font-size: 14px; line-height: 1.65; }
+.draft-comparison h4 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--studio-ink); }
+.draft-comparison > div { padding-block: 6px; }
+.draft-comparison span, .report-revision span { margin-inline-start: 8px; color: var(--studio-secondary); font-size: 13px; }
+.draft-comparison dl { margin: 0 0 8px; }
+.draft-comparison dl > div {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 4px;
+}
+.draft-comparison dt { color: var(--studio-secondary); }
+.draft-comparison dd, .draft-comparison ul { padding: 0; margin: 0; }
+.draft-comparison li { list-style: none; white-space: pre-wrap; }
+.draft-comparison li + li { margin-top: 5px; }
+.report-revision {
+  margin: 14px 0 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--studio-rule);
+  color: var(--studio-accent);
+}
 .review-checkbox + .report-time { margin: 4px 0 0; }
 .studio-review-list small { white-space: nowrap; margin-inline-start: 6px; }
 .studio-panel-footer :is(.report-save-note, .draft-export-error) {

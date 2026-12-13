@@ -215,29 +215,20 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   border-bottom: 1px solid var(--studio-rule);
 }
 .reading-header h2 { flex: 1; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
-.reading-header > button, .reading-more summary {
+.reading-header > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; padding: 0 12px; border-radius: 7px;
   color: inherit; background: transparent; font-size: 14px; cursor: pointer;
+  border: 1px solid var(--studio-control);
 }
-.reading-header > button { border: 1px solid var(--studio-control); }
 .reading-draft-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--studio-accent); }
-.reading-more { position: relative; display: flex; }
-.reading-more summary { padding: 0 5px; width: 32px; list-style: none; }
-.reading-more summary::-webkit-details-marker { display: none; }
-.reading-more > div {
-  position: absolute; top: 100%; right: 0; z-index: 6;
-  width: 135px; padding: 4px; border: 1px solid var(--studio-rule); border-radius: 9px;
-  background: var(--studio-inset); box-shadow: 0 6px 24px var(--color-dialog-shadow);
-}
-.reading-more button { width: 100%; padding: 7px 12px; color: inherit; background: transparent; text-align: left; border-radius: 5px; }
 .reading-case, .reading-back {
   padding: 9px var(--studio-gutter); min-height: 40px;
   border-bottom: 1px solid var(--studio-rule); font-size: 14px;
 }
 .reading-case { justify-content: space-between; color: var(--studio-secondary); text-align: left; }
 .reading-case > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.reading-header :is(button,summary):hover, .reading-case:hover, .reading-back:hover { background: var(--studio-inset); }
+.reading-header button:hover, .reading-case:hover, .reading-back:hover { background: var(--studio-inset); }
 .reading-back, .reading-wait > button { color: var(--studio-accent); gap: 4px; }
 .reading-notice, .reading-wait { font-size: 13px; color: var(--studio-secondary); }
 .reading-wait > button { margin-left: auto; white-space: nowrap; }
@@ -454,7 +445,7 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
 .studio-workbench .reading-chat-compose button[type="submit"]:disabled {
   background: var(--studio-rule); color: var(--color-disabled-ink); opacity: 1;
 }
-.studio-workbench :is(.reading-more button, .model-workflow-summary):hover { background: var(--studio-raised); }
+.studio-workbench .model-workflow-summary:hover { background: var(--studio-raised); }
 .studio-workbench .help-privacy { background: var(--studio-bg); }
 .studio-workbench .study-request-error, .studio-title-actions [role="alert"] {
   border-color: var(--studio-rule); color: var(--color-error); background: var(--color-error-soft);

@@ -1,6 +1,6 @@
 import type { UploadedRadiograph } from "@/components/radiograph-uploader";
 import type { ReadingMessage } from "@/components/reading-chat";
-import type { AnalyzeInput, ResolvedStudy } from "@/lib/contracts";
+import type { AnalyzeInput, DraftComparison, PhysicianDraft, ResolvedStudy } from "@/lib/contracts";
 import { EMPTY_DRAFT, joinDraft, splitDraft, type DraftSections, type ReportDocument } from "@/lib/report-draft";
 import type { Analysis } from "./workbench-client";
 
@@ -13,7 +13,7 @@ export type ReportVersion = {
   analysis?: Analysis;
   study: ResolvedStudy;
   images: ImageRecord[];
-  input: Pick<AnalyzeInput, "clinicalContext" | "observations" | "question" | "studyConfirmed">;
+  input: Pick<AnalyzeInput, "clinicalContext" | "observations" | "physicianDrafts" | "question" | "studyConfirmed">;
   sections: DraftSections;
   additions: Addition[];
   priorities: string[];
@@ -36,7 +36,10 @@ function snapshot(number: number, input: AnalyzeInput, images: UploadedRadiograp
       id, width, height, redacted, sourceFormat,
       projection: resolved.images.find(view => view.id === id)?.projection ?? projection,
     })),
-    input: { clinicalContext: input.clinicalContext, observations: input.observations, question: input.question, studyConfirmed: input.studyConfirmed },
+    input: {
+      clinicalContext: input.clinicalContext, observations: input.observations, question: input.question,
+      studyConfirmed: input.studyConfirmed, physicianDrafts: input.physicianDrafts?.map(draft => ({ ...draft })),
+    },
     additions: [], checked: [], reviewed: false, stale: false, modified: false,
   };
 }
@@ -46,7 +49,7 @@ export function analysisVersion(number: number, input: AnalyzeInput, images: Upl
   const sections = splitDraft(analysis.report.draft);
   const next: ReportVersion = {
     ...snapshot(number, input, images, analysis.study),
-    analysis, sections, priorities, generatedAt: analysis.generatedAt,
+    analysis: structuredClone(analysis), sections, priorities, generatedAt: analysis.generatedAt,
   };
   // Only an initial, same-input chat draft can be carried into the first analysis.
   if (!previous || previous.stale || previous.analysis) return next;
@@ -131,6 +134,23 @@ export function versionLabel(v: ReportVersion) {
   return [`第 ${v.number} 版`, !v.analysis ? "对话整理" : v.modified ? "人工修改" : "分析稿", v.stale && "已过期"].filter(Boolean).join(" · ");
 }
 
+// Use the submission order, even when the model returns its comparisons in a different order.
+export function draftRows(images: { id: string }[], drafts?: PhysicianDraft[], comparisons?: DraftComparison[]) {
+  return [...images.map(image => image.id), undefined].flatMap((imageId, index) => {
+    const draft = drafts?.find(item => item.imageId === imageId);
+    if (!draft) return [];
+    const result = comparisons?.find(item => item.imageId === imageId);
+    const groups = result ? [
+      { label: "一致", items: result.agreements },
+      { label: "分歧", items: result.discrepancies },
+      { label: "可能遗漏", items: result.omissions },
+    ].filter(group => group.items.length) : [];
+    const note = !result ? "本次未返回对照结果。" : !result.discrepancies.length && !result.omissions.length
+      ? "未列出分歧或可能遗漏。" : "";
+    return [{ label: imageId === undefined ? "综合稿" : `图 ${index + 1}`, text: draft.text, groups, note }];
+  });
+}
+
 function checkLabels(v: ReportVersion) {
   return v.priorities.map(item => `[${v.checked.includes(item) ? "已核对" : "待核对"}] ${item}`);
 }
@@ -161,6 +181,7 @@ export function reportText(v: ReportVersion) {
   const report = analysis?.report;
   const trace = analysis?.collaboration;
   const hasImages = images.length > 0;
+  const drafts = draftRows(images, input.physicianDrafts, report?.draftComparison);
   const models = [...new Set(v.additions.map(note => note.model).filter(Boolean))];
   const lines = [
     "普通 X 光辅助阅片记录", "阅片搭子 · 教学科研原型", "",
@@ -176,9 +197,25 @@ export function reportText(v: ReportVersion) {
     ...images.map((image, i) => `影像 ${i + 1}（${image.id}）：${projectionLabel(image.projection)}，处理尺寸 ${image.width} × ${image.height} px${image.sourceFormat === "dicom" ? "，DICOM 在本地解码并重绘为 JPEG" : ""}${image.redacted ? "，已应用本地遮盖" : ""}`),
     `人工复核状态：${v.stale ? "检查资料已变更，此版本已过期" : v.reviewed ? "用户已勾选人工复核（非医师签署）" : "尚未人工复核"}`,
     "", "【本次提交的资料】", `症状与病史：${input.clinicalContext || "未填写"}`,
-    `医师初步所见：${input.observations || "未填写"}`, `需重点关注的问题：${input.question || "未填写"}`,
-    "", "【报告草稿】", joinDraft(v.sections),
+    `需重点关注的问题：${input.question || "未填写"}`,
   ];
+  if (input.observations) lines.push("", hasImages ? "【医师初步所见】" : "【医师原稿】", input.observations);
+  if (drafts.length) {
+    lines.push("", "【医师原稿】");
+    for (const row of drafts) lines.push(row.label, row.text);
+  }
+  if (report) {
+    lines.push("", "【AI 初稿】", report.draft);
+    if (drafts.length) {
+      lines.push("", "【医师原稿与 AI 初稿对照】");
+      for (const row of drafts) {
+        lines.push(row.label);
+        for (const group of row.groups) lines.push(group.label, ...group.items.map(item => "· " + item));
+        if (row.note) lines.push(row.note);
+      }
+    }
+  }
+  lines.push("", "【医师修订稿】", joinDraft(v.sections) || "正文已清空");
   if (v.additions.length) lines.push("", "【已采纳回复的来源】", ...v.additions.map((note, index) =>
     `${index + 1}. ${note.model || "阅片助手"} · ${note.edited ? "人工已编辑" : "已采纳"} · 影像所见第 ${note.start + 1}–${note.end} 字`));
   if (trace) {

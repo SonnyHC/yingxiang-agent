@@ -1,8 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, Download, LoaderCircle, Pencil } from "lucide-react";
-import { LengthHint } from "@/components/reading-chat";
+import { ArrowRight, Check, Download, LoaderCircle, Pencil } from "lucide-react";
 import ReportDraftEditor from "@/components/report-draft-editor";
 import type { UploadedRadiograph } from "@/components/radiograph-uploader";
 import type { ReadingMessage } from "@/components/reading-chat";
@@ -10,8 +9,9 @@ import type { AnalyzeInput, ResolvedStudy } from "@/lib/contracts";
 import type { SaveReportFile } from "@/lib/report-file";
 import { DRAFT_LABELS, joinDraft, type DraftSections } from "@/lib/report-draft";
 import type { Analysis } from "./workbench-client";
+import { DraftComparisonPanel } from "./draft-comparison";
 import {
-  addResponse, analysisVersion, displayTime, editSections, findAddition, reportDocument,
+  addResponse, analysisVersion, displayTime, draftRows, editSections, findAddition, reportDocument,
   reportText, versionCaption, versionLabel, type ReportVersion,
 } from "./report-version";
 import "./report-panel.css";
@@ -19,6 +19,10 @@ import "./report-panel.css";
 type Format = "PDF" | "TXT";
 type Options = { host: "web" | "desktop"; images: UploadedRadiograph[]; saveFile: SaveReportFile };
 type Feedback = { message: string; error?: boolean };
+
+function hasRecord(version: ReportVersion) {
+  return Boolean(version.analysis || version.input.physicianDrafts?.length || joinDraft(version.sections));
+}
 
 export function useReportVersions({ host, images, saveFile }: Options) {
   const [versions, setVersions] = useState<ReportVersion[]>([]);
@@ -31,9 +35,9 @@ export function useReportVersions({ host, images, saveFile }: Options) {
   const active = latest?.stale ? undefined : latest;
   const selected = view === undefined ? latest : versions[view - 1];
   const draft = active ? joinDraft(active.sections) : "";
-  const hasContent = versions.some(version => Boolean(joinDraft(version.sections)));
+  const hasContent = versions.some(hasRecord);
   const unsaved = versions.some(version => !version.exported &&
-    (version === active || version.modified || version.reviewed || version.checked.length > 0) && Boolean(joinDraft(version.sections)));
+    (version === active || version.modified || version.reviewed || version.checked.length > 0) && hasRecord(version));
 
   function select(number?: number) {
     setView(number);
@@ -93,7 +97,7 @@ export function useReportVersions({ host, images, saveFile }: Options) {
   }
 
   async function download(format: Format) {
-    if (exportTask.current || !selected || !joinDraft(selected.sections)) return;
+    if (exportTask.current || !selected || !hasRecord(selected) || (format === "PDF" && !joinDraft(selected.sections))) return;
     const task = Symbol();
     exportTask.current = task;
     const isCurrent = () => exportTask.current === task;
@@ -140,8 +144,9 @@ type PanelProps = {
   hidden: boolean;
   busy: boolean;
   studyCaption?: string;
-  observations: string;
-  onObservations: (value: string) => void;
+  hasImages: boolean;
+  onWriteDraft: () => void;
+  onTextOnly: () => void;
 };
 
 function CompareVersions({ selected, versions, onSelect }: {
@@ -168,12 +173,32 @@ function CompareVersions({ selected, versions, onSelect }: {
   </details>;
 }
 
-export function ReportPanel({ reports, hidden, busy, studyCaption, observations, onObservations }: PanelProps) {
+function OriginalDrafts({ version }: { version: ReportVersion }) {
+  const { input, images, analysis } = version;
+  const drafts = draftRows(images, input.physicianDrafts);
+  const textOnly = !images.length && input.observations;
+  return <>
+    {Boolean(drafts.length || textOnly) && <details className="report-original">
+      <summary>医师原稿</summary>
+      {drafts.map(({ label, text }) => <div key={label}><strong>{label}</strong><p>{text}</p></div>)}
+      {textOnly && <p>{textOnly}</p>}
+    </details>}
+    {analysis && <>
+      <details className="report-original">
+        <summary>AI 初稿</summary>
+        <p>{analysis.report.draft}</p>
+      </details>
+      <DraftComparisonPanel drafts={input.physicianDrafts} comparisons={analysis.report.draftComparison} images={images}/>
+    </>}
+  </>;
+}
+
+export function ReportPanel({ reports, hidden, busy, studyCaption, hasImages, onWriteDraft, onTextOnly }: PanelProps) {
   const { selected, active, versions, editing, exporting, feedback, latest } = reports;
   const historical = Boolean(selected && selected !== active);
   const locked = Boolean(busy || exporting);
   const hasText = selected && Boolean(joinDraft(selected.sections));
-  const status = !selected ? "人工记录" : selected.stale ? "已过期" : selected.reviewed ? "已复核" : "待复核";
+  const status = !selected ? "未生成" : selected.stale ? "已过期" : selected.reviewed ? "已复核" : "待复核";
   const title = selected ? versionCaption(selected) : studyCaption;
   const reviewComplete = selected && selected.priorities.every(text => selected.checked.includes(text));
   const saveHint = reports.host === "desktop" ? "草稿仅保留在本次会话，关闭前请导出。" : "草稿仅保留在本页，刷新前请导出。";
@@ -187,17 +212,17 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, observations,
   return <section id="draft-panel" aria-label="报告草稿" className="studio-panel" hidden={hidden}>
     <div className="studio-panel-heading">
       <div><h2>报告草稿</h2><p>{title || "当前检查"} · {status}</p></div>
-      {!historical && <button type="button" aria-label={editing ? "完成编辑" : "编辑草稿"} title={editing ? "完成编辑" : "编辑草稿"}
+      {selected && !historical && <button type="button" aria-label={editing ? "完成编辑" : "编辑草稿"} title={editing ? "完成编辑" : "编辑医师修订稿"}
         disabled={locked} onClick={() => {
           reports.setEditing(!editing);
-          if (!editing) window.requestAnimationFrame(() => document.getElementById(selected ? "draft-findings" : "studio-observation")?.focus());
+          if (!editing) window.requestAnimationFrame(() => document.getElementById("draft-findings")?.focus());
         }}>{editing ? <Check size={17}/> : <Pencil size={16}/>}</button>}
     </div>
     <div className="studio-panel-content studio-draft-preview" ref={body}>
       {latest && (versions.length > 1 || latest.stale) && <div className="report-versions">
         <label>报告版本<select aria-label="报告版本" value={selected?.number ?? 0} disabled={Boolean(exporting)}
           onChange={event => select(Number(event.target.value))}>
-          {!active && <option value={0}>当前资料 · 人工记录</option>}
+          {!active && <option value={0}>当前资料 · 未生成</option>}
           {versions.slice().reverse().map(v => <option key={v.number} value={v.number}>
             {versionLabel(v)}{v === active ? " · 最新" : ""}
           </option>)}
@@ -212,6 +237,11 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, observations,
       </div>}
       {selected ? <>
         <div className="report-time">{displayTime(selected.generatedAt)} · 第 {selected.number} 版</div>
+        <OriginalDrafts key={selected.number} version={selected}/>
+        <div className="report-revision">
+          <strong>医师修订稿</strong>
+          {selected.analysis && !selected.modified && <span>沿用 AI 初稿</span>}
+        </div>
         <ReportDraftEditor value={selected.sections} editing={editing && !historical}
           onChange={sections => reports.update(editSections(selected, sections), "正文已修改，请重新核对。")} exporting={locked}/>
         {selected.priorities.length > 0 && <section className="studio-review-list">
@@ -230,25 +260,26 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, observations,
           <span>我已对照原始资料复核本草稿。</span>
         </label>
         {!historical && !reviewComplete && <div className="report-time">逐项核对后可确认整份草稿。</div>}
-      </> : <section><h3><label htmlFor="studio-observation">影像所见</label></h3>
-        {editing ? <textarea id="studio-observation" rows={5} aria-invalid={observations.length > 4000} value={observations} disabled={locked}
-          placeholder="记录观察到的位置、范围和形态" onChange={event => onObservations(event.target.value)}/>
-          : <p>{observations || "点右上角铅笔记录人工所见。"}</p>}
-        <LengthHint value={observations} limit={4000}/>
+      </> : <section className="studio-empty">
+        <p>{hasImages ? "全片分析后，报告会显示在这里。也可以先写医师原稿，随影像一起提交。" :
+          "上传影像后可生成报告。仅需整理文字时，请到病例资料填写医师所见。"}</p>
+        <button type="button" className="secondary-button" disabled={locked} onClick={hasImages ? onWriteDraft : onTextOnly}>
+          {hasImages ? "写医师原稿" : "前往病例资料"}<ArrowRight size={14}/>
+        </button>
       </section>}
     </div>
-    <div className="studio-panel-footer">
-      {(selected || observations || feedback) && <div className={feedback?.error ? "draft-export-error" : "report-save-note"}
+    {selected && <div className="studio-panel-footer">
+      <div className={feedback?.error ? "draft-export-error" : "report-save-note"}
         role={feedback?.error ? "alert" : "status"}>
         {exporting ? `正在${reports.host === "desktop" ? "保存" : "生成"} ${exporting}…` : feedback?.message ||
-          (selected?.exported ? `此版已${reports.host === "desktop" ? "保存" : "发起下载"} · ${selected.exported}` : saveHint)}
-      </div>}
-      {selected && <button type="button" disabled={locked || !hasText} onClick={() => void reports.download("TXT")}
-        title="导出此版的病史、医师所见、问题、报告和复核记录">{exporting === "TXT" ? "正在导出…" : "完整记录 TXT"}</button>}
-      <button type="button" disabled={locked || !hasText} title={selected ? "导出报告 PDF" : "加入回复或完成分析后可导出"}
+          (selected.exported ? `此版已${reports.host === "desktop" ? "保存" : "发起下载"} · ${selected.exported}` : saveHint)}
+      </div>
+      <button type="button" disabled={locked || !hasRecord(selected)} onClick={() => void reports.download("TXT")}
+        title="导出此版的病例资料、原稿、对照、修订稿和复核记录">{exporting === "TXT" ? "正在导出…" : "完整记录 TXT"}</button>
+      <button type="button" disabled={locked || !hasText} title="导出修订稿 PDF"
         aria-label="导出报告 PDF" onClick={() => void reports.download("PDF")}>
         {exporting === "PDF" ? <LoaderCircle size={15} className="spin"/> : <Download size={15}/>}
         {exporting === "PDF" ? "正在生成…" : "导出草稿"}</button>
-    </div>
+    </div>}
   </section>;
 }

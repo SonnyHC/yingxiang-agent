@@ -85,6 +85,10 @@ try {
   const consentControls=page.locator('.reading-consent input, .consent-box input').or(page.getByRole('checkbox',{name:/同意|授权/}));
   for(const width of [320,390,768,1440]) {
     await page.setViewportSize({width,height:width<500?844:1000});
+    check('case and help are directly accessible without a more menu at '+width+' px',
+      !await page.locator('[aria-label="更多操作"]').count() && await button('使用说明').isVisible() && await detailsButton.isVisible());
+    await button('使用说明').click();
+    await button('返回工作台').click();
     check('no account, upload authorization or teaching-mode control at '+width+' px',!await accountControls.count() &&
       !await consentControls.count() && !await button('教学引导').count() && await button('局部分析').isVisible());
   }
@@ -113,15 +117,16 @@ try {
   await reportButton.focus();await page.keyboard.press('Enter');
   await page.locator('#draft-panel').waitFor();
   check('report opens from the keyboard',await button('返回阅片助手').isVisible());
-  await button('编辑草稿').click();
-  await page.getByLabel('影像所见',{exact:true}).fill('合成资料：人工所见。');
-  check('manual editing stays open while typing',await button('完成编辑').isVisible());
-  await button('完成编辑').click();
+  check('film-specific drafts require a loaded image', !await button('写草稿').count() && !await button('编辑草稿').count());
+  await button('前往病例资料').click();
+  await page.locator('#observations').fill('合成资料：人工所见。');
   await back();await detailsButton.click();
   check('manual observations stay in the case before analysis',await page.locator('#observations').inputValue()==='合成资料：人工所见。');
   const bytes=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=640;canvas.height=640;const ctx=canvas.getContext('2d');ctx.fillStyle='#777';ctx.fillRect(0,0,640,640);ctx.fillStyle='white';ctx.fillRect(20,20,250,90);ctx.fillStyle='black';ctx.font='24px sans-serif';ctx.fillText('SYNTHETIC ID 123',30,65);ctx.strokeStyle='#ddd';ctx.strokeRect(120,160,400,400);return canvas.toDataURL('image/png').split(',')[1];});
   await page.locator('input[type=file]').setInputFiles({name:'SYNTHETIC_FILENAME.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
   await page.locator('.ru-preview img').waitFor();
+  check('text-only findings wait for explicit transfer',!(await page.locator('#observations').inputValue()) &&
+    await button('查看导入影像前的文字记录').isVisible());
   const original=await page.locator('.ru-preview img').getAttribute('src');
   await page.getByRole('button',{name:/放大预览第/}).click();
   await page.getByRole('button',{name:'放大影像',exact:true}).click();
@@ -139,7 +144,7 @@ try {
   await page.getByRole('button',{name:'开始 AI 辅助分析'}).click();
   await button('查看完整分析').waitFor();
   check('one click analyzes a manually imported image with its edited history',submitted.length===1 &&
-    submitted[0].clinicalContext===manualHistory && !('consent' in submitted[0]));
+    submitted[0].clinicalContext===manualHistory && !submitted[0].observations && !submitted[0].physicianDrafts && !('consent' in submitted[0]));
   await reportButton.click();
   await page.getByRole('button',{name:'编辑草稿'}).click();
   check('draft split preserves sections',await page.locator('#draft-findings').inputValue()==='合成测试右侧区域，性质待核实。' && await page.locator('#draft-impression').inputValue()==='不能确诊，需医师核实。');

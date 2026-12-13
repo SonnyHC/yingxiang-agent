@@ -1,6 +1,10 @@
 export type Mode = 'demo' | 'live';
 export type Step = { id: string; title: string; status: 'done'; detail: string };
 export type Reference = { title: string; url: string; note: string };
+// Omit imageId for the whole study. A view-specific draft follows the image
+// identifier through reordering and projection correction.
+export type PhysicianDraft = { imageId?: string; text: string };
+export type DraftComparison = { imageId?: string; agreements: string[]; discrepancies: string[]; omissions: string[] };
 export type Report = {
   summary: string;
   quality: string[];
@@ -10,6 +14,7 @@ export type Report = {
   questions: string[];
   limitations: string[];
   draft: string;
+  draftComparison?: DraftComparison[];
   references: Reference[];
 };
 export type Collaboration = {
@@ -45,6 +50,7 @@ export type StudyReview = {
 };
 export type AnalyzeInput = {
   mode: Mode; caseId?: string; imageData?: string; clinicalContext: string; observations: string;
+  physicianDrafts?: PhysicianDraft[];
   bodyPart: string; projection: string; question: string;
   anatomy?: string; laterality?: string; images?: RadiographInput[]; studyConfirmed?: boolean; autoDetectStudy?: boolean;
 };

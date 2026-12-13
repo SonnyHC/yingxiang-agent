@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AnalyzeInput, RadiographInput } from './contracts';
+import type { AnalyzeInput, DraftComparison, PhysicianDraft, RadiographInput } from './contracts';
 import { BODY_PARTS, LATERALITY_OPTIONS, MAX_RADIOGRAPH_BYTES, MAX_RADIOGRAPH_IMAGES, getRadiographyProfile } from './radiography';
 import { incompleteStudyReview, requireKnownTextStudy, StudyReviewError } from './study-review';
 
@@ -9,6 +9,9 @@ const imageSchema = z.object({
   id: imageId, data: z.string().max(MAX_IMAGE_DATA_LENGTH), projection: z.string().trim().min(1).max(40),
 }).strict();
 const imagesSchema = z.array(imageSchema).max(MAX_RADIOGRAPH_IMAGES);
+const physicianDraftsSchema = z.array(z.object({
+  imageId: imageId.optional(), text: z.string().max(4000).regex(/\S/),
+}).strict()).max(MAX_RADIOGRAPH_IMAGES + 1);
 type StudyContext = Pick<AnalyzeInput, 'bodyPart'> & Partial<Pick<AnalyzeInput, 'anatomy' | 'laterality'>>;
 type ImageSelection = Partial<Pick<AnalyzeInput, 'imageData' | 'images' | 'projection'>>;
 
@@ -38,6 +41,7 @@ function validateImageSelection(input: ImageSelection) {
 const analyzeFields = z.object({
   mode: z.enum(['demo', 'live']), caseId: z.string().max(40).optional(),
   imageData: z.string().max(MAX_IMAGE_DATA_LENGTH).optional(), images: imagesSchema.optional(),
+  physicianDrafts: physicianDraftsSchema.optional(),
   clinicalContext: z.string().max(4000).default(''), observations: z.string().max(4000).default(''),
   bodyPart: z.enum(BODY_PARTS).default('部位不明'), anatomy: z.string().trim().min(1).max(40).optional(),
   laterality: z.enum(LATERALITY_OPTIONS).default('不明'),
@@ -49,9 +53,22 @@ const analyzeFields = z.object({
   accessCode: z.string().max(256).optional().transform(() => undefined),
 }).strict();
 
-function refineInput(input: StudyContext & ImageSelection, context: z.RefinementCtx) {
+function refineInput(input: AnalyzeInput, context: z.RefinementCtx) {
   try { studyContext(input); validateImageSelection(input); }
   catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, message: error instanceof Error ? error.message : '检查信息无效。' }); }
+  const drafts = input.physicianDrafts;
+  if (!drafts?.length) return;
+  const images = inputImages(input);
+  if (input.mode !== 'live' || !images.length ||
+    new Set(drafts.map(draft => draft.imageId)).size !== drafts.length ||
+    drafts.some(draft => draft.imageId !== undefined && !images.some(image => image.id === draft.imageId))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['physicianDrafts'], message: '请核对医师原稿所属影像。本次检查每张图可提交一份，另可提交一份综合稿。' });
+  }
+}
+
+export function physicianDraftError(error: z.ZodError) {
+  const issue = error.issues.find(item => item.path[0] === 'physicianDrafts');
+  if (issue) return issue.code === z.ZodIssueCode.custom ? issue.message : '请核对医师原稿内容。每份应为 1 至 4000 字，每张图及综合稿各限一份。';
 }
 export const analyzeSchema = analyzeFields.superRefine(refineInput);
 const fraction = z.number().finite().min(0).max(1);
@@ -71,6 +88,9 @@ export const chatSchema = analyzeFields.extend({
     || box.x + box.width > 1 + Number.EPSILON || box.y + box.height > 1 + Number.EPSILON) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['region'], message: '圈选区域与当前影像不匹配，请重新圈选。' });
   }
+  if (input.physicianDrafts?.some(draft => draft.imageId !== undefined && draft.imageId !== box.imageId)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['physicianDrafts'], message: '圈选提问仅可提交圈选图的医师原稿和综合稿。' });
+  }
 });
 
 export function inputImages(input: ImageSelection): RadiographInput[] {
@@ -79,6 +99,20 @@ export function inputImages(input: ImageSelection): RadiographInput[] {
 
 const text = z.string().trim().min(1).max(6000);
 const list = z.array(text).max(20);
+const comparisons = z.array(z.object({
+  imageId: imageId.optional(), agreements: list, discrepancies: list, omissions: list,
+}).strict()).max(MAX_RADIOGRAPH_IMAGES + 1);
+
+// Return in submission order even if the model reordered the comparison.
+// A missing, repeated or invented target invalidates the entire comparison.
+export function readDraftComparison(value: unknown, drafts: PhysicianDraft[]): DraftComparison[] {
+  const parsed = comparisons.safeParse(value);
+  if (parsed.success && parsed.data.length === drafts.length) {
+    const byId = new Map(parsed.data.map(item => [item.imageId, item]));
+    if (drafts.every(draft => byId.has(draft.imageId))) return drafts.map(draft => byId.get(draft.imageId)!);
+  }
+  throw new Error('复核结果未逐份对应医师原稿，或缺少一致、分歧、遗漏字段，请重试。');
+}
 const finding = z.object({ region: text, observation: text, basis: text, uncertainty: text });
 // Internal model eligibility checks are validated before output, never included
 // in the public Report contract. They are model reports, not clinical validation.
