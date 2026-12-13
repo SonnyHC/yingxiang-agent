@@ -1,73 +1,53 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ScanLine } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import LandingMotion from "@/components/landing-motion";
 import styles from "./landing.module.css";
 
-// GSAP initializes a timer on import. Keep its module out of Workers SSR.
-const LandingMotion = dynamic(() => import("@/components/landing-motion"), { ssr: false });
+const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 
-// Static strands keep the composition intact before WebGL starts or when it is
-// unavailable. Fixed precision gives identical server and browser markup.
-const PARTICLE_POSTER = Array.from({ length: 44 }, (_, strand) => {
-  const lane = ((strand + 0.5) * 0.618033988749895) % 1;
-  const v = Math.sin((lane - 0.5) * Math.PI) * 0.5;
-  const points = Array.from({ length: 100 }, (_, index) => {
-    const u = index / 99 - 0.5;
-    const x = u * 5.45;
-    const taper = 0.22 + 0.78 * Math.pow(Math.max(0, Math.cos(u * Math.PI)), 1.8);
-    const y = v * 2.05 * taper * (1 + 0.12 * Math.sin(u * 2.8));
-    const z = Math.sin(u * 5.6 + v * 1.2) * 0.25 + Math.cos(v * Math.PI) * 0.38
-      + Math.sin(u * Math.PI * 1.7 + 0.4) * 0.88;
-    const twist = u * 3.2;
-    let py = y * Math.cos(twist) - z * Math.sin(twist) + Math.sin(u * Math.PI * 1.7) * 0.62;
-    let pz = y * Math.sin(twist) + z * Math.cos(twist);
-    [py, pz] = [py * Math.cos(0.32) - pz * Math.sin(0.32), py * Math.sin(0.32) + pz * Math.cos(0.32)];
-    const px = x * Math.cos(-0.3) - py * Math.sin(-0.3) + 1.36;
-    py = x * Math.sin(-0.3) + py * Math.cos(-0.3) + 0.08;
-    const depth = 6.45 - pz;
-    return `${(720 + px * 2.52 * 450 / depth).toFixed(2)},${(450 - py * 2.52 * 450 / depth).toFixed(2)}`;
-  }).join(" ");
-  return { points, opacity: (0.16 + lane * 0.24).toFixed(2) };
-});
+function subscribeMotion(update: () => void) {
+  const media = window.matchMedia(reducedMotionQuery);
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+}
 
 export default function LandingPage() {
   const router = useRouter();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const launchingRef = useRef(false);
-  const launchTimerRef = useRef<number | null>(null);
-  const [paused, setPaused] = useState(false);
+  const reduced = useSyncExternalStore(
+    subscribeMotion,
+    () => window.matchMedia(reducedMotionQuery).matches,
+    () => false,
+  );
   const [launching, setLaunching] = useState(false);
+  const interactionRef = useRef<HTMLDivElement>(null);
+  const launchTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    const resetLaunchState = (event: Event) => {
-      if (event.type === "pageshow" && !(event as PageTransitionEvent).persisted) return;
-      if (launchTimerRef.current !== null) {
-        window.clearTimeout(launchTimerRef.current);
-        launchTimerRef.current = null;
-      }
-      launchingRef.current = false;
+    function clearLaunch() {
+      if (launchTimer.current !== null) window.clearTimeout(launchTimer.current);
+      launchTimer.current = null;
+    }
+    function reset() {
+      clearLaunch();
       setLaunching(false);
-    };
-
-    window.addEventListener("pageshow", resetLaunchState);
-    window.addEventListener("popstate", resetLaunchState);
+    }
+    function onShow(event: PageTransitionEvent) {
+      if (event.persisted) reset();
+    }
+    window.addEventListener("pageshow", onShow);
+    window.addEventListener("popstate", reset);
     return () => {
-      window.removeEventListener("pageshow", resetLaunchState);
-      window.removeEventListener("popstate", resetLaunchState);
-      if (launchTimerRef.current !== null) {
-        window.clearTimeout(launchTimerRef.current);
-        launchTimerRef.current = null;
-      }
+      clearLaunch();
+      window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("popstate", reset);
     };
   }, []);
 
   function handleStartClick(event: ReactMouseEvent<HTMLAnchorElement>) {
-    // Preserve native link behavior for modified clicks (new tab / window / middle click).
     if (
       event.defaultPrevented ||
       event.button !== 0 ||
@@ -75,127 +55,89 @@ export default function LandingPage() {
       event.ctrlKey ||
       event.shiftKey ||
       event.altKey
-    ) {
+    )
+      return;
+    if (launching || launchTimer.current !== null) {
+      event.preventDefault();
       return;
     }
-
-    if (launchingRef.current) { event.preventDefault(); return; }
-    if (event.detail === 0 || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      try { window.sessionStorage.removeItem("landing-workbench-light"); } catch { /* Storage is optional. */ }
+    if (event.detail === 0 || reduced) {
+      try {
+        window.sessionStorage.removeItem("landing-workbench-light");
+      } catch {
+        /* Optional transition. */
+      }
       return;
     }
 
     event.preventDefault();
-    launchingRef.current = true;
     setLaunching(true);
-    launchTimerRef.current = window.setTimeout(() => {
-      launchTimerRef.current = null;
-      try { window.sessionStorage.setItem("landing-workbench-light", String(Date.now())); } catch { /* Storage is optional. */ }
+    launchTimer.current = window.setTimeout(() => {
+      launchTimer.current = null;
+      try {
+        window.sessionStorage.setItem("landing-workbench-light", String(Date.now()));
+      } catch {
+        /* Optional transition. */
+      }
       router.push("/workbench");
-    }, 780);
+    }, 830);
   }
 
   return (
-    <div
-      ref={rootRef}
-      className={`${styles.landingRoot} ${paused ? styles.paused : ""}`}
-      data-landing-root
-    >
-      <LandingMotion
-        rootRef={rootRef}
-        canvasRef={canvasRef}
-        paused={paused}
-        launching={launching}
-      />
-
-      {/* 远层：雾蓝与浅灰紫的柔光缓慢流动，让玻璃有可透的明暗 */}
-      <div className={styles.farLayer} data-intro="bg" aria-hidden="true">
-        <span className={`${styles.ambientBloom} ${styles.ambientJade}`} />
-        <span className={`${styles.ambientBloom} ${styles.ambientBlue}`} />
-        <span className={`${styles.ambientBloom} ${styles.ambientSoft}`} />
-      </div>
-
-      {/* 粒子光纱；静态投影保证脚本/显卡不可用时仍有完整首屏。 */}
-      <div className={styles.midLayer} data-intro="mid" aria-hidden="true">
-        <svg className={styles.particleFallback} viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
-          {PARTICLE_POSTER.map((strand, index) => (
-            <polyline key={index} points={strand.points} fill="none" stroke="#5a8998" strokeWidth="1" opacity={strand.opacity} />
-          ))}
-        </svg>
-        <canvas ref={canvasRef} className={styles.particleCanvas} />
-        <div className={styles.launchLight} data-launch-light />
-      </div>
-
-      {/* 内容与交互层 */}
-      <div className={styles.uiLayer}>
-        <header className={styles.topBar} data-top-bar>
-          <Link
-            href="/"
-            className={styles.brandLink}
-            aria-label="阅片搭子首页"
-            data-intro-item
-          >
-            <span className={styles.brandMark} aria-hidden="true">
-              <ScanLine size={20} />
-            </span>
-            <strong className={styles.brandName}>阅片搭子</strong>
-          </Link>
-
-          <button
-            type="button"
-            className={styles.motionToggle}
-            aria-pressed={paused}
-            aria-label={paused ? "恢复背景动态效果" : "暂停背景动态效果"}
-            onClick={() => setPaused((prev) => !prev)}
-            data-intro-item
-          >
-            <span
-              className={`${styles.motionDot} ${paused ? styles.motionDotPaused : ""}`}
+    <div className={styles.landingRoot} data-landing-root data-launching={launching}>
+      <header className={styles.header}>
+        <div className={styles.wrap}>
+          <a href="#top" className={styles.skipLink}>
+            跳到主要内容
+          </a>
+          <Link className={styles.brand} href="/" aria-label="阅片搭子首页">
+            <svg
+              viewBox="0 0 32 32"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
               aria-hidden="true"
-            />
-            <span>{paused ? "已暂停动效" : "暂停动效"}</span>
-          </button>
-        </header>
-
-        <main className={styles.centerStage} data-center-stage>
-          <div className={styles.titleGroup} data-intro-item>
-            <h1 className={styles.heroTitle}>阅片搭子</h1>
-            <p className={styles.heroSubtitle}>多部位 X 线影像辅助分析</p>
-          </div>
-
-          <div className={styles.startZone} data-intro-item>
+            >
+              <path d="M11 3H7a4 4 0 0 0-4 4v4m18-8h4a4 4 0 0 1 4 4v4M3 21v4a4 4 0 0 0 4 4h4m10 0h4a4 4 0 0 0 4-4v-4" />
+              <path d="M9 16h14M16 9v14" strokeWidth="3.1" />
+            </svg>
+            阅片搭子
+          </Link>
+        </div>
+      </header>
+      <main id="top" className={styles.hero}>
+        <div className={styles.wrap}>
+          <div className={styles.turn} ref={interactionRef} aria-hidden="true" />
+          <div className={styles.heroText}>
+            <h1 aria-label="阅片搭子">
+              <span>阅</span>
+              <span>片</span>
+              <span>搭</span>
+              <span>子</span>
+            </h1>
+            <p className={styles.lead}>多部位 X 线影像辅助分析</p>
             <Link
               href="/workbench"
               prefetch={false}
-              className={`${styles.startButton} ${launching ? styles.startButtonLaunching : ""}`}
+              className={styles.start}
               onClick={handleStartClick}
               aria-disabled={launching || undefined}
               data-start-control
             >
-              <span className={styles.startTextCol}>
-                <span className={styles.startLabel}>START</span>
-                <span className={styles.startDivider} aria-hidden="true" />
-                <span className={styles.startHelper} aria-live="polite">进入阅片工作台</span>
-              </span>
-              <span className={styles.startIconBadge} aria-hidden="true" data-start-badge>
-                <ArrowRight size={18} />
-              </span>
+              <span>进入阅片工作台</span>
+              <ArrowRight className={styles.arrow} aria-hidden="true" />
             </Link>
           </div>
-        </main>
-
-        <footer className={styles.bottomBar} data-bottom-bar>
-          <p className={styles.footerNote} data-intro-item>
-            教学科研原型 · 结果需由专业医师复核
-          </p>
-        </footer>
-      </div>
-
-      {/* 光幕展开再收成顶部光带，以工作台底色衔接 */}
-      <div
-        className={`${styles.transitionVeil} ${launching ? styles.transitionVeilActive : ""}`}
-        aria-hidden="true"
-      />
+        </div>
+        <LandingMotion
+          className={styles.flow}
+          interactionRef={interactionRef}
+          reducedMotion={reduced}
+          launching={launching}
+        />
+      </main>
+      <div className={styles.veil} aria-hidden="true" />
     </div>
   );
 }
