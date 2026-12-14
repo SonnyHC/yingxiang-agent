@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import {
-  ArrowUp, Blend, Check, ChevronDown, FilePenLine, FilePlus2, FileText,
+  Blend, Check, ChevronDown, FilePlus2, FileText, RefreshCw,
   LocateFixed, Plus, Scan, X,
 } from "lucide-react";
 import type { PhysicianDraft } from "@/lib/contracts";
@@ -23,6 +23,7 @@ export type ReadingMessage = {
   archived?: boolean;
   analysisSummary?: boolean;
   caseSubmission?: boolean;
+  question?: string;
   unanswered?: boolean;
   physicianDrafts?: PhysicianDraft[];
   historyOmitted?: boolean;
@@ -34,13 +35,12 @@ type Props = {
   region: ImageRegion | null;
   imageIndex: number;
   input: string;
-  composingHistory: boolean;
-  historySent: boolean;
+  initialQuestion: boolean;
+  onReanalyze?: () => void;
   onEditHistory: () => void;
   onInput: (s: string) => void;
   onSend: () => void;
   onSelectRegion: () => void;
-  onWriteDraft: () => void;
   attachments: ReactNode;
   uploadHint: "局部分析" | "上传影像" | null;
   onExample: () => void;
@@ -80,6 +80,7 @@ function Question({ message, onLocate, onEditHistory, busy }: {
         {message.caseSubmission && <small>已发送病例资料</small>}
         {region && <small>{imageIndex && `图 ${imageIndex} · `}圈选区域</small>}
         <p>{content}</p>
+        {message.question && <div className="reading-first-question"><small>本次问题</small><p>{message.question}</p></div>}
         {!!message.attached?.length && <details className="physician-sent">
           <summary>已附医师草稿 · {message.attached.length} 份</summary>
           {message.attached.map(item=><div key={item.label}><strong>{item.label}</strong><p>{item.text}</p></div>)}
@@ -139,14 +140,14 @@ function Answer({ message, onLocate, onAdd, onDetails, busy }: {
 }
 
 export function ReadingChat({
-  messages, region, imageIndex, input, composingHistory, historySent, onEditHistory, onInput, onSend, onSelectRegion, onWriteDraft, attachments, uploadHint,
+  messages, region, imageIndex, input, initialQuestion, onReanalyze, onEditHistory, onInput, onSend, onSelectRegion, attachments, uploadHint,
   onExample, onClearRegion, onLocate, onAdd, onDetails, onAttach, busy, hasImages, atCapacity, connection, submissionBlocked, children,
 }: Props) {
   const feed = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const limit = composingHistory ? 3000 : 2000;
-  const canSend = !busy && !submissionBlocked && input.length <= limit && (composingHistory ? !historySent : Boolean(input.trim()));
-  const sendLabel = composingHistory ? "发送并分析全片" : "发送提问";
+  const limit = 2000;
+  const canSend = !busy && !submissionBlocked && input.length <= limit && (initialQuestion || Boolean(input.trim()));
+  const sendLabel = initialQuestion ? "分析全片" : "发送";
   const needsImage = !hasImages && Boolean(uploadHint);
 
   useLayoutEffect(() => {
@@ -154,7 +155,7 @@ export function ReadingChat({
     if (!field) return;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
-  }, [input]);
+  }, [input, region, initialQuestion]);
 
   useLayoutEffect(() => {
     const list = feed.current;
@@ -172,7 +173,7 @@ export function ReadingChat({
           <div className="reading-chat-empty">
             <Scan size={34} strokeWidth={1.5} aria-hidden />
             <strong>{region ? "想了解这个区域的什么？" : hasImages ? "从这组影像开始" : "导入影像，开始阅片"}</strong>
-            <p>{region ? "输入问题，助手会结合原片和圈选区域回答。" : hasImages ? "点击发送或按 Enter 开始全片分析，病史可选填。" : "上传一张 X 光片，或载入公开教学示例。"}</p>
+            <p>{region ? "输入问题，助手会结合原片和圈选区域回答。" : hasImages ? "可输入希望重点查看的问题，也可直接分析全片。" : "上传一张 X 光片，或载入公开教学示例。"}</p>
           </div>
         )}
         {messages.map((message, index) => message.role === "user"
@@ -192,7 +193,7 @@ export function ReadingChat({
         {connection}
         <div className="reading-chat-tools" role="group" aria-label="阅片操作">
           <button type="button" onClick={onSelectRegion} disabled={busy} title="在原片上圈选区域并提问"><LocateFixed size="1.3em" aria-hidden />局部分析</button>
-          {hasImages && <button type="button" onClick={onWriteDraft}><FilePenLine size="1.25em" aria-hidden />写草稿</button>}
+          {onReanalyze && <button type="button" onClick={onReanalyze} disabled={busy || submissionBlocked}><RefreshCw size="1.1em" aria-hidden />重新分析</button>}
           {input.length >= limit * .9 && <LengthHint value={input} limit={limit}/>}
         </div>
         {attachments}
@@ -205,15 +206,15 @@ export function ReadingChat({
           )}
           <div className="reading-chat-compose">
             {onAttach && <button type="button" title={atCapacity ? "已达 4 张上限，删除一张后可继续添加" : "导入影像"} aria-label="添加影像" disabled={busy || atCapacity} onClick={onAttach}><Plus size="1.3em" aria-hidden /></button>}
-            <textarea ref={editor} aria-label={composingHistory ? "患者情况、病史与主诉" : "输入追问内容"} rows={1} value={input} aria-invalid={input.length > limit}
+            <textarea ref={editor} aria-label={region ? "输入圈选问题" : initialQuestion ? "输入问题" : "输入追问内容"} rows={1} value={input} aria-invalid={input.length > limit}
               disabled={busy} onChange={(event) => onInput(event.target.value)}
-              placeholder={composingHistory ? (historySent ? "可填写更新后的病史…" : "请医生补充患者情况、病史、主诉等信息。") : region ? "想了解圈选区域的什么？" : hasImages ? "追问本次影像分析…" : "继续询问这份文字记录…"}
+              placeholder={region ? "询问圈选区域…" : initialQuestion ? "输入问题（可选）" : hasImages ? "追问本次影像分析…" : "继续询问这份文字记录…"}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
                 event.preventDefault();
                 if (canSend) onSend();
               }} />
-            <button type="submit" aria-label={sendLabel} title={sendLabel} disabled={!canSend}><ArrowUp size="1.35em" aria-hidden /></button>
+            <button type="submit" aria-label={sendLabel} title={sendLabel} disabled={!canSend}>{sendLabel}</button>
           </div>
         </form>
       </div>

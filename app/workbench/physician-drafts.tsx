@@ -27,86 +27,97 @@ export function PhysicianEditor({
   running,
 }: EditorProps) {
   const note = notes[target];
-  const film = images.find((item) => item.id === target);
   const index = images.findIndex((item) => item.id === target);
+  const film = images[index];
   const title = film ? "图 " + (index + 1) + " 草稿" : "综合稿";
   const text = note?.text ?? "";
+  const over = text.length > DRAFT_LIMIT;
+  const scopes = [
+    ...images.map((image, i) => ({ id: image.id, label: "图 " + (i + 1) })),
+    { id: STUDY, label: "综合稿" },
+  ];
   return (
     <section className="studio-panel physician-editor" aria-label="医师草稿">
-      <div className="studio-panel-heading">
-        <div>
-          <h2>医师草稿</h2>
-          <p>{running ? "本次已提交，修改将用于下次发送。" : "仅保留在本次会话，供 AI 初读后对照。"}</p>
-        </div>
-        <button type="button" onClick={onDone}>
-          <Check size={16} />
-          完成
-        </button>
+      <div className="studio-panel-heading editor-heading">
+        <h2>医师草稿</h2>
+        <button type="button" onClick={onDone}><Check size={17} aria-hidden />完成</button>
       </div>
-      <div className="studio-panel-content">
-        <div className="physician-tabs" role="group" aria-label="草稿范围">
-          {[
-            ...images.map((image, i) => ({ id: image.id, label: "图 " + (i + 1) })),
-            { id: STUDY, label: "综合稿" },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={target === item.id}
-              onClick={() => onTarget(item.id)}
-            >
-              {item.label}
-              {notes[item.id]?.text.trim() && <i aria-hidden />}
-            </button>
-          ))}
-        </div>
+      <div className="physician-tabs" role="group" aria-label="草稿范围">
+        {scopes.map(({ id, label }) => (
+          <button key={id} type="button" aria-pressed={target === id} onClick={() => onTarget(id)}>
+            {label}
+            {notes[id]?.text.trim() && <i aria-hidden data-changed={notes[id]?.changed} />}
+          </button>
+        ))}
+      </div>
+      <div className="physician-title">
+        <label htmlFor="physician-note">{title}</label>
+        <span>{film ? film.projection : "本次检查 · " + images.length + " 张影像"}</span>
+      </div>
+      <div className="physician-writing" key={target}>
+        {running && <p role="status">本次已提交，修改将用于下次发送。</p>}
         {target === STUDY && pendingText.trim() && (
           <div className="physician-transfer">
             <h3>导入影像前的文字记录</h3>
+            <button type="button" onClick={onConvert}>转为综合稿</button>
             <p>{pendingText}</p>
-            <button type="button" onClick={onConvert}>
-              转为综合稿
-            </button>
           </div>
         )}
-        <div className="physician-title">
-          <label htmlFor="physician-note">{title}</label>
-          <span>{film ? film.projection : "本次检查 · " + images.length + " 张影像"}</span>
-        </div>
         {note?.changed && (
-          <p className="physician-hold">
-            影像已变更，此稿暂不随发。请核对后修改或
+          <div className="physician-hold">
+            <p>影像已变更，核对后可随发。</p>
             <button type="button" onClick={() => onEdit(target, { changed: false, excluded: false })}>
               继续使用
             </button>
-          </p>
+          </div>
         )}
         <textarea
           id="physician-note"
-          rows={8}
           value={text}
+          rows={3}
           onChange={(e) => onEdit(target, { text: e.target.value })}
-          aria-invalid={text.length > DRAFT_LIMIT}
+          aria-invalid={over}
+          aria-describedby="physician-length"
           placeholder={film ? "记录这张影像的所见和需要复核的位置…" : "结合本次检查的各张影像，写下综合判断…"}
         />
-        <div className="physician-options">
-          <label>
-            <input
-              type="checkbox"
-              disabled={note?.changed}
-              checked={!note?.excluded && !note?.changed}
-              onChange={(e) => onEdit(target, { excluded: !e.target.checked })}
-            />
-            随影像发送
-          </label>
-          <span role="status" data-over={text.length > DRAFT_LIMIT}>
-            {text.length > DRAFT_LIMIT
-              ? "超出 " + (text.length - DRAFT_LIMIT) + " 字"
-              : text.length + " / " + DRAFT_LIMIT}
-          </span>
-        </div>
+      </div>
+      <div className="physician-options">
+        <label>
+          <input
+            type="checkbox"
+            disabled={note?.changed}
+            checked={!note?.excluded && !note?.changed}
+            onChange={(e) => onEdit(target, { excluded: !e.target.checked })}
+          />
+          随影像发送
+        </label>
+        <span className="physician-local">仅本次会话保留</span>
+        <span id="physician-length" role={over ? "status" : undefined} data-over={over}>
+          {over ? "超出 " + (text.length - DRAFT_LIMIT) + " 字" : text.length + " / " + DRAFT_LIMIT}
+        </span>
       </div>
     </section>
+  );
+}
+
+function Attachment({ label, off, changed, onOpen, onToggle }: {
+  label: string;
+  off: boolean;
+  changed?: boolean;
+  onOpen: () => void;
+  onToggle: () => void;
+}) {
+  return (
+    <span data-off={off || !!changed} data-changed={changed}>
+      <button type="button" onClick={onOpen}>
+        {label}{changed ? " · 待核对" : off ? " · 不随发" : ""}
+      </button>
+      {!changed && (
+        <button type="button" aria-label={(off ? "附上" : "取消随发") + label} onClick={onToggle}>
+          {off ? <Plus size={15} aria-hidden /> : <X size={15} aria-hidden />}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -117,6 +128,7 @@ type AttachProps = {
   history: boolean;
   omitHistory: boolean;
   onHistory: (off: boolean) => void;
+  onEditHistory: () => void;
   textPending: boolean;
   onEdit: EditorProps["onEdit"];
   onOpen: (id: string) => void;
@@ -128,6 +140,7 @@ export function DraftAttachments({
   history,
   omitHistory,
   onHistory,
+  onEditHistory,
   textPending,
   onEdit,
   onOpen,
@@ -137,40 +150,24 @@ export function DraftAttachments({
   return (
     <div className="physician-attachments" role="group" aria-label="本次随发资料">
       <span>影像 {images.length} 张</span>
+      {history && (
+        <Attachment label="病史" off={omitHistory} onOpen={onEditHistory} onToggle={() => onHistory(!omitHistory)} />
+      )}
       {items.map(({ note, label, id }) => (
-        <span key={id} data-off={Boolean(note.changed || note.excluded)}>
-          <button type="button" onClick={() => onOpen(id)}>
-            {label}
-            {note.changed ? " · 影像已变更" : note.excluded ? " · 未附" : ""}
-          </button>
-          {!note.changed && (
-            <button
-              type="button"
-              aria-label={(note.excluded ? "附上" : "取消随发") + label}
-              onClick={() => onEdit(id, { excluded: !note.excluded })}
-            >
-              {note.excluded ? <Plus size={14} /> : <X size={14} />}
-            </button>
-          )}
-        </span>
+        <Attachment
+          key={id}
+          label={label}
+          off={!!note.excluded}
+          changed={note.changed}
+          onOpen={() => onOpen(id)}
+          onToggle={() => onEdit(id, { excluded: !note.excluded })}
+        />
       ))}
       {textPending && (
         <span data-off="true">
           <button type="button" onClick={() => onOpen(STUDY)}>
             <FilePenLine size={14} />
             文字待转入
-          </button>
-        </span>
-      )}
-      {history && (
-        <span data-off={omitHistory}>
-          <button
-            type="button"
-            onClick={() => onHistory(!omitHistory)}
-            aria-label={omitHistory ? "附上病史" : "取消随发病史"}
-          >
-            {omitHistory ? "病史 · 未附" : "病史"}
-            {omitHistory ? <Plus size={14} /> : <X size={14} />}
           </button>
         </span>
       )}

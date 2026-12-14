@@ -113,7 +113,7 @@ async function workbench(t, { width = 1366, height = 850, count = 2 } = {}) {
   }
   async function submit() {
     const current = await films();
-    await button('发送并分析全片').click();
+    await button('分析全片').click();
     await page.locator('.reading-chat-feed').getByText(summary, { exact: true }).waitFor();
     const { input, path } = requests.at(-1);
     assert.equal(path, '/api/analyze');
@@ -149,7 +149,7 @@ test('thumbnails follow the editor and a region question sends only its own note
   await page.locator('.reading-chat-chip').waitFor();
   assert.doesNotMatch(await attachments.innerText(), /图 1 草稿/);
   await page.locator('.reading-chat textarea').fill('请核对所选标记。');
-  await button('发送提问').click();
+  await button('发送').click();
   await page.getByText(reply, { exact: true }).waitFor();
   assert.equal(requests.length, 1);
   const [{ path, input }] = requests;
@@ -166,7 +166,7 @@ test('deleting and undoing restores image order, the deleted draft and the combi
   const initial = await films();
   await button('删除第 1 张影像').click();
   assert.deepEqual(await films(), [initial[1]]);
-  await button('综合稿 · 影像已变更').waitFor();
+  await button('综合稿 · 待核对').waitFor();
   await button('图 1 草稿').click();
   assert.equal(await draft.inputValue(), second);
   const edited = second + '补录。';
@@ -212,7 +212,7 @@ test('removed, excluded and paused drafts stay out of the request after renumber
   await button('完成').click();
   await button('取消随发图 3 草稿').click();
   await button('删除第 1 张影像').click();
-  await button('图 2 草稿 · 未附').waitFor();
+  await button('图 2 草稿 · 不随发').waitFor();
   const input = await submit();
   assert.deepEqual(input.physicianDrafts, [{ imageId: retained.id, text: second }]);
   for (const text of [first, combined, excluded]) assert.ok(!JSON.stringify(input).includes(text));
@@ -261,12 +261,12 @@ test('masking pauses the migrated draft until confirmed and submits the new imag
   const [, masked] = await films();
   assert.notEqual(masked.id, b.id);
   assert.notEqual(masked.data, b.data);
-  await button('图 2 草稿 · 影像已变更').click();
+  await button('图 2 草稿 · 待核对').click();
   assert.equal(await draft.inputValue(), second);
   assert.ok(await page.getByRole('checkbox', { name: '随影像发送' }).isDisabled());
   await button('继续使用').click();
   await button('完成').click();
-  await button('综合稿 · 影像已变更').waitFor();
+  await button('综合稿 · 待核对').waitFor();
   const input = await submit();
   assert.deepEqual(input.physicianDrafts, [{ imageId: a.id, text: first }, { imageId: masked.id, text: second }]);
   assert.ok(!JSON.stringify(input).includes(combined));
@@ -275,7 +275,8 @@ test('masking pauses the migrated draft until confirmed and submits the new imag
 test('mobile draft selection changes films and a new case clears notes even when IDs repeat', async t => {
   const { page, button, draft, thumbs, films, upload, edit, submit } = await workbench(t, { width: 320, height: 568, count: 4 });
   const initial = await films();
-  await button('对话').click();
+  // The film view itself must expose the editor on a short screen.
+  assert.ok(await button('写草稿').isVisible() && await button('病例资料').isVisible());
   await edit();
   await button('写草稿').click();
   assert.equal(await draft.inputValue(), second);
@@ -300,31 +301,121 @@ test('mobile draft selection changes films and a new case clears notes even when
   for (const text of [first, second, combined]) assert.ok(!JSON.stringify(input).includes(text));
 });
 
-test('a pre-film recording transfers only on request, then shares the combined note and pauses after a projection change', async t => {
+test('a pre-film recording transfers only on request, then a shortcut opens the combined note and a projection change pauses it', async t => {
   const { page, button, draft, upload, submit, requests } = await workbench(t, { count: 0 });
-  assert.equal(await button('写草稿').count(), 0);
+  assert.ok(await button('写草稿').isVisible());
   await button('病例资料').click();
   const findings = page.locator('#observations');
   await findings.fill(combined);
+  await button('完成').click();
   await upload(1);
-  assert.equal(await findings.inputValue(), '');
-  await button('返回阅片助手').click();
   await button('文字待转入').click();
   assert.equal(await draft.inputValue(), '');
   await button('转为综合稿').click();
   assert.equal(await draft.inputValue(), combined);
   await button('完成').click();
   await button('病例资料').click();
-  assert.equal(await findings.inputValue(), combined);
-  await findings.fill(combined + '补充');
+  assert.equal(await findings.count(), 0);
+  assert.equal(await page.locator('#case-question').count(), 0);
+  await button('编辑综合稿').click();
+  assert.equal(await draft.inputValue(), combined);
+  await draft.fill(combined + '补充');
+  await button('完成').click();
+  await button('病例资料').click();
   await page.locator('#body-part').selectOption({label:'胸部'});
   await page.locator('#exam-projection').selectOption({label:'PA（后前位）'});
-  await button('返回阅片助手').click();
-  await button('综合稿 · 影像已变更').click();
+  await button('完成').click();
+  await button('综合稿 · 待核对').click();
   assert.equal(await draft.inputValue(), combined + '补充');
   await button('继续使用').click();
   await button('完成').click();
   assert.equal(requests.length, 0);
   const input = await submit();
   assert.deepEqual(input.physicianDrafts,[{text:combined + '补充'}]);
+});
+
+for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) {
+  test('draft-first import at ' + width + ' px opens the first film without submitting', async t => {
+    const { page, button, files, draft, requests, thumbs, submit } = await workbench(t, { width, height, count: 0 });
+    for (const label of ['写草稿', '病例资料']) {
+      const action = button(label);
+      await action.waitFor();
+      const rect = await action.boundingBox();
+      assert.ok(rect && rect.height >= 44 && rect.width >= 44 && rect.y >= 0 &&
+        rect.y + rect.height <= height && rect.x >= 0 && rect.x + rect.width <= width);
+      assert.ok((await action.innerText()).includes(label));
+    }
+    await button('写草稿').click();
+    const guide = page.locator('.case-actions:visible');
+    await guide.getByText(/请先导入影像/).waitFor();
+    assert.equal(await draft.count(), 0);
+    const [picker] = await Promise.all([
+      page.waitForEvent('filechooser'), guide.getByRole('button', {name:'导入影像', exact:true}).click(),
+    ]);
+    await picker.setFiles(files.slice(0, 2));
+    await draft.waitFor();
+    assert.equal(await button('图 1').getAttribute('aria-pressed'), 'true');
+    assert.equal(await thumbs.first().getAttribute('aria-pressed'), 'true');
+    await draft.fill(first);
+    await draft.press('End');
+    await draft.press('Enter');
+    await page.keyboard.insertText(second);
+    assert.equal(await draft.inputValue(), first + '\n' + second);
+    if (width === 390) {
+      const divider = page.getByRole('separator', { name:'调整影像和草稿区域高度' });
+      const image = page.locator('.studio-imaging');
+      const original = (await image.boundingBox()).height;
+      await divider.press('ArrowUp');
+      assert.ok((await image.boundingBox()).height < original);
+      await divider.press('ArrowDown');
+      assert.ok(Math.abs((await image.boundingBox()).height - original) < 1);
+    }
+    await button('完成').click();
+    assert.equal(requests.length, 0);
+    assert.ok((await button('病例资料').innerText()).includes('病例资料'));
+    await button('病例资料').click();
+    assert.ok(await button('编辑图 1 草稿').isVisible());
+    assert.equal(await page.locator('#observations, #case-question, .completeness-chips').count(), 0);
+    await button('完成').click();
+    const input = await submit();
+    assert.deepEqual(input.physicianDrafts, [{ imageId: input.images[0].id, text: first + '\n' + second }]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  });
+}
+
+test('cancelling the draft file chooser preserves the question and leaves a regular import in conversation', async t => {
+  const { page, button, draft, files, requests } = await workbench(t, { count: 0 });
+  const composer = page.locator('.reading-chat textarea');
+  await composer.fill('尚未发送的全片问题。');
+  await button('写草稿').click();
+  const [draftPicker] = await Promise.all([
+    page.waitForEvent('filechooser'), page.locator('.case-actions .case-import').click(),
+  ]);
+  await draftPicker.element().dispatchEvent('cancel');
+  await button('关闭导入提示').click();
+  assert.equal(await draft.count(), 0);
+  const [normalPicker] = await Promise.all([page.waitForEvent('filechooser'), button('添加影像').click()]);
+  await normalPicker.setFiles(files[0]);
+  await page.locator('.ru-thumbnail').waitFor();
+  assert.equal(await draft.count(), 0);
+  assert.equal(await composer.inputValue(), '尚未发送的全片问题。');
+  assert.equal(requests.length, 0);
+});
+
+test('individual projection changes hold only the matching view and the study draft', async t => {
+  const { page, button, edit, submit } = await workbench(t);
+  await button('病例资料').click();
+  await page.locator('#body-part').selectOption('胸部');
+  await page.locator('#exam-projection').selectOption('PA（后前位）');
+  await button('完成').click();
+  await edit();
+  await button('病例资料').click();
+  await page.locator('#exam-projection-2').selectOption('AP（前后位）');
+  await button('完成').click();
+  await button('图 2 草稿 · 待核对').waitFor();
+  await button('综合稿 · 待核对').waitFor();
+  const input = await submit();
+  assert.deepEqual(input.images.map(film => film.projection), ['PA（后前位）', 'AP（前后位）']);
+  assert.equal(input.projection, '多体位');
+  assert.deepEqual(input.physicianDrafts, [{imageId: input.images[0].id, text: first}]);
 });

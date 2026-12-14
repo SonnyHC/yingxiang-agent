@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Local medical-image data URLs must not pass through an image service. */
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type Ref } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type DragEvent, type Ref } from "react";
 import { Dialog } from "radix-ui";
 import { AlertCircle, Expand, FolderPlus, Images, ImagePlus, Info, LoaderCircle, Plus, Replace, ShieldCheck, Trash2, Undo2, Upload, X } from "lucide-react";
 import RadiographViewer, { defaultDisplay, type FilmDisplay, type FilmPosition } from './radiograph-viewer';
@@ -31,7 +31,7 @@ export type UploadedRadiograph = {
 };
 
 export type RadiographChange = {
-  kind: "remove" | "replace" | "redact" | "undo";
+  kind: "remove" | "replace" | "redact" | "undo" | "draft-import";
   oldId?: string;
   newId?: string;
 };
@@ -52,6 +52,7 @@ type Props = {
   onChange: (next: UploadedRadiograph[], change?: RadiographChange) => void;
   onActiveImageChange?: (id: string | null) => void;
   selectImageRequest?: { id: string };
+  filePicker?: Ref<(forDraft?: boolean) => void>;
   draftImageIds?: string[];
   undoRevision?: number;
   projections: readonly string[];
@@ -141,13 +142,14 @@ async function prepareImage(file: File, signal: AbortSignal): Promise<Omit<Uploa
 }
 
 export default function RadiographUploader({
-  value, onChange, onActiveImageChange, selectImageRequest, draftImageIds, undoRevision = 0,
+  value, onChange, onActiveImageChange, selectImageRequest, filePicker, draftImageIds, undoRevision = 0,
   projections, disabled = false, onError, onProcessingChange, studyLabel, studyProjection,
   onNewCase, caseHasWork, onSelectExample, exampleTriggerRef, examplesDisabled,
   region, onRegionChange, locateRegion, selectRegionRequest, onOpenConversation,
 }: Props) {
   const uid = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const draftImport = useRef(false);
   const replacementTarget = useRef<UploadedRadiograph | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<HTMLButtonElement>(null);
@@ -269,7 +271,7 @@ export default function RadiographUploader({
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    const cancel = () => { replacementTarget.current = null; input.multiple = true; };
+    const cancel = () => { draftImport.current = false; replacementTarget.current = null; input.multiple = true; };
     input.addEventListener('cancel', cancel);
     return () => input.removeEventListener('cancel', cancel);
   }, []);
@@ -353,7 +355,7 @@ export default function RadiographUploader({
     requestAnimationFrame(() => thumbRefs.current.get(id)?.focus());
   }
 
-  async function addFiles(files: File[], original: UploadedRadiograph | null = null) {
+  async function addFiles(files: File[], original: UploadedRadiograph | null = null, forDraft = false) {
     if (!files.length || disabled) return;
     if (batchRef.current) { reportError("正在处理上一批图片，请等待完成或先取消处理。"); return; }
     const base = valueRef.current;
@@ -409,7 +411,7 @@ export default function RadiographUploader({
         return;
       }
       if (added.length) {
-        publish([...base, ...added]);
+        publish([...base, ...added], forDraft && !base.length ? { kind: "draft-import" } : undefined);
         setSelectedId(added[0].id);
         closeViewer(false);
       }
@@ -492,10 +494,21 @@ export default function RadiographUploader({
   const full = value.length >= MAX_RADIOGRAPH_IMAGES;
   const importDisabled = disabled || processing || full;
   const retryTarget = value.find(item => item.id === retryId);
-  function openFilePicker() { inputRef.current?.click(); }
+  function openFilePicker() {
+    draftImport.current = false;
+    inputRef.current?.click();
+  }
+  useImperativeHandle(filePicker, () => (forDraft = false) => {
+    if (importDisabled || !inputRef.current) return;
+    replacementTarget.current = null;
+    draftImport.current = forDraft;
+    inputRef.current.multiple = true;
+    inputRef.current.click();
+  }, [importDisabled]);
   function openReplacement(original: UploadedRadiograph) {
     const input = inputRef.current;
     if (!input || disabled || processing) return;
+    draftImport.current = false;
     replacementTarget.current = original;
     input.multiple = false;
     input.click();
@@ -515,10 +528,12 @@ export default function RadiographUploader({
           <input ref={inputRef} id={`${uid}-files`} type="file" multiple accept={ACCEPTED_FILES.join(",")} className="ru-file-input" tabIndex={-1} aria-label="选择脱敏 X 光图片或 DICOM" disabled={disabled || processing} onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? []);
             const original = replacementTarget.current;
+            const forDraft = draftImport.current;
+            draftImport.current = false;
             replacementTarget.current = null;
             event.currentTarget.value = "";
             event.currentTarget.multiple = true;
-            void addFiles(files, original);
+            void addFiles(files, original, forDraft);
           }}/>
           <button ref={addRef} type="button" className="ru-import" disabled={importDisabled} aria-describedby={full ? `${uid}-capacity` : undefined} onClick={openFilePicker}><Plus size={17}/>{value.length ? "本例补片" : "导入影像"}</button>
           {onSelectExample && active && <button type="button" ref={exampleTriggerRef} className="ru-import ru-change-example" disabled={examplesDisabled || disabled} onClick={() => setExamplesOpen(true)}><Images size={16}/>教学示例</button>}

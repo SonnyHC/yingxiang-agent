@@ -159,13 +159,15 @@ async function openWorkbench(t, { viewport = { width: 1366, height: 850 }, holdS
   }
 
   async function analyze() {
-    await button('发送并分析全片').click();
+    await button('分析全片').click();
     await feed.getByText('批次1摘要', { exact: true }).waitFor();
   }
 
   async function editReport() {
     await sample();
-    await composer.fill(patientHistory);
+    await button('病例资料').click();
+    await page.locator('#clinical-context').fill(patientHistory);
+    await button('完成').click();
     await analyze();
     await button('报告').click();
     await button('编辑草稿').click();
@@ -191,7 +193,7 @@ async function openWorkbench(t, { viewport = { width: 1366, height: 850 }, holdS
 
   async function ask(question) {
     await composer.fill(question);
-    await button('发送提问').click();
+    await button('发送').click();
   }
 
   async function exportText() {
@@ -260,7 +262,9 @@ test('projection corrections survive the confirmation request and later question
   await page.locator('.srp-projection select').selectOption(AP);
   await button('确认资料并重新核对').click();
   await feed.getByText('测试回答2', { exact: true }).waitFor();
-  assert.match(await button('病例资料').innerText(), /AP/);
+  await button('病例资料').click();
+  assert.equal(await page.locator('#exam-projection').inputValue(), AP);
+  await button('完成').click();
   await ask('请继续。');
   await feed.getByText('测试回答3', { exact: true }).waitFor();
   const views = requests.chats.map(input => [input.projection, input.images[0].projection, input.studyConfirmed]);
@@ -352,17 +356,41 @@ test('long-history keeps all input editable and prevents sending truncated text'
   const { page, composer, button, upload, requests, analyze } = await openWorkbench(t);
   await upload();
   const long = '试'.repeat(3042) + '末句';
-  await composer.focus();
+  await button('病例资料').click();
+  const history = page.locator('#clinical-context');
+  await history.focus();
   await page.keyboard.insertText(long);
-  await page.locator('.reading-chat .reading-length').filter({ hasText: /超出\s*44\s*字/ }).waitFor();
-  assert.equal(await composer.inputValue(), long);
-  assert.ok(await button('发送并分析全片').isDisabled());
+  await page.locator('#details-panel .reading-length').filter({ hasText: /超出\s*44\s*字/ }).waitFor();
+  assert.equal(await history.inputValue(), long);
+  await button('完成').click();
+  assert.ok(await button('分析全片').isDisabled());
   await composer.press('Enter');
   assert.equal(requests.analyses.length, 0);
   const corrected = long.slice(44);
-  await composer.fill(corrected);
+  await button('病史').click();
+  assert.equal(await history.inputValue(), long);
+  await history.fill(corrected);
+  await button('完成').click();
+  assert.equal(await composer.inputValue(), '');
   await analyze();
   assert.ok(requests.analyses[0].clinicalContext === corrected);
+});
+
+test('long-question keeps the original text and sends only after correction', async t => {
+  const { page, composer, button, upload, requests, analyze } = await openWorkbench(t);
+  await upload();
+  const tooLong = '试'.repeat(2000) + '末句';
+  await composer.fill(tooLong);
+  await page.locator('.reading-chat .reading-length').filter({ hasText: /超出\s*2\s*字/ }).waitFor();
+  assert.equal(await composer.inputValue(), tooLong);
+  assert.ok(await button('分析全片').isDisabled());
+  await composer.press('Enter');
+  assert.equal(requests.analyses.length, 0);
+  const corrected = tooLong.slice(2);
+  await composer.fill(corrected);
+  await analyze();
+  assert.equal(requests.analyses[0].question, corrected);
+  assert.equal(requests.analyses[0].clinicalContext, '');
 });
 
 test('connection shows progress, retries in place and keeps an editable history', async t => {
@@ -370,25 +398,31 @@ test('connection shows progress, retries in place and keeps an editable history'
   const connection = page.locator('.reading-connection');
   await connection.waitFor();
   await upload();
-  await composer.fill(patientHistory);
-  assert.ok(await button('发送并分析全片').isDisabled());
+  await button('病例资料').click();
+  await page.locator('#clinical-context').fill(patientHistory);
+  await button('完成').click();
+  await composer.fill('检查连接时保留问题。');
+  assert.ok(await button('分析全片').isDisabled());
   statusGate.resolve();
   await button('重新连接').waitFor();
-  assert.ok(await button('发送并分析全片').isDisabled());
+  assert.ok(await button('分析全片').isDisabled());
   const initialRequests = requests.status;
   mock.failStatus = false;
   await button('重新连接').click();
   await connection.waitFor({ state: 'hidden' });
   assert.equal(requests.status, initialRequests + 1);
-  assert.equal(await composer.inputValue(), patientHistory);
-  assert.ok(await button('发送并分析全片').isEnabled());
+  assert.equal(await composer.inputValue(), '检查连接时保留问题。');
+  await button('病史').click();
+  assert.equal(await page.locator('#clinical-context').inputValue(), patientHistory);
+  await button('完成').click();
+  assert.ok(await button('分析全片').isEnabled());
 });
 
 test('background-task exposes failed analysis and retry without leaving the report', async t => {
   const { page, button, sample, mock, analysisGate, requests } = await openWorkbench(t);
   mock.pauseAnalysis = true;
   await sample();
-  await button('发送并分析全片').click();
+  await button('分析全片').click();
   await button('取消分析').first().waitFor();
   await button('报告').click();
   const task = page.locator('.studio-task');
@@ -421,8 +455,7 @@ test('report-versions isolates revisions, checks, generated notes and text expor
   assert.equal(await draft.locator('.studio-review-list input:checked').count(), 0);
   assert.ok(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))));
   await button('返回阅片助手').click();
-  await button('病例资料').click();
-  await button('开始 AI 辅助分析').click();
+  await button('重新分析').click();
   await feed.getByText('批次2摘要', { exact: true }).waitFor();
   await button('报告').click();
   const versions = draft.locator('select[aria-label="报告版本"]');

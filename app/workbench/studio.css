@@ -201,7 +201,7 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   background: var(--studio-bg);
 }
 /* Keep study navigation and the composer outside the scrolling conversation. */
-.reading-header, .reading-case, .reading-back, .reading-wait {
+.reading-header, .reading-back, .reading-wait {
   display: flex;
   flex: none;
   align-items: center;
@@ -222,13 +222,11 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   border: 1px solid var(--studio-control);
 }
 .reading-draft-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--studio-accent); }
-.reading-case, .reading-back {
+.reading-back {
   padding: 9px var(--studio-gutter); min-height: 40px;
   border-bottom: 1px solid var(--studio-rule); font-size: 14px;
 }
-.reading-case { justify-content: space-between; color: var(--studio-secondary); text-align: left; }
-.reading-case > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.reading-header button:hover, .reading-case:hover, .reading-back:hover { background: var(--studio-inset); }
+.reading-header button:hover, .reading-back:hover { background: var(--studio-inset); }
 .reading-back, .reading-wait > button { color: var(--studio-accent); gap: 4px; }
 .reading-notice, .reading-wait { font-size: 13px; color: var(--studio-secondary); }
 .reading-wait > button { margin-left: auto; white-space: nowrap; }
@@ -329,14 +327,6 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   backdrop-filter: none;
 }
 .studio-inspector :is(.result-body, .study-review-scroll, .result-body > *, .chat-thread-scroll) { min-width: 0; max-width: 100%; }
-.studio-inspector .supplementary-details, .studio-inspector .supplementary-content { margin: 0; }
-.studio-inspector .supplementary-summary { min-height: 38px; padding: 0 0 8px; border: 0; }
-.studio-inspector .supplementary-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding-block: 10px; }
-.studio-inspector .exam-fields, .studio-inspector .clinical-card { padding: 0; margin: 0; }
-.studio-inspector .exam-fields legend, .studio-inspector .clinical-card .card-toolbar > span { margin: 0; color: var(--studio-ink); font-size: 15px; font-weight: 600; }
-.studio-inspector .exam-fields legend { padding-bottom: 10px; }
-.studio-inspector .clinical-card .card-toolbar { padding: 0 0 8px; min-height: 28px; }
-.studio-inspector .clinical-fields { gap: 12px; padding-top: 10px; }
 .studio-inspector .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .studio-inspector .field-label { align-content: start; gap: 5px; color: var(--studio-secondary); font-size: 13px; }
 .studio-inspector .field-label > :is(input:not([type="checkbox"]), textarea),
@@ -355,8 +345,6 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
 .studio-inspector .select-wrap select { padding-right: 22px; }
 .studio-inspector .field-label > textarea { min-height: 72px; }
 .studio-inspector :is(textarea, input)::placeholder { color: var(--studio-muted); }
-.studio-inspector .input-action-bar { margin-top: 16px; padding: 15px 0 0; border-radius: 0; background: transparent; }
-.studio-inspector .input-action-row { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
 .studio-inspector .review-checkbox {
   align-items: flex-start;
   gap: 8px;
@@ -466,7 +454,7 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   .studio-inspector { flex: 1; border-inline: 0; border-top: 1px solid var(--studio-rule); }
   .reading-header { min-height: 42px; }
   .reading-header h2 { font-size: 17px; }
-  .reading-case, .reading-back { min-height: 32px; padding-block: 4px; font-size: 13px; }
+  .reading-back { min-height: 32px; padding-block: 4px; font-size: 13px; }
   .reading-header > button { height: 28px; font-size: 13px; }
   .studio-panel-heading { padding-block: 16px 13px; }
   .studio-title-actions { gap: 1px; }
@@ -508,10 +496,16 @@ html[data-electron-titlebar="inset"] .studio-titlebar :is(a, button, details, .s
   .studio-mobile-tabs button[aria-pressed=true] { color: var(--studio-accent); border-bottom-color: currentColor; background: var(--studio-tint); }
   .studio-mobile-tabs button:focus-visible { outline-offset: -3px; }
   .studio-title-actions .studio-inspector-toggle,
-  .reading-header > button[aria-label="报告"],
+  .studio-inspector .reading-header,
   .studio-workbench[data-mobile-view=film] .studio-inspector,
   .studio-workbench[data-mobile-view]:not([data-mobile-view=film]) .studio-imaging { display: none; }
   .studio-workbench[data-mobile-view=film] .studio-imaging { flex: 1; }
+  .studio-workbench .film-actions {
+    flex: none;
+    border-top: 1px solid var(--studio-rule);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--studio-bg);
+  }
   .studio-workbench[data-mobile-view]:not([data-mobile-view=film]) .studio-inspector { display: flex; border-top: none; }
 }
 @media (min-width: 520px) and (max-width: 700px) and (max-height: 480px) {

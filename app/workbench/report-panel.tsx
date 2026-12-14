@@ -264,7 +264,7 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, hasImages, on
         <p>{hasImages ? "全片分析后，报告会显示在这里。也可以先写医师原稿，随影像一起提交。" :
           "上传影像后可生成报告。仅需整理文字时，请到病例资料填写医师所见。"}</p>
         <button type="button" className="secondary-button" disabled={locked} onClick={hasImages ? onWriteDraft : onTextOnly}>
-          {hasImages ? "写医师原稿" : "前往病例资料"}<ArrowRight size={14}/>
+          {hasImages ? "写草稿" : "前往病例资料"}<ArrowRight size={14}/>
         </button>
       </section>}
     </div>

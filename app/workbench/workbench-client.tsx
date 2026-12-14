@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { LengthHint, ReadingChat, type ReadingMessage } from "@/components/reading-chat";
+import { ReadingChat, type ReadingMessage } from "@/components/reading-chat";
 import { normalizeRegion, type ImageRegion } from "@/lib/region-selection";
 import { DraftComparisonPanel } from "./draft-comparison";
+import { CaseDetails } from "./case-details";
+import { CaseActions, FilmDivider } from "./case-actions";
 import { DraftAttachments, PhysicianEditor } from "./physician-drafts";
 import { editNote, reviseFilms, sameDrafts, snapshotDrafts, DRAFT_LIMIT, STUDY, type DraftState, type Note } from "./physician-draft-state";
 import { useReportVersions, ReportPanel } from "./report-panel";
@@ -149,14 +151,14 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const [bodyPart, setBodyPart] = useState<BodyPart>("部位不明");
   const [anatomy, setAnatomy] = useState("");
   const [laterality, setLaterality] = useState<(typeof LATERALITY_OPTIONS)[number]>("不明");
-  const [question, setQuestion] = useState("");
+  const [draftPrompt, setDraftPrompt] = useState(false);
+  const filePicker = useRef<(forDraft?: boolean) => void>(null);
   const [images, setImages] = useState<UploadedRadiograph[]>([]);
   const [caseRevision, setCaseRevision] = useState(0);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [status, setStatus] = useState<Status>(EMPTY_STATUS);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState("");
-  const [supplementaryOpen, setSupplementaryOpen] = useState(true);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [studyConfirmed, setStudyConfirmed] = useState(false);
   const [pendingReview, setPendingReview] = useState<{ review: StudyReview; input: AnalyzeInput; version: number; message?: ReadingMessage } | null>(null);
@@ -188,7 +190,9 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const [uploadHint, setUploadHint] = useState<"局部分析" | "上传影像" | null>(null);
   const [chatStudy, setChatStudy] = useState<ResolvedStudy>();
   const [messages, setMessages] = useState<ReadingMessage[]>([]);
+  // Keep the unsubmitted full-film question out of the region request, and vice versa.
   const [chatInput, setChatInput] = useState("");
+  const [regionInputs, setRegionInputs] = useState<Record<string, string>>({});
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState("");
   const [chatRequest, setChatRequest] = useState<{ input: AnalyzeInput; message: ReadingMessage } | null>(null);
@@ -197,7 +201,6 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const exampleTrigger = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
-  const supplementaryDetails = useRef<HTMLDetailsElement>(null);
   const configurationButton = useRef<HTMLButtonElement>(null);
   const studyReviewRegion = useRef<HTMLDivElement>(null);
   const helpModal = useRef<HTMLElement>(null);
@@ -209,7 +212,6 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const recipients = status.dataRecipients?.length ? status.dataRecipients.join("、") : [...new Set(models.filter((model) => model.configured).map((model) => model.provider))].join("、");
   const destination = (host === "desktop" ? "团队模型网关，再转交" : "") + (recipients || "配置后显示的模型服务");
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
-  const lateralities = LATERALITY_OPTIONS.filter((item) => profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明");
   const hasImages = images.length > 0;
   const { notes } = physician;
   const observations = hasImages ? notes[STUDY]?.text ?? "" : textOnly;
@@ -219,34 +221,23 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   const includedNotes = snapshotDrafts(notes, images);
   const materialChanged = Boolean(analysisInput && !analysisStale && hasImages &&
     (!sameDrafts(includedNotes, analysisInput.physicianDrafts) || analysisInput.clinicalContext !== (omitHistory ? "" : clinicalContext)));
-  const composingHistory = !analysis && !region;
-  const historySent = messages.some(message => message.caseSubmission);
+  const initialQuestion = !analysis && !region;
+  const currentQuestion = region ? regionInputs[region.imageId] ?? "" : chatInput;
+  const hasPendingQuestion = Boolean(chatInput.trim() || Object.values(regionInputs).some(value => value.trim()));
+  const hasSubmission = messages.some(message => message.caseSubmission);
   const resolvedStudy = chatStudy ?? analysis?.study;
   const hasDraft = reports.hasDraft;
   const draft = reports.draft;
-  const textLimit = clinicalContext.length > 3000 ? {target:"clinical-context", message:"病史超过 3,000 字，请精简后发送。"}
+  const textLimit = clinicalContext.length > 3000 && !(hasImages && omitHistory) ? {target:"clinical-context", message:"病史超过 3,000 字，请精简后发送。"}
     : !hasImages && observations.length > 4000 ? {target:"observations", message:"初步所见超过 4,000 字，请精简后发送。"}
-    : question.length > 1000 ? {target:"case-question", message:"重点问题超过 1,000 字，请精简后发送。"} : null;
-  const caseHasWork = Boolean(hasImages || clinicalContext || observations || question || bodyPart !== "部位不明" ||
-    anatomy || laterality !== "不明" || projection !== "体位不明" || reports.hasHistory || messages.length || chatInput || busy);
+    : null;
+  const caseHasWork = Boolean(hasImages || clinicalContext || observations || hasPendingQuestion || bodyPart !== "部位不明" ||
+    anatomy || laterality !== "不明" || projection !== "体位不明" || reports.hasHistory || messages.length || busy);
   const imageIndex = images.findIndex(item => item.id === region?.imageId) + 1;
   const displayStudy = resolvedStudy ?? { bodyPart, anatomy: anatomy || "不明", laterality, projection };
   const resultStudy = analysis?.study ?? resolvedStudy ?? { bodyPart, anatomy, laterality, projection, source: "user" };
   const examLabel = [resultStudy.bodyPart, resultStudy.anatomy === resultStudy.bodyPart ? "" : resultStudy.anatomy, `侧别：${resultStudy.laterality}`].filter(Boolean).join(" · ");
   const reviewPriorities = analysis ? collectReviewPriorities(analysis) : [];
-  const supplementarySummary = [
-    bodyPart === "部位不明" ? "部位自动识别" : [bodyPart, anatomy && anatomy !== bodyPart ? anatomy : ""].filter(Boolean).join(" "),
-    projection === "体位不明" ? "" : projection,
-    clinicalContext.trim() ? "已填病史" : "",
-    observations.trim() ? "已填所见" : "",
-  ].filter(Boolean).join(" · ");
-  const completeness = [
-    { label: "影像", present: hasImages },
-    { label: "体位", present: projection !== "体位不明" || (hasImages && images.every((image) => image.projection && image.projection !== "体位不明")) },
-    { label: "症状与病史", present: Boolean(clinicalContext.trim()) },
-    { label: "医师初步所见", present: Boolean(observations.trim()) },
-  ];
-
   useEffect(() => {
     if (!loading && !chatLoading) return;
     const timer = window.setInterval(() => setElapsedMs(performance.now() - runStartedAt.current), 1000);
@@ -327,7 +318,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     screen.addEventListener("change", update);
     return () => screen.removeEventListener("change", update);
   }, []);
-  const leaveWarning = Boolean(reports.unsaved || textOnly.trim() || draftImageIds.length || notes[STUDY]?.text.trim() || chatInput.trim() || (!reports.hasDraft && (observations.trim() || question.trim() || clinicalContext.trim())) || loading || chatLoading);
+  const leaveWarning = Boolean(reports.unsaved || textOnly.trim() || draftImageIds.length || notes[STUDY]?.text.trim() || hasPendingQuestion || (!reports.hasDraft && (observations.trim() || clinicalContext.trim())) || loading || chatLoading);
   useEffect(() => {
     if (!leaveWarning) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
@@ -382,7 +373,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   }, [helpOpen]);
 
   function openPanel(next: InspectorTab) {
-    setInspectorOpen(true); setTab(next); setMobileImage(false);
+    setInspectorOpen(true); setTab(next); setMobileImage(false); setDraftPrompt(false);
     if (next === "conversation") setTaskResult("");
   }
   useEffect(() => {
@@ -398,7 +389,11 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     setPhysician(state => editNote(state, id, patch));
   }
   function openNote(id = currentId) {
-    if (!hasImages) { revealSupplementary("observations"); return; }
+    if (!hasImages) {
+      setUploadHint(null);
+      setDraftPrompt(true);
+      return;
+    }
     setEditingStudy(id === STUDY);
     if (id !== STUDY && id !== currentId) setSelectImageRequest({id});
     openPanel("physician");
@@ -429,7 +424,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     locating.current = null;
   }
 
-  function clearResult() {
+  function clearResult(keepSelection = false) {
     setFailedRequestId("");
     setRetryAnalysis(null);
     setChatRequest(null);
@@ -441,19 +436,20 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     setExampleLoading(false);
     setAnalysis(null); setAnalysisInput(undefined); setAnalysisStale(false); setShowPrevious(false); setCompletedRun(undefined);
     setTaskResult(""); setError(""); setUploadError(""); setExampleError(undefined);
-    setMessages([]); setChatInput(""); setChatError(""); setLoading(false); setChatLoading(false);
-    setRegion(null); setLocateRegion(null); setUploadHint(null);
+    setMessages([]); setChatError(""); setLoading(false); setChatLoading(false);
+    if (!keepSelection) { setRegion(null); setLocateRegion(null); }
+    setUploadHint(null);
     setChatStudy(undefined);
   }
   function invalidateInput() {
     if (hasDraft || analysis) setInputNotice("资料已修改，旧稿已保留并标记为过期。请重新分析。");
     else if (messages.length || pendingReview || loading || chatLoading) setInputNotice("检查资料已更新，可重新提交。");
     reports.invalidate();
-    clearResult();
+    clearResult(true);
   }
   function editInput(setter: (value: string) => void, value: string) { invalidateInput(); setter(value); }
   function editClinicalContext(value: string) {
-    if (value === clinicalContext && !historySent) return;
+    if (value === clinicalContext) return;
     if (pendingReview || runOutcome !== "idle" || messages.length || hasDraft || chatLoading || chatError) {
       invalidateInput();
     }
@@ -463,13 +459,14 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     clearResult();
     reports.reset(); setDispatchNotice(""); locating.current = null;
     setCaseRevision(previous => previous + 1);
-    setImages([]); setClinicalContext(""); setTextOnly(""); setQuestion("");
+    setImages([]); setClinicalContext(""); setTextOnly("");
+    setChatInput(""); setRegionInputs({}); setDraftPrompt(false);
     setActiveImage(null); setSelectImageRequest(undefined); setEditingStudy(false);
     setPhysician({notes:{}}); setOmitHistory(false);
     setBodyPart("部位不明"); setAnatomy(""); setProjection("体位不明"); setLaterality("不明");
     setInputNotice(""); setProcessing(false);
     setSelectRegionRequest(0); setMobileImage(true);
-    setTab("conversation"); setInspectorOpen(true); setSupplementaryOpen(true);
+    setTab("conversation"); setInspectorOpen(true);
   }
   function pauseDrafts() {
     setPhysician(state => reviseFilms(state, images, images, undefined, true));
@@ -489,12 +486,20 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     if (images.length && !next.length) { resetCase(); return; }
     invalidateInput();
     setPhysician(state => reviseFilms(state, images, next, change));
-    if (!images.length && next.length) setSupplementaryOpen(true);
-    setMobileImage(true);
+    setDraftPrompt(false);
+    if (change?.kind === "draft-import") {
+      setActiveImage(next[0].id);
+      setEditingStudy(false);
+      openPanel("physician");
+    } else {
+      setMobileImage(true);
+    }
+    setRegion(null); setLocateRegion(null);
+    setRegionInputs(inputs => Object.fromEntries(next.filter(image => inputs[image.id]).map(image => [image.id, inputs[image.id]])));
     const replaced = next.length !== images.length || next.some((image,i) => image.data !== images[i].data);
     if (replaced) setDispatchNotice(dispatchNotice ? "影像已变更，当前版本尚未提交。此前提交的记录属于旧版。" : "");
-    if (next.length === 1 && images.length) setProjection(next[0].projection);
-    if (next.length > 1 && (projection === "多体位" || next.some(image => image.projection !== "体位不明"))) {
+    if (next.length === 1) setProjection(next[0].projection);
+    if (next.length > 1) {
       setProjection(next.every(image => image.projection === next[0].projection) ? next[0].projection
         : next.some(image => image.projection === "体位不明") ? "体位不明" : "多体位");
     }
@@ -505,17 +510,14 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
   }
-  function revealSupplementary(id: string) {
+  function focusCaseField(id: string) {
     openPanel("details");
-    setSupplementaryOpen(true);
-    // Open before measuring or focusing: controls inside closed details cannot receive focus.
-    if (supplementaryDetails.current) supplementaryDetails.current.open = true;
     window.requestAnimationFrame(() => focusInput(document.getElementById(id)));
   }
-  function supplementInputs() {
-    revealSupplementary("clinical-context");
+  function editHistory() {
+    focusCaseField("clinical-context");
   }
-  function payload(regionId?: string): AnalyzeInput {
+  function payload(regionId?: string, question = ""): AnalyzeInput {
     return {
       mode: "live", clinicalContext: hasImages && omitHistory ? "" : clinicalContext,
       observations: hasImages ? "" : textOnly,
@@ -570,7 +572,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
       usesImage: trace?.review.usesImage ?? hasImages,
       review: trace && !trace.isDemo ? { initial: trace.initial.summary, review: trace.review.agreements.join("；") || result.report.summary } : undefined,
     }]);
-    setAnalysis(result); setRunOutcome("complete"); setSupplementaryOpen(false);
+    setAnalysis(result); setRunOutcome("complete");
     if (!workbenchRoot.current?.querySelector(".reading-chat")?.getClientRects().length) {
       setTaskResult(hasImages ? "全片分析已完成" : "医师所见已整理");
     }
@@ -580,7 +582,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     const publicOnly = host === "web" && images.every(image => !image.redacted && image.exampleSource?.data === image.data);
     return `${publicOnly ? "公开示例编号" : "影像"}已随${kind}提交。`;
   }
-  async function submitAnalysis(input: AnalyzeInput, stayInPanel = false) {
+  async function submitAnalysis(input: AnalyzeInput, stayInPanel = false, fromComposer = false) {
     if (activeController.current || !checkDraftLength(input)) return;
     setRetryAnalysis(null);
     setFailedRequestId("");
@@ -602,11 +604,12 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
       const body = serializeStudyRequest(input, images, host);
       checkAnalysisBody(body, analysisBodyLimit);
       commitSubmission();
+      if (fromComposer) setChatInput("");
       setDispatchNotice(materialSent(input, "全片分析"));
       setChatRequest(null);
       setMessages(current => {
         const sent: ReadingMessage = {
-          role: "user", caseSubmission: true, ...submissionDetails(input),
+          role: "user", caseSubmission: true, question: input.question, ...submissionDetails(input),
           content: input.clinicalContext.trim() ? input.clinicalContext : (input.images?.length ? "已提交影像。" : "已提交医师所见。"),
         };
         return [sent, ...current.filter(message=>!message.caseSubmission)];
@@ -712,7 +715,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     setTaskResult("本次分析已取消");
     setInputNotice("本次分析已取消，未生成新报告。可核实资料后重新提交。");
   }
-  async function analyze() {
+  async function analyze(fromComposer = false) {
     if (busy || statusLoading) return;
     if (actionBlocker) {
       if (actionBlocker.target === "review") {
@@ -724,10 +727,13 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
       } else if (actionBlocker.target === "configuration") {
         openPanel("details");
         window.requestAnimationFrame(() => focusInput(configurationButton.current));
-      } else revealSupplementary(actionBlocker.target);
+      } else focusCaseField(actionBlocker.target);
       return;
     }
-    if (canAnalyze) await submitAnalysis(payload());
+    if (canAnalyze) {
+      const question = fromComposer ? chatInput.trim() : analysisInput?.question ?? "";
+      await submitAnalysis(payload(undefined, question), false, fromComposer);
+    }
   }
   function confirmStudy(selection: StudySelection, projections: { id: string; projection: string }[]) {
     if (!pendingReview || pendingReview.review.status !== "needs_confirmation" || pendingReview.version !== requestVersion.current || busy) return;
@@ -777,19 +783,20 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
   function dismissStudyReview() {
     setPendingReview(null); setRunOutcome(analysis ? "complete" : "idle"); setError("");
     setInputNotice("请核实并修改检查资料后重新提交。");
-    revealSupplementary("body-part");
+    focusCaseField("body-part");
   }
   function selectRegion() {
     if (busy) return;
-    if (!hasImages) { setUploadHint("局部分析"); return; }
+    if (!hasImages) { setDraftPrompt(false); setUploadHint("局部分析"); return; }
     setMobileImage(true); setSelectRegionRequest(n => n + 1);
   }
   function sendChat() {
     if (busy || statusLoading) return;
-    if (!hasImages && !analysis) { setUploadHint("上传影像"); return; }
-    if (composingHistory) { if (!historySent) void analyze(); return; }
-    const content = chatInput.trim();
-    if (!content || chatInput.length > 2000) return;
+    if (!hasImages && !analysis) { setDraftPrompt(false); setUploadHint("上传影像"); return; }
+    if (currentQuestion.length > 2000) return;
+    if (initialQuestion) { void analyze(true); return; }
+    const content = currentQuestion.trim();
+    if (!content) return;
     if (actionBlocker) { void analyze(); return; }
     const base = payload(region?.imageId);
     const input: AnalyzeInput = resolvedStudy ? {
@@ -830,7 +837,10 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     setRunOutcome(analysis ? "complete" : "idle");
     runStartedAt.current = performance.now(); setElapsedMs(0);
     setMessages(history); setChatRequest({ input, message: sent }); setChatLoading(true); setChatError(""); setInputNotice(""); setError("");
-    if (!resumed) setChatInput("");
+    if (!resumed) {
+      if (selection) setRegionInputs(inputs => ({ ...inputs, [selection.imageId]: "" }));
+      else setChatInput("");
+    }
     const version = ++requestVersion.current;
     const controller = new AbortController(); activeController.current = controller;
     let receivedResponse = false;
@@ -891,9 +901,9 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     : textLimit ? textLimit
     : statusError ? { target: "configuration", message: statusError + "请重新连接。" }
     : !status.configured ? { target: "configuration", message: "模型尚未配置，请联系管理员；配置后可刷新状态。" }
-    : selectionRequired ? { target: "body-part", message: "请上传影像；仅整理文字时，须先选择检查部位并填写人工观察。" }
+    : selectionRequired ? { target: "body-part", message: "请先选择检查部位并填写医师所见。" }
     : customAnatomyRequired ? { target: "anatomy", message: "已选择其他部位，请填写具体解剖部位。" }
-    : !hasImages && !observations.trim() ? { target: "observations", message: "未上传影像，请填写需要整理的人工观察。" }
+    : !hasImages && !observations.trim() ? { target: "observations", message: "请填写需要整理的医师所见。" }
     : null;
   const actionReadiness = loading ? "正在分析，可随时取消本次请求。"
     : chatLoading ? "正在生成追问回复，请等待完成后再提交。"
@@ -902,12 +912,10 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     : statusLoading ? "正在读取模型配置，请稍候。"
     : actionBlocker ? actionBlocker.message
     : hasImages ? "资料已就绪，可开始 AI 辅助分析；补充信息可选。" : "资料已就绪，将仅整理人工观察，不读取影像。";
-  const analyzeLabel = pendingReview ? (pendingReview.review.status === "needs_confirmation" ? "去核对检查资料" : "查看资料问题") : statusLoading ? "读取模型配置中" : processing ? "正在处理影像" : exampleLoading ? "正在载入示例" : chatLoading ? "正在生成回复" : statusError ? "检查配置状态" : !status.configured ? "查看模型配置" : hasImages ? "开始 AI 辅助分析" : "整理医师所见";
-
   const connection = statusLoading || statusError || !status.configured ? (
     <div className="reading-connection" role="status">
       {statusLoading && <LoaderCircle size={14} className="spin" aria-hidden="true"/>}
-      <span>{statusLoading ? "正在连接阅片服务，可先填写病史。" : (statusError || "模型尚未配置。") + "可继续编辑资料。"}</span>
+      <span>{statusLoading ? "正在连接阅片服务，可先填写资料。" : (statusError || "模型尚未配置。") + "可继续编辑资料。"}</span>
       {!statusLoading && <button type="button" aria-label="重新连接" onClick={fetchStatus}><RotateCcw size={14}/>重新连接</button>}
     </div>
   ) : null;
@@ -918,11 +926,22 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
     : chatRequest && chatError ? () => void submitChat(chatRequest.input, chatRequest.message, false, true) : undefined;
   const viewAnalysis = () => { setShowPrevious(Boolean(analysis && !pendingReview)); openPanel("findings"); };
   const visibleConnection = Boolean(connection);
-  const editProjection = (next: string) => {
-    pauseDrafts();
-    editInput(setProjection, next);
-    if (images.length === 1) setImages(current => current.map(image => ({ ...image, projection: next })));
-  };
+  function editProjection(next: string, imageId?: string) {
+    if (!imageId) { editInput(setProjection, next); return; }
+    if (!images.some(image => image.id === imageId && image.projection !== next)) return;
+    const updated = images.map(image => image.id === imageId ? { ...image, projection: next } : image);
+    invalidateInput();
+    setPhysician(state => reviseFilms(state, images, updated));
+    setUndoRevision(n => n + 1);
+    setImages(updated);
+    setProjection(updated.every(image => image.projection === next) ? next :
+      updated.some(image => image.projection === "体位不明") ? "体位不明" : "多体位");
+  }
+  const caseActions = <CaseActions
+    onDetails={() => openPanel("details")} onDraft={() => openNote()} needsImage={!hasImages && draftPrompt}
+    onImport={() => filePicker.current?.(true)} onDismiss={() => setDraftPrompt(false)}
+    disabled={processing || exampleLoading}
+  />;
   const studyLabel = displayStudy.bodyPart === "部位不明" ? undefined
     : displayStudy.anatomy === "不明" ? displayStudy.bodyPart : displayStudy.anatomy || displayStudy.bodyPart;
   const studyCaption = [studyLabel, displayStudy.projection === "体位不明" ? "" : displayStudy.projection].filter(Boolean).join(" · ");
@@ -942,7 +961,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
 
   return (
     <div className={`studio-workbench${inspectorOpen ? "" : " inspector-hidden"}`} ref={workbenchRoot}
-      data-mobile-view={mobileImage ? "film" : tab} onInputCapture={() => { if (exampleError) setExampleError(undefined); }}>
+      data-panel={tab} data-mobile-view={mobileImage ? "film" : tab} onInputCapture={() => { if (exampleError) setExampleError(undefined); }}>
       <header className="studio-titlebar" inert={helpOpen}>
         <div className="studio-identity" onClick={event => {
           if (host === "web" && leaveWarning && !event.metaKey && !event.ctrlKey && !window.confirm("本页还有未导出的内容。离开将清空当前病例，确定返回首页吗？")) event.preventDefault();
@@ -971,7 +990,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
         </div>}
       <main id="workspace" className="studio-body" inert={helpOpen}>
         <section className="studio-imaging" aria-label="影像序列与阅片区">
-          <RadiographUploader key={caseRevision} value={images} onChange={changeImages} projections={profile.projections}
+          <RadiographUploader key={caseRevision} filePicker={filePicker} value={images} onChange={changeImages} projections={profile.projections}
             onActiveImageChange={setActiveImage} selectImageRequest={selectImageRequest} draftImageIds={draftImageIds} undoRevision={undoRevision}
             caseHasWork={caseHasWork} onNewCase={() => resetCase()}
             onOpenConversation={() => openPanel("conversation")} disabled={exampleLoading}
@@ -983,25 +1002,26 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
               <button aria-label="关闭示例错误提示" onClick={() => setExampleError(undefined)}><X size={14}/></button></> : "正在载入公开示例…"}
           </div>}
         </section>
+        {shortScreen && mobileImage && <div className="film-actions">{caseActions}</div>}
+        {tab === "physician" && inspectorOpen && <FilmDivider/>}
         <aside id="studio-inspector" aria-label="检查侧栏" className="studio-inspector" hidden={!inspectorOpen} inert={exampleLoading}>
           {tab === "conversation" ? <>
             <div className="reading-header">
               <h2>阅片助手</h2>
               <button aria-label="报告" onClick={() => openPanel("draft")}><FileText size={16}/>报告{reports.hasContent && <span className="reading-draft-dot"/>}</button>
             </div>
-            <button type="button" className="reading-case" aria-label="病例资料" onClick={() => openPanel("details")}>
-              <span>{[studyCaption, hasImages ? `${images.length} 张影像` : "病例资料", !composingHistory && clinicalContext.trim() ? `病史：${clinicalContext}` : ""].filter(Boolean).join(" · ")}</span><ChevronDown size={16}/>
-            </button>
+            {!(shortScreen && mobileImage) && caseActions}
             <ReadingChat messages={messages.map(m => ({...m, added: reports.contains(m), edited: reports.replyEdited(m)}))}
               atCapacity={images.length >= MAX_RADIOGRAPH_IMAGES} connection={connection}
-              submissionBlocked={visibleConnection || Boolean(textLimit)} composingHistory={composingHistory} historySent={historySent} onEditHistory={supplementInputs}
-              input={composingHistory ? (historySent ? "" : clinicalContext) : chatInput}
-              onInput={composingHistory ? editClinicalContext : setChatInput} region={region} imageIndex={imageIndex}
-              onSelectRegion={selectRegion} onSend={sendChat} onWriteDraft={()=>openNote()}
+              submissionBlocked={visibleConnection || Boolean(textLimit)} initialQuestion={initialQuestion}
+              onEditHistory={editHistory} input={currentQuestion}
+              onInput={region ? value => setRegionInputs(current => ({ ...current, [region.imageId]: value })) : setChatInput}
+              region={region} imageIndex={imageIndex} onSelectRegion={selectRegion} onSend={sendChat}
+              onReanalyze={analysis && !region && !materialChanged && !analysisStale && !pendingReview && hasImages ? () => void analyze() : undefined}
               attachments={<DraftAttachments images={images} notes={notes} regionId={region?.imageId}
-                history={Boolean(clinicalContext.trim())} omitHistory={omitHistory} onHistory={setOmitHistory}
+                history={Boolean(clinicalContext.trim())} omitHistory={omitHistory} onHistory={setOmitHistory} onEditHistory={editHistory}
                 textPending={Boolean(textOnly.trim())} onEdit={changeNote} onOpen={openNote}/>}
-              onAttach={() => workbenchRoot.current?.querySelector<HTMLInputElement>(".ru-file-input")?.click()}
+              onAttach={() => filePicker.current?.()}
               uploadHint={uploadHint} onExample={() => { setMobileImage(true); exampleTrigger.current?.click(); }} onClearRegion={() => setRegion(null)}
               onLocate={selected => {
                 locating.current = selected; setMobileImage(true);
@@ -1015,13 +1035,13 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
                 {analysis && !pendingReview && <button type="button" className="reading-version" onClick={viewAnalysis}>查看上次分析</button>}
                 <button type="button" className="reading-version" disabled={busy} onClick={() => void analyze()}>重新分析</button>
               </div>}
-              {textLimit && !(composingHistory && textLimit.target === "clinical-context" && !historySent) && <button className="reading-version" onClick={() => revealSupplementary(textLimit.target)}>{textLimit.message} 修改资料</button>}
+              {textLimit && <button className="reading-version" onClick={() => focusCaseField(textLimit.target)}>{textLimit.message} 修改资料</button>}
               {pendingReview && <button className="secondary-button" onClick={() => openPanel("findings")}>核对检查资料</button>}
               {analysisErrorPanel}
               {chatError && <p className="error-message" role="alert">{chatError}</p>}
               {chatRequest && !busy && !pendingReview && <button type="button" className="secondary-button" disabled={!canAnalyze}
                 onClick={() => void submitChat(chatRequest.input, chatRequest.message)}>重试本次提问</button>}
-              {historySent && !analysis && !busy && !pendingReview && !error && (runOutcome === "cancelled" || runOutcome === "error") &&
+              {hasSubmission && !analysis && !busy && !pendingReview && !error && (runOutcome === "cancelled" || runOutcome === "error") &&
                 <button type="button" className="secondary-button" onClick={() => void analyze()}>重新分析</button>}
               {inputNotice && <p role="status" className="reading-notice">{inputNotice}</p>}
               {(loading || (error && runOutcome === "error")) && <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>}
@@ -1029,59 +1049,26 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
                 <button onClick={loading ? cancelAnalysis : cancelChat}>{loading ? "取消分析" : "取消提问"}</button>
               </div>}
             </ReadingChat>
-          </> : <button className="reading-back" onClick={() => openPanel("conversation")}><ChevronLeft size={16}/>返回阅片助手</button>}
-          {tab === "physician" && hasImages && <PhysicianEditor images={images} notes={notes} target={noteTarget} onTarget={openNote}
+          </> : (tab === "draft" || tab === "findings") && <button className="reading-back" onClick={() => openPanel("conversation")}><ChevronLeft size={16}/>返回阅片助手</button>}
+          {tab === "physician" && hasImages && <PhysicianEditor images={images.map(image => ({
+              id: image.id, projection: projectionLabel(image.projection === "体位不明"
+                ? resolvedStudy?.images.find(view => view.id === image.id)?.projection : image.projection, true),
+            }))} notes={notes} target={noteTarget} onTarget={openNote}
             onEdit={changeNote} onDone={()=>openPanel("conversation")} pendingText={textOnly} onConvert={convertText} running={loading || chatLoading}/>}
-          <section id="details-panel" aria-label="病例资料" className="studio-panel" hidden={tab !== "details"}>
-            <div className="studio-panel-heading"><div><h2>病例资料</h2>{studyCaption && <p>{studyCaption}</p>}</div></div>
-            <div className="studio-panel-content">
-              {(statusError || !statusLoading && !status.configured) && <div className="studio-connection" role="status">
-                <span>{statusError || "模型尚未配置"}</span>
-                <button ref={configurationButton} aria-label="刷新模型配置状态" title="刷新模型配置状态" onClick={() => void fetchStatus()} disabled={busy || statusLoading}><RotateCcw size={14}/></button>
-              </div>}
-              <details className="supplementary-details" ref={supplementaryDetails} open={supplementaryOpen} onToggle={(event) => setSupplementaryOpen(event.currentTarget.open)}>
-                <summary className="supplementary-summary"><span><strong>检查信息与临床资料{hasImages ? "（选填）" : ""}</strong>{!supplementaryOpen && <small>{supplementarySummary}</small>}</span><ChevronDown size={16} aria-hidden="true"/></summary>
-              <div className="supplementary-content">
-              <fieldset className="exam-fields">
-                <legend>检查部位与体位</legend>
-                {images.some((image) => image.studyHints) && <div className="dicom-study-hints" role="note"><strong>DICOM 文件中的检查提示</strong>{images.map((image, index) => image.studyHints && <p key={image.id}>影像 {index + 1}：{[image.studyHints.bodyPart, image.studyHints.anatomy, image.studyHints.laterality, image.studyHints.projection].filter(Boolean).join(" · ") || "未提供可用提示"}</p>)}<small>提示仅供核实，不自动视为已确认部位；仍以本次影像核对为准。</small></div>}
-
-                <div className="field-row">
-                  <label className="field-label" htmlFor="body-part">检查部位<div className="select-wrap"><select id="body-part" value={bodyPart} disabled={processing} onChange={(event) => changeBodyPart(event.target.value as BodyPart)}>{BODY_PARTS.map((item) => <option key={item} value={item}>{item === "部位不明" ? "自动识别（上传影像后）" : item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
-                  <label className="field-label" htmlFor="anatomy">具体部位{profile.allowCustomAnatomy ? <input id="anatomy" value={anatomy} disabled={processing} maxLength={40} placeholder="填写具体解剖部位，最多 40 字" onChange={(event) => {pauseDrafts(); editInput(setAnatomy, event.target.value);}}/> : <div className="select-wrap"><select id="anatomy" value={anatomy} disabled={processing || bodyPart === "部位不明"} onChange={(event) => {pauseDrafts(); editInput(setAnatomy, event.target.value);}}><option value="">{bodyPart === "部位不明" ? "随影像识别" : "待核实"}</option>{profile.anatomies.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div>}</label>
-                </div>
-                <div className="field-row">
-                  <label className="field-label" htmlFor="laterality">左右侧<div className="select-wrap"><select id="laterality" value={laterality} disabled={processing} onChange={(event) => { pauseDrafts(); invalidateInput(); setLaterality(event.target.value as (typeof LATERALITY_OPTIONS)[number]); }}>{lateralities.map((item) => <option key={item} value={item}>{item === "不明" ? "自动识别 / 未提供" : item}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
-                  <label className="field-label" htmlFor="exam-projection">检查整体体位<div className="select-wrap"><select id="exam-projection" value={projection} disabled={processing} onChange={(event) => editProjection(event.target.value)}>{projection === "多体位" && <option>多体位</option>}{profile.projections.map((item) => <option key={item} value={item}>{projectionLabel(item, true)}</option>)}</select><ChevronDown size={13} aria-hidden="true"/></div></label>
-                </div>
-
-              </fieldset>
-              <div className="card clinical-card" id="clinical-information">
-                <div className="card-toolbar"><span><ClipboardCheck size={16}/>临床资料</span></div>
-                <div className="clinical-fields">
-                  <label className="field-label" htmlFor="clinical-context">症状与病史<textarea id="clinical-context" value={clinicalContext} rows={3} aria-invalid={clinicalContext.length > 3000} onChange={(event) => editClinicalContext(event.target.value)} placeholder="填写症状、病程、相关病史及检查目的。请勿填写姓名、住院号等个人信息。"/><LengthHint value={clinicalContext} limit={3000}/></label>
-                  <label className="field-label" htmlFor="observations">医师初步所见<textarea id="observations" value={observations} rows={4} aria-invalid={observations.length > 4000} onChange={(event) => hasImages ? changeNote(STUDY, {text:event.target.value}) : editInput(setTextOnly, event.target.value)} placeholder={hasImages ? "记录您已注意到的位置、范围、形态、密度变化等征象，可留空。" : "未上传影像时，请填写需要整理的人工观察；模型不会自行读取或补全影像征象。"}/></label>
-                  <LengthHint value={observations} limit={4000}/>
-                  {hasImages && textOnly.trim() && <button type="button" className="physician-restore" onClick={()=>openNote(STUDY)}>查看导入影像前的文字记录</button>}
-                  {hasImages && notes[STUDY]?.changed && <button type="button" className="physician-restore" onClick={()=>openNote(STUDY)}>影像已变更，核对综合稿</button>}
-                  <label className="field-label"><span className="clinical-section-title">需重点关注的问题</span><span className="optional">选填</span><input id="case-question" value={question} aria-invalid={question.length > 1000} onChange={(event) => editInput(setQuestion, event.target.value)} placeholder="例如：哪些影像细节需要进一步确认？"/><LengthHint value={question} limit={1000}/></label>
-                </div>
-              </div>
-              </div>
-              </details>
-              {inputNotice && <p role="status" className="reading-notice">{inputNotice}</p>}
-              <div className="input-action-bar">
-              <DraftAttachments images={images} notes={notes} history={Boolean(clinicalContext.trim())} omitHistory={omitHistory}
-                onHistory={setOmitHistory} textPending={Boolean(textOnly.trim())} onEdit={changeNote} onOpen={openNote}/>
-              <ul className="completeness-chips" aria-label="资料填写情况">{completeness.map((item) => <li key={item.label} className={item.present ? "present" : "missing"}>{item.present ? <Check size={12} aria-hidden="true"/> : <span className="presence-dot" aria-hidden="true"/>}{item.label}<span className="visually-hidden">{item.present ? "已提供" : "未提供"}</span></li>)}</ul>
-              <div className="input-action-row">
-              <button className={`analyze-button${loading ? " cancel-analysis" : ""}`} aria-describedby="analysis-readiness" onClick={() => loading ? cancelAnalysis() : void analyze()} disabled={!loading && (busy || statusLoading)}>{loading ? <X size={18}/> : <ScanLine size={18}/>}<span>{loading ? "取消本次分析" : analyzeLabel}</span>{!loading && <ArrowRight size={17}/>}</button>
-              <p id="analysis-readiness" className="action-readiness" role="status" aria-live="polite" aria-atomic="true">{canAnalyze ? <Check size={14} aria-hidden="true"/> : <Info size={14} aria-hidden="true"/>}<span>{actionReadiness}</span></p>
-              </div>
-              {(error || uploadError) && <p className="input-footnote input-error-summary" role="alert"><Info size={12}/><span>{error ? "提交未完成，请在“AI 分析”中查看原因。" : "部分图片未添加，请在影像区查看原因。"}</span></p>}
-              </div>
-              </div>
-          </section>
+          <CaseDetails hidden={tab !== "details"} images={images} notes={notes} resolvedStudy={resolvedStudy}
+            clinicalContext={clinicalContext} textOnly={textOnly} bodyPart={bodyPart} anatomy={anatomy}
+            laterality={laterality} projection={projection} processing={processing} loading={loading}
+            busy={busy || statusLoading} actionReadiness={actionReadiness} inputNotice={inputNotice}
+            error={error} uploadError={uploadError}
+            connection={(statusError || !statusLoading && !status.configured) && <div className="studio-connection" role="status">
+              <span>{statusError || "模型尚未配置"}</span>
+              <button ref={configurationButton} aria-label="刷新模型配置状态" title="刷新" onClick={fetchStatus}><RotateCcw size={17}/></button>
+            </div>}
+            onDone={() => openPanel("conversation")} onOpenNote={openNote}
+            onHistory={editClinicalContext} onText={value => editInput(setTextOnly, value)}
+            onBodyPart={changeBodyPart} onAnatomy={value => { pauseDrafts(); editInput(setAnatomy, value); }}
+            onLaterality={value => { pauseDrafts(); invalidateInput(); setLaterality(value); }}
+            onProjection={editProjection} onAnalyze={() => loading ? cancelAnalysis() : void analyze()}/>
           <section id="findings-panel" aria-label="AI 分析" className="studio-panel" hidden={tab !== "findings"} aria-busy={loading}>
             <div className="studio-panel-heading"><div><h2 ref={resultHeading} tabIndex={-1}>AI 分析</h2>{studyCaption && <p>{studyCaption}</p>}</div>
               {loading && <button onClick={cancelAnalysis}>取消分析</button>}
@@ -1092,7 +1079,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
                   <RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/>
                   <StudyReviewPanel review={pendingReview.review} selection={{ bodyPart: pendingReview.input.bodyPart, anatomy: pendingReview.input.anatomy || "不明", laterality: pendingReview.input.laterality || "不明" }} onConfirm={confirmStudy} onDismiss={dismissStudyReview} disabled={busy}/>
                 </div> : error && !showPrevious ? <div className="study-review-scroll" role="region" aria-label="提交失败详情" tabIndex={0}>{analysisErrorPanel}<RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs} compact/></div> : (loading || runOutcome === "cancelled") && !showPrevious ? <div className="study-review-scroll" role="region" aria-label="实时处理进度" tabIndex={0}><RunProgress progress={progress} outcome={runOutcome} elapsedMs={elapsedMs}/></div> : !analysis ? <div className="studio-empty">
-                  <h3>开始本次分析</h3><p>{inputNotice || "在病例资料中核对输入并提交后，这里会显示分析进度和结果。"}</p>
+                  <h3>开始本次分析</h3><p>{inputNotice || "回到阅片助手点「分析全片」，这里会显示分析进度和结果。"}</p>
                   <button className="secondary-button" onClick={() => openPanel("details")}>前往病例资料<ArrowRight size={14}/></button>
                 </div> : <>
                   {analysisStale && <p role="status" className="reading-notice">检查资料已更新。下方为上次分析，仅供对照。</p>}
@@ -1112,7 +1099,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
                       <details className="finding-evidence"><summary className="result-details-summary">查看判断依据<ChevronDown size={14}/></summary><dl><dt>依据</dt><dd>{finding.basis}</dd></dl></details>
                     </div>)}</div></ReportSection>
                     {analysis.report.differentials.length > 0 && <ReportSection title="鉴别思路"><div className="differentials">{analysis.report.differentials.map((item, index) => <details key={index}><summary className="result-details-summary"><span>{String(index + 1).padStart(2, "0")}</span><strong>{item.name}</strong><ChevronDown size={14}/></summary><dl><dt>支持依据</dt><dd>{item.support}</dd><dt>反对或缺失依据</dt><dd>{item.against}</dd><dt>下一步核实</dt><dd>{item.nextCheck}</dd></dl></details>)}</div></ReportSection>}
-                    {analysis.report.questions.length > 0 && <div className="missing-information"><div className="missing-heading"><CircleHelp size={16}/><h4>待补充的信息</h4><span>由使用者核实</span></div><p>请查阅原始资料后补充。不确定时保留未知，不要让模型代答。</p><ul>{analysis.report.questions.map((item, index) => <li key={index}><span>{String(index + 1).padStart(2, "0")}</span>{item}</li>)}</ul><button className="secondary-button" onClick={supplementInputs}><ClipboardCheck size={14}/>返回补充临床资料<ArrowRight size={13}/></button><small>修改输入后需重新运行，原结果与复核状态将清除。</small></div>}
+                    {analysis.report.questions.length > 0 && <div className="missing-information"><div className="missing-heading"><CircleHelp size={16}/><h4>待补充的信息</h4><span>由使用者核实</span></div><p>请查阅原始资料后补充。不确定时保留未知，不要让模型代答。</p><ul>{analysis.report.questions.map((item, index) => <li key={index}><span>{String(index + 1).padStart(2, "0")}</span>{item}</li>)}</ul><button className="secondary-button" onClick={editHistory}><ClipboardCheck size={14}/>返回补充临床资料<ArrowRight size={13}/></button><small>修改输入后需重新运行，原结果与复核状态将清除。</small></div>}
                     <details className="limitations-details"><summary><Info size={14}/>局限与参考资料<ChevronDown size={14}/></summary><ul className="plain-list">{analysis.report.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul><p className="reference-context">以下资料用于背景核查，不能单独证明本例影像结论。</p><div className="references">{analysis.report.references.filter((reference) => /^https?:\/\//i.test(reference.url)).map((reference, index) => <a key={index} href={reference.url} target="_blank" rel="noreferrer"><BookOpen size={14}/><span>{reference.title}<small>{reference.note}</small></span><ArrowRight size={13}/></a>)}</div></details>
                     <details className="technical-details">
                       <summary className="result-details-summary"><Info size={15}/><span>技术详情</span><ChevronDown size={14}/></summary>
@@ -1129,7 +1116,7 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
             </div>
           </section>
           <ReportPanel reports={reports} hidden={tab !== "draft"} busy={busy} studyCaption={studyCaption}
-            hasImages={hasImages} onWriteDraft={()=>openNote()} onTextOnly={()=>revealSupplementary("observations")}/>
+            hasImages={hasImages} onWriteDraft={()=>openNote()} onTextOnly={()=>focusCaseField("observations")}/>
         </aside>
       </main>
       {helpOpen && <div className="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
@@ -1138,8 +1125,8 @@ export default function WorkbenchClient({ request, BrandLink, host, saveFile = d
           <div className="help-heading"><span className="modal-icon"><BookOpen size={25}/></span><h2 id="help-title">使用说明</h2></div>
           <ol className="help-steps" data-help-motion>
             <li><strong>开始一个病例</strong><p>上传 X 光片或选择教学示例。“本例补片”可为同一次检查添加影像，最多 4 张。换到下一例时点“新建病例”。每张缩略图旁都可以删除影像。</p></li>
-            <li><strong>分析与提问</strong><p>导入影像后，可补充病史或修改教学示例的模拟病史。点击发送或按 Enter 开始全片分析，病史可留空。想看某个位置时，点击“局部分析”，在原片上圈选区域，再输入问题并发送。全片分析完成后也可直接追问。</p></li>
-            <li><strong>写草稿</strong><p>导入影像后点“写草稿”，为当前图或整次检查记录所见。发送前可取消附带个别草稿。有稿时 AI 先独立读片，再与随发原稿对照。换片后请核对标记的草稿。</p></li>
+            <li><strong>分析与提问</strong><p>在“病例资料”中补充症状与病史或核对检查信息。回到对话可输入重点问题，也可留空。点“分析全片”或按 Enter 提交本次资料。想看某个位置时，点击“局部分析”，在原片上圈选区域，再输入问题并发送。全片分析完成后也可直接追问。</p></li>
+            <li><strong>写草稿</strong><p>点“写草稿”，按提示导入影像后为当前图或整次检查记录所见。点“完成”返回对话，发送前可逐项取消随发。有稿时 AI 先独立读片，再与随发原稿对照。换片后请核对标记的草稿。</p></li>
             <li><strong>核对与导出</strong><p>点击“加入报告草稿”保留选中的回答。在右上角“报告”中编辑、复核并导出 PDF 或 TXT。</p></li>
           </ol>
           <details className="help-details">
