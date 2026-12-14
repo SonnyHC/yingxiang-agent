@@ -95,6 +95,18 @@ async function workbench(t, { width = 1366, height = 850, count = 2 } = {}) {
     await page.locator('.ru-file-input').setInputFiles(files.slice(0, n));
     await thumbs.nth(n - 1).waitFor({ state: 'attached' });
   }
+  async function checkAccess(hasImages) {
+    for (const label of ['病例资料', '写草稿']) {
+      const action = button(label);
+      await action.waitFor();
+      assert.equal(await action.evaluate(el => el.disabled), !hasImages, label);
+    }
+    const actions = page.locator('.case-actions:visible');
+    assert.equal(await actions.getByText('请先导入影像', { exact: true }).isVisible(), !hasImages);
+    assert.equal(await actions.locator('.case-import').isVisible(), !hasImages);
+    if (!hasImages) assert.ok(await actions.locator('.case-import').isEnabled());
+    assert.equal(await page.locator('#details-panel:visible, #physician-note:visible').count(), 0);
+  }
   async function edit() {
     await button('写草稿').click();
     await draft.fill(first);
@@ -123,7 +135,7 @@ async function workbench(t, { width = 1366, height = 850, count = 2 } = {}) {
     return input;
   }
   if (count) await upload(count);
-  return { page, button, files, draft, attachments, requests, thumbs, films, upload, edit, replace, submit };
+  return { page, button, files, draft, attachments, requests, thumbs, films, upload, edit, replace, submit, checkAccess };
 }
 
 test('thumbnails follow the editor and a region question sends only its own note plus the combined draft', async t => {
@@ -183,7 +195,7 @@ test('deleting and undoing restores image order, the deleted draft and the combi
 });
 
 test('undo expires after ten seconds and deleting the final film still asks to clear the case', async t => {
-  const { page, button, films, edit, replace, files, submit } = await workbench(t);
+  const { page, button, films, edit, replace, files, submit, checkAccess } = await workbench(t);
   await edit();
   const [, remaining] = await films();
   await page.clock.install();
@@ -195,10 +207,15 @@ test('undo expires after ten seconds and deleting the final film still asks to c
   await button('删除第 1 张影像').click();
   await button('保留当前病例').click();
   assert.deepEqual(await films(), [remaining]);
+  await checkAccess(true);
   await replace(files[2]);
   await button('撤销').click();
   assert.deepEqual(await films(), [remaining]);
   assert.deepEqual((await submit()).physicianDrafts, [{ imageId: remaining.id, text: second }]);
+  await button('删除第 1 张影像').click();
+  await button('删除并清空病例').click();
+  await page.locator('.ru-empty').waitFor();
+  await checkAccess(false);
 });
 
 test('removed, excluded and paused drafts stay out of the request after renumbering', async t => {
@@ -273,7 +290,7 @@ test('masking pauses the migrated draft until confirmed and submits the new imag
 });
 
 test('mobile draft selection changes films and a new case clears notes even when IDs repeat', async t => {
-  const { page, button, draft, thumbs, films, upload, edit, submit } = await workbench(t, { width: 320, height: 568, count: 4 });
+  const { page, button, draft, thumbs, films, upload, edit, submit, checkAccess } = await workbench(t, { width: 320, height: 568, count: 4 });
   const initial = await films();
   // The film view itself must expose the editor on a short screen.
   assert.ok(await button('写草稿').isVisible() && await button('病例资料').isVisible());
@@ -292,7 +309,9 @@ test('mobile draft selection changes films and a new case clears notes even when
   await button('确认新建').click();
   await page.locator('.ru-empty').waitFor();
   assert.equal(await page.locator('.ru-undo').count(), 0);
+  await checkAccess(false);
   await upload(2);
+  await checkAccess(true);
   assert.deepEqual(await films(), initial.slice(0, 2));
   assert.equal(await thumbs.locator('.ru-thumb-draft').count(), 0);
   await button('对话').click();
@@ -303,12 +322,17 @@ test('mobile draft selection changes films and a new case clears notes even when
 
 test('a pre-film recording transfers only on request, then a shortcut opens the combined note and a projection change pauses it', async t => {
   const { page, button, draft, upload, submit, requests } = await workbench(t, { count: 0 });
-  assert.ok(await button('写草稿').isVisible());
-  await button('病例资料').click();
+  await button('报告').click();
+  await button('仅整理文字').click();
+  await page.locator('#body-part').selectOption('胸部');
   const findings = page.locator('#observations');
   await findings.fill(combined);
-  await button('完成').click();
+  await button('返回报告').click();
+  await button('返回阅片助手').click();
   await upload(1);
+  await button('病例资料').click();
+  assert.equal(await page.locator('#body-part').inputValue(), '部位不明');
+  await button('完成').click();
   await button('文字待转入').click();
   assert.equal(await draft.inputValue(), '');
   await button('转为综合稿').click();
@@ -335,24 +359,29 @@ test('a pre-film recording transfers only on request, then a shortcut opens the 
 });
 
 for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) {
-  test('draft-first import at ' + width + ' px opens the first film without submitting', async t => {
-    const { page, button, files, draft, requests, thumbs, submit } = await workbench(t, { width, height, count: 0 });
-    for (const label of ['写草稿', '病例资料']) {
-      const action = button(label);
-      await action.waitFor();
+  test('guided import at ' + width + ' px unlocks both actions in place without submitting', async t => {
+    const { page, button, files, draft, requests, thumbs, submit, checkAccess } = await workbench(t, { width, height, count: 0 });
+    await checkAccess(false);
+    const guide = page.locator('.case-actions:visible');
+    const view = page.locator('.studio-workbench');
+    const initialView = await view.getAttribute('data-mobile-view');
+    for (const label of ['写草稿', '病例资料', '导入影像']) {
+      const action = guide.getByRole('button', { name: label, exact: true });
       const rect = await action.boundingBox();
       assert.ok(rect && rect.height >= 44 && rect.width >= 44 && rect.y >= 0 &&
-        rect.y + rect.height <= height && rect.x >= 0 && rect.x + rect.width <= width);
+        rect.y + rect.height <= height && rect.x >= 0 && rect.x + rect.width <= width, label);
       assert.ok((await action.innerText()).includes(label));
     }
-    await button('写草稿').click();
-    const guide = page.locator('.case-actions:visible');
-    await guide.getByText(/请先导入影像/).waitFor();
     assert.equal(await draft.count(), 0);
     const [picker] = await Promise.all([
       page.waitForEvent('filechooser'), guide.getByRole('button', {name:'导入影像', exact:true}).click(),
     ]);
     await picker.setFiles(files.slice(0, 2));
+    await thumbs.nth(1).waitFor({ state: 'attached' });
+    await checkAccess(true);
+    assert.equal(await view.getAttribute('data-mobile-view'), initialView);
+    assert.equal(requests.length, 0);
+    await button('写草稿').click();
     await draft.waitFor();
     assert.equal(await button('图 1').getAttribute('aria-pressed'), 'true');
     assert.equal(await thumbs.first().getAttribute('aria-pressed'), 'true');
@@ -383,20 +412,45 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) {
   });
 }
 
-test('cancelling the draft file chooser preserves the question and leaves a regular import in conversation', async t => {
-  const { page, button, draft, files, requests } = await workbench(t, { count: 0 });
+test('short phone shows the film and preserves the question after import from conversation', async t => {
+  const { page, button, checkAccess, files, thumbs, requests } = await workbench(t, { width: 320, height: 568, count: 0 });
+  await button('对话').click();
   const composer = page.locator('.reading-chat textarea');
-  await composer.fill('尚未发送的全片问题。');
-  await button('写草稿').click();
-  const [draftPicker] = await Promise.all([
+  await composer.fill('保留对话中的待发问题。');
+  await checkAccess(false);
+  const [picker] = await Promise.all([
     page.waitForEvent('filechooser'), page.locator('.case-actions .case-import').click(),
   ]);
-  await draftPicker.element().dispatchEvent('cancel');
-  await button('关闭导入提示').click();
+  await picker.setFiles(files[0]);
+  await thumbs.first().waitFor({ state: 'attached' });
+  await checkAccess(true);
+  assert.equal(await button('影像').getAttribute('aria-pressed'), 'true');
+  await button('对话').click();
+  await checkAccess(true);
+  assert.equal(await composer.inputValue(), '保留对话中的待发问题。');
+  assert.equal(requests.length, 0);
+});
+
+test('cancelled and unreadable imports keep both actions disabled and preserve the unsent question', async t => {
+  const { page, button, draft, files, requests, checkAccess } = await workbench(t, { count: 0 });
+  const composer = page.locator('.reading-chat textarea');
+  await composer.fill('尚未发送的全片问题。');
+  const openPicker = () => Promise.all([
+    page.waitForEvent('filechooser'), page.locator('.case-actions .case-import').click(),
+  ]);
+  const [cancelled] = await openPicker();
+  await cancelled.element().dispatchEvent('cancel');
+  await checkAccess(false);
+  const [badFile] = await openPicker();
+  await badFile.setFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('broken') });
+  await page.locator('.ru-error').getByText(/图片未添加/).waitFor();
+  await checkAccess(false);
+  assert.equal(await composer.inputValue(), '尚未发送的全片问题。');
   assert.equal(await draft.count(), 0);
   const [normalPicker] = await Promise.all([page.waitForEvent('filechooser'), button('添加影像').click()]);
   await normalPicker.setFiles(files[0]);
   await page.locator('.ru-thumbnail').waitFor();
+  await checkAccess(true);
   assert.equal(await draft.count(), 0);
   assert.equal(await composer.inputValue(), '尚未发送的全片问题。');
   assert.equal(requests.length, 0);

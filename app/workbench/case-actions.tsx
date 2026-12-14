@@ -1,41 +1,35 @@
 "use client";
 
-import { ClipboardList, SquarePen, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ClipboardList, SquarePen } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import "./case-actions.css";
 
 type ActionProps = {
   onDetails: () => void;
   onDraft: () => void;
-  needsImage: boolean;
+  hasImages: boolean;
   onImport: () => void;
   disabled: boolean;
-  onDismiss: () => void;
 };
 
-export function CaseActions({ onDetails, onDraft, needsImage, onImport, disabled, onDismiss }: ActionProps) {
-  const draft = useRef<HTMLButtonElement>(null);
-  const dismiss = () => {
-    onDismiss();
-    draft.current?.focus({ preventScroll: true });
-  };
+export function CaseActions({ onDetails, onDraft, hasImages, onImport, disabled }: ActionProps) {
+  const hintId = useId();
+  const locked = !hasImages || disabled;
+  const describedBy = hasImages ? undefined : hintId;
   return (
-    <div className="case-actions" onKeyDown={(event) => {
-      if (needsImage && event.key === "Escape") dismiss();
-    }}>
+    <div className="case-actions">
       <div className="case-shortcuts">
-        <button type="button" onClick={onDetails} disabled={disabled}>
+        <button type="button" onClick={onDetails} disabled={locked} aria-describedby={describedBy}>
           <ClipboardList size={20} aria-hidden />病例资料
         </button>
-        <button ref={draft} type="button" onClick={onDraft} disabled={disabled} className="case-write">
+        <button type="button" onClick={onDraft} disabled={locked} aria-describedby={describedBy} className="case-write">
           <SquarePen size={19} aria-hidden />写草稿
         </button>
       </div>
-      {needsImage && (
+      {!hasImages && (
         <div className="case-import-hint">
-          <p role="status">请先导入影像，再为对应影像写草稿。</p>
-          <button type="button" className="case-import" onClick={onImport} disabled={disabled}>导入影像</button>
-          <button type="button" aria-label="关闭导入提示" onClick={dismiss}><X size={16} aria-hidden /></button>
+          <p id={hintId}>请先导入影像</p>
+          <button type="button" className="case-import" onClick={onImport} disabled={disabled} aria-describedby={hintId}>导入影像</button>
         </div>
       )}
     </div>

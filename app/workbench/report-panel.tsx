@@ -197,6 +197,9 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, hasImages, on
   const { selected, active, versions, editing, exporting, feedback, latest } = reports;
   const historical = Boolean(selected && selected !== active);
   const locked = Boolean(busy || exporting);
+  const textEntry = <button type="button" className="secondary-button report-text-entry" disabled={locked} onClick={onTextOnly}>
+    仅整理文字<ArrowRight size={16} aria-hidden/>
+  </button>;
   const hasText = selected && Boolean(joinDraft(selected.sections));
   const status = !selected ? "未生成" : selected.stale ? "已过期" : selected.reviewed ? "已复核" : "待复核";
   const title = selected ? versionCaption(selected) : studyCaption;
@@ -237,6 +240,7 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, hasImages, on
       </div>}
       {selected ? <>
         <div className="report-time">{displayTime(selected.generatedAt)} · 第 {selected.number} 版</div>
+        {!hasImages && !historical && textEntry}
         <OriginalDrafts key={selected.number} version={selected}/>
         <div className="report-revision">
           <strong>医师修订稿</strong>
@@ -262,10 +266,10 @@ export function ReportPanel({ reports, hidden, busy, studyCaption, hasImages, on
         {!historical && !reviewComplete && <div className="report-time">逐项核对后可确认整份草稿。</div>}
       </> : <section className="studio-empty">
         <p>{hasImages ? "全片分析后，报告会显示在这里。也可以先写医师原稿，随影像一起提交。" :
-          "上传影像后可生成报告。仅需整理文字时，请到病例资料填写医师所见。"}</p>
-        <button type="button" className="secondary-button" disabled={locked} onClick={hasImages ? onWriteDraft : onTextOnly}>
-          {hasImages ? "写草稿" : "前往病例资料"}<ArrowRight size={14}/>
-        </button>
+          "导入影像后可分析全片。已有医师所见时，也可直接整理成报告。"}</p>
+        {hasImages ? <button type="button" className="secondary-button" disabled={locked} onClick={onWriteDraft}>
+          写草稿<ArrowRight size={14} aria-hidden/>
+        </button> : textEntry}
       </section>}
     </div>
     {selected && <div className="studio-panel-footer">

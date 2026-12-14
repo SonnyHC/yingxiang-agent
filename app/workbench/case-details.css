@@ -5,6 +5,14 @@
   scroll-padding-block: 16px;
 }
 
+.text-only-panel .studio-panel-content,
+.text-only-panel .case-section {
+  display: flex;
+  flex-direction: column;
+}
+.text-only-panel .case-section { flex: 1 0 auto; margin-top: 18px; }
+.text-only-panel .case-section textarea { flex: 1 0 auto; max-height: none; resize: none; }
+
 .case-details .studio-connection button { min-width: 44px; min-height: 44px; }
 .case-section + .case-section { margin-top: 22px; }
 .case-label,

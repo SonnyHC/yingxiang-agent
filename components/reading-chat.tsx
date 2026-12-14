@@ -66,8 +66,9 @@ function Question({ message, onLocate, onEditHistory, busy }: {
   message: ReadingMessage; onLocate: Props["onLocate"]; onEditHistory: Props["onEditHistory"]; busy: boolean;
 }) {
   const { region, imageIndex, content } = message;
+  const submissionLabel = message.textOnly ? "已发送医师所见" : "已发送病例资料";
   return (
-    <div className="reading-chat-question" role="group" aria-label={message.caseSubmission ? "已发送病例资料" : "已发送提问"}>
+    <div className="reading-chat-question" role="group" aria-label={message.caseSubmission ? submissionLabel : "已发送提问"}>
       {region && (
         <button type="button" className="reading-chat-preview" onClick={() => onLocate(region)}
           aria-label={`定位${regionLabel(region, imageIndex)}`} title="在原片中定位">
@@ -77,7 +78,7 @@ function Question({ message, onLocate, onEditHistory, busy }: {
         </button>
       )}
       <div>
-        {message.caseSubmission && <small>已发送病例资料</small>}
+        {message.caseSubmission && <small>{submissionLabel}</small>}
         {region && <small>{imageIndex && `图 ${imageIndex} · `}圈选区域</small>}
         <p>{content}</p>
         {message.question && <div className="reading-first-question"><small>本次问题</small><p>{message.question}</p></div>}
@@ -85,7 +86,7 @@ function Question({ message, onLocate, onEditHistory, busy }: {
           <summary>已附医师草稿 · {message.attached.length} 份</summary>
           {message.attached.map(item=><div key={item.label}><strong>{item.label}</strong><p>{item.text}</p></div>)}
         </details>}
-        {message.caseSubmission && <button type="button" onClick={onEditHistory} disabled={busy} className="reading-edit-history">编辑病史</button>}
+        {message.caseSubmission && !message.textOnly && <button type="button" onClick={onEditHistory} disabled={busy} className="reading-edit-history">编辑病史</button>}
       </div>
     </div>
   );

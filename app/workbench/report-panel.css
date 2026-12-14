@@ -49,6 +49,14 @@
   font-variant-numeric: tabular-nums;
 }
 .report-time { margin-bottom: 12px; }
+.studio-draft-preview .secondary-button.report-text-entry {
+  min-height: 44px;
+  padding-inline: 14px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  font-size: 15px;
+  color: var(--studio-accent);
+}
 .report-original summary, .draft-comparison summary {
   padding-block: 6px;
   color: var(--studio-accent);

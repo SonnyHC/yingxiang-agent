@@ -214,8 +214,13 @@ test('example-failure keeps the next local image independent', async t => {
   await button('教学示例').click();
   await button('载入膝关节平片示例').click();
   await page.locator('.studio-image-notice').getByText(/重新载入/).first().waitFor();
+  assert.ok(await button('病例资料').isDisabled());
+  assert.ok(await button('写草稿').isDisabled());
+  assert.ok(await page.locator('.case-actions .case-import').isEnabled());
   assert.equal(await composer.inputValue(), '');
   await upload();
+  assert.ok(await button('病例资料').isEnabled());
+  assert.ok(await button('写草稿').isEnabled());
   await analyze();
   const [input] = requests.analyses;
   assert.equal(input.clinicalContext, '');
@@ -336,20 +341,99 @@ test('regional-chat reports that the local film was submitted and allows re-addi
   assert.match(await page.locator('#draft-panel').innerText(), /测试回答1/);
 });
 
-test('text-only accepts a question without requiring an image or claiming film analysis', async t => {
-  const { page, button, feed, ask, requests } = await openWorkbench(t);
-  await button('病例资料').click();
+test('text-only supports follow-ups, revisions and both exports without activating film actions', async t => {
+  const { page, button, feed, ask, requests, draft, exportText } = await openWorkbench(t);
+  const written = '用于文字整理的手写记录。';
+  await button('报告').click();
+  await button('仅整理文字').click();
   await page.locator('#body-part').selectOption('胸部');
-  await page.locator('#observations').fill('用于文字整理的手写记录。');
+  const form = page.locator('#text-only-panel');
+  assert.deepEqual(await form.locator('select, textarea, input').evaluateAll(fields => fields.map(field => field.id)),
+    ['body-part', 'observations']);
+  assert.equal(await page.locator('#details-panel, #physician-note').count(), 0);
+  await page.locator('#observations').fill(written);
   await button('整理医师所见').click();
   await feed.getByText('批次1摘要', { exact: true }).waitFor();
+  const [input] = requests.analyses;
+  assert.equal(input.bodyPart, '胸部');
+  assert.equal(input.observations, written);
+  assert.equal(input.images?.length ?? 0, 0);
+  assert.ok(!input.clinicalContext && !input.physicianDrafts);
+  assert.ok(await button('病例资料').isDisabled());
+  assert.ok(await button('写草稿').isDisabled());
   assert.match(await feed.innerText(), /医师所见整理/);
   assert.doesNotMatch(await feed.innerText(), /全片分析/);
   await ask('精简一下这些文字。');
   await feed.getByText('测试回答1', { exact: true }).waitFor();
   assert.equal(requests.chats.length, 1);
   assert.equal(requests.chats[0].images?.length ?? 0, 0);
-  assert.equal(requests.chats[0].observations, '用于文字整理的手写记录。');
+  assert.equal(requests.chats[0].observations, written);
+  await button('报告').click();
+  await button('编辑草稿').click();
+  await page.locator('#draft-findings').fill(manualEdit);
+  await button('完成编辑').click();
+  await draft.getByText(manualEdit, { exact: true }).waitFor();
+  assert.ok((await exportText()).includes(manualEdit));
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download', { timeout: 90_000 }), button('导出报告 PDF').click(),
+  ]);
+  assert.equal(readFileSync(await pdf.path()).subarray(0, 5).toString(), '%PDF-');
+});
+
+test('mobile text-only keeps validation in the report and clears custom anatomy on import', async t => {
+  const { page, button, requests, upload, analyze } = await openWorkbench(t, { viewport: { width: 320, height: 568 } });
+  await button('报告').click();
+  await button('仅整理文字').click();
+  const observations = page.locator('#observations');
+  await observations.fill('暂存文字。');
+  await button('整理医师所见').click();
+  await page.locator('#text-only-panel').getByRole('status').filter({ hasText: /选择检查部位/ }).first().waitFor();
+  assert.equal(requests.analyses.length, 0);
+  await page.locator('#body-part').selectOption('其他部位');
+  await page.locator('#anatomy').fill('文字自定义部位');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button('返回报告').click();
+  await button('影像').click();
+  await upload();
+  await button('对话').click();
+  await button('文字待转入').waitFor();
+  await analyze();
+  assert.equal(requests.analyses[0].bodyPart, '部位不明');
+  assert.equal(requests.analyses[0].autoDetectStudy, true);
+  assert.doesNotMatch(JSON.stringify(requests.analyses[0]), /文字自定义部位|暂存文字/);
+});
+
+test('completed text stays available after import but neither the prior selection nor the text enters film analysis', async t => {
+  const { page, button, feed, upload, requests } = await openWorkbench(t);
+  const written = '只属于文字整理的人工所见。';
+  await button('报告').click();
+  await button('仅整理文字').click();
+  await page.locator('#body-part').selectOption('胸部');
+  await page.locator('#observations').fill(written);
+  await button('整理医师所见').click();
+  await feed.getByText('批次1摘要', { exact: true }).waitFor();
+  await upload();
+  await button('文字待转入').waitFor();
+  await button('分析全片').click();
+  await feed.getByText('批次2摘要', { exact: true }).waitFor();
+  assert.equal(requests.analyses.length, 2);
+  const film = requests.analyses[1];
+  assert.equal(film.bodyPart, '部位不明');
+  assert.equal(film.autoDetectStudy, true);
+  assert.equal(film.images.length, 1);
+  assert.ok(!film.observations && !film.physicianDrafts);
+  assert.ok(!JSON.stringify(film).includes(written));
+  await button('文字待转入').click();
+  const draft = page.locator('#physician-note');
+  assert.equal(await draft.inputValue(), '');
+  await button('转为综合稿').click();
+  assert.equal(await draft.inputValue(), written);
+  await button('完成').click();
+  assert.equal(await button('文字待转入').count(), 0);
+  assert.equal(requests.analyses.length, 2);
+  await button('重新分析').click();
+  await feed.getByText('批次3摘要', { exact: true }).waitFor();
+  assert.deepEqual(requests.analyses[2].physicianDrafts, [{ text: written }]);
 });
 
 test('long-history keeps all input editable and prevents sending truncated text', async t => {

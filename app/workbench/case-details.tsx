@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { Check, ChevronRight, ChevronsUpDown, FileText, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ChevronsUpDown, FileText, X } from "lucide-react";
 import type { UploadedRadiograph } from "@/components/radiograph-uploader";
 import { LengthHint } from "@/components/reading-chat";
 import type { ResolvedStudy } from "@/lib/contracts";
@@ -10,34 +10,43 @@ import { draftItems, STUDY, type Notes } from "./physician-draft-state";
 import "./case-details.css";
 
 type Laterality = (typeof LATERALITY_OPTIONS)[number];
-type CaseDetailsProps = {
-  hidden: boolean;
-  images: UploadedRadiograph[];
-  notes: Notes;
-  resolvedStudy?: ResolvedStudy;
-  clinicalContext: string;
-  textOnly: string;
+type BodyPartFields = {
   bodyPart: BodyPart;
   anatomy: string;
-  laterality: Laterality;
-  projection: string;
   processing: boolean;
-  loading: boolean;
-  busy: boolean;
-  actionReadiness: string;
+  onBodyPart: (value: BodyPart) => void;
+  onAnatomy: (value: string) => void;
+};
+
+type PanelProps = BodyPartFields & {
+  hidden: boolean;
+  textOnly: string;
   inputNotice: string;
   error: string;
   uploadError: string;
   connection: ReactNode;
+};
+
+type CaseDetailsProps = PanelProps & {
+  images: UploadedRadiograph[];
+  notes: Notes;
+  resolvedStudy?: ResolvedStudy;
+  clinicalContext: string;
+  laterality: Laterality;
   onDone: () => void;
   onOpenNote: (id: string) => void;
   onHistory: (value: string) => void;
-  onText: (value: string) => void;
-  onBodyPart: (value: BodyPart) => void;
-  onAnatomy: (value: string) => void;
   onLaterality: (value: Laterality) => void;
   onProjection: (value: string, imageId?: string) => void;
+};
+
+type TextOnlyProps = PanelProps & {
+  loading: boolean;
+  busy: boolean;
+  actionReadiness: string;
+  onText: (value: string) => void;
   onAnalyze: () => void;
+  onBack: () => void;
 };
 
 function Picker({ id, label, value, disabled, onChange, children }: {
@@ -65,27 +74,84 @@ function detected(value?: string) {
     ? value + " · 自动识别" : "自动识别";
 }
 
-export function CaseDetails({
-  hidden, images, notes, resolvedStudy, clinicalContext, textOnly,
-  bodyPart, anatomy, laterality, projection, processing, loading, busy,
-  actionReadiness, inputNotice, error, uploadError, connection,
-  onDone, onOpenNote, onHistory, onText, onBodyPart, onAnatomy, onLaterality, onProjection, onAnalyze,
-}: CaseDetailsProps) {
+function BodyPartPicker({ bodyPart, anatomy, processing, onBodyPart, onAnatomy, hint }: BodyPartFields & { hint: string }) {
+  return <>
+    <Picker id="body-part" label="检查部位" value={bodyPart} disabled={processing}
+      onChange={value => onBodyPart(value as BodyPart)}>
+      {BODY_PARTS.map(part => <option key={part} value={part}>
+        {part === "部位不明" ? hint : part}
+      </option>)}
+    </Picker>
+    {RADIOGRAPHY_PROFILES[bodyPart].allowCustomAnatomy && (
+      <div className="case-row">
+        <label htmlFor="anatomy">具体部位</label>
+        <input id="anatomy" value={anatomy} disabled={processing} maxLength={40}
+          placeholder="填写具体解剖部位" onChange={event => onAnatomy(event.target.value)} />
+      </div>
+    )}
+  </>;
+}
+
+function usePanelScroll(hidden: boolean) {
   const content = useRef<HTMLDivElement>(null);
   // Reset before paint, so a requested field can still be focused on the next frame.
   useLayoutEffect(() => {
     if (!hidden && content.current) content.current.scrollTop = 0;
   }, [hidden]);
 
-  const hasImages = images.length > 0;
-  const study = hasImages ? resolvedStudy : undefined;
+  return content;
+}
+
+export function TextOnlyPanel({
+  hidden, bodyPart, anatomy, textOnly, processing, loading, busy,
+  actionReadiness, inputNotice, error, uploadError, connection,
+  onBodyPart, onAnatomy, onText, onAnalyze, onBack,
+}: TextOnlyProps) {
+  const content = usePanelScroll(hidden);
+  return (
+    <section id="text-only-panel" aria-label="仅整理文字" className="studio-panel case-details text-only-panel" hidden={hidden}>
+      <div className="studio-panel-heading editor-heading">
+        <h2>仅整理文字</h2>
+        <button type="button" onClick={onBack}><ChevronLeft size={17} aria-hidden />返回报告</button>
+      </div>
+      <div ref={content} className="studio-panel-content">
+        {connection}
+        <div className="case-group">
+          <BodyPartPicker bodyPart={bodyPart} anatomy={anatomy} processing={processing} hint="请选择"
+            onBodyPart={onBodyPart} onAnatomy={onAnatomy} />
+        </div>
+        <section className="case-section">
+          <label className="case-label" htmlFor="observations">医师所见</label>
+          <textarea id="observations" rows={5} value={textOnly} aria-invalid={textOnly.length > 4000}
+            placeholder="输入或粘贴需要整理的文字记录…" onChange={event => onText(event.target.value)} />
+          <LengthHint value={textOnly} limit={4000} />
+        </section>
+        <button type="button" className="case-submit" onClick={onAnalyze} disabled={!loading && busy}
+          aria-describedby="analysis-readiness">
+          {loading ? <X size={18} aria-hidden /> : <FileText size={18} aria-hidden />}
+          {loading ? "取消本次分析" : "整理医师所见"}
+        </button>
+        <p className="case-caption" id="analysis-readiness" role="status">{actionReadiness}</p>
+        {inputNotice && <p role="status" className="case-caption">{inputNotice}</p>}
+        {error && <p role="alert" className="case-caption">{error}</p>}
+        {uploadError && <p role="alert" className="case-caption">{uploadError}</p>}
+      </div>
+    </section>
+  );
+}
+
+export function CaseDetails({
+  hidden, images, notes, resolvedStudy: study, clinicalContext, textOnly,
+  bodyPart, anatomy, laterality, processing, inputNotice, error, uploadError, connection,
+  onDone, onOpenNote, onHistory, onBodyPart, onAnatomy, onLaterality, onProjection,
+}: CaseDetailsProps) {
+  const content = usePanelScroll(hidden);
   const profile = RADIOGRAPHY_PROFILES[bodyPart];
   const lateralities = LATERALITY_OPTIONS.filter(item =>
     profile.laterality ? item !== "不适用" : item === "不适用" || item === "不明"
   );
   const drafts = draftItems(notes, images);
   const pending = Boolean(textOnly.trim());
-  const views = hasImages ? images : [{ id: undefined, projection }];
 
   return (
     <section id="details-panel" aria-label="病例资料" className="studio-panel case-details" hidden={hidden}>
@@ -109,47 +175,37 @@ export function CaseDetails({
         <section className="case-section" aria-labelledby="case-exam-title">
           <h3 id="case-exam-title">检查信息</h3>
           <div className="case-group">
-            <Picker id="body-part" label="检查部位" value={bodyPart} disabled={processing}
-              onChange={value => onBodyPart(value as BodyPart)}>
-              {BODY_PARTS.map(part => <option key={part} value={part}>
-                {part === "部位不明" ? hasImages ? detected(study?.bodyPart) : "请选择" : part}
-              </option>)}
-            </Picker>
-            {profile.allowCustomAnatomy ? (
-              <div className="case-row">
-                <label htmlFor="anatomy">具体部位</label>
-                <input id="anatomy" value={anatomy} disabled={processing} maxLength={40}
-                  placeholder="填写具体解剖部位" onChange={event => onAnatomy(event.target.value)} />
-              </div>
-            ) : (
+            <BodyPartPicker bodyPart={bodyPart} anatomy={anatomy} processing={processing} hint={detected(study?.bodyPart)}
+              onBodyPart={onBodyPart} onAnatomy={onAnatomy} />
+            {!profile.allowCustomAnatomy && (
               <Picker id="anatomy" label="具体部位" value={anatomy} disabled={processing || !profile.anatomies.length}
                 onChange={onAnatomy}>
-                <option value="">{hasImages ? detected(study?.anatomy) : "未指定"}</option>
+                <option value="">{detected(study?.anatomy)}</option>
                 {profile.anatomies.map(part => <option key={part}>{part}</option>)}
               </Picker>
             )}
             <Picker id="laterality" label="侧别" value={laterality} disabled={processing}
               onChange={value => onLaterality(value as Laterality)}>
               {lateralities.map(side => <option key={side} value={side}>
-                {side === "不明" && hasImages ? detected(study?.laterality) : side}
+                {side === "不明" ? detected(study?.laterality) : side}
               </option>)}
             </Picker>
-            {views.map((view, index) => {
+            {images.map((view, index) => {
               const options = [...new Set([...profile.projections, view.projection])];
               const hint = study?.images.find(item => item.id === view.id)?.projection;
               return (
-                <Picker key={view.id ?? "text"} id={index ? "exam-projection-" + (index + 1) : "exam-projection"}
-                  label={hasImages ? "图 " + (index + 1) + " 体位" : "体位"}
+                <Picker key={view.id} id={index ? "exam-projection-" + (index + 1) : "exam-projection"}
+                  label={"图 " + (index + 1) + " 体位"}
                   value={view.projection} disabled={processing || options.length === 1}
                   onChange={value => onProjection(value, view.id)}>
                   {options.map(item => <option key={item} value={item}>
-                    {item === "体位不明" && hasImages ? detected(hint) : item}
+                    {item === "体位不明" ? detected(hint) : item}
                   </option>)}
                 </Picker>
               );
             })}
           </div>
-          {hasImages && bodyPart === "部位不明" && (
+          {bodyPart === "部位不明" && (
             <p className="case-caption">手动调整具体部位或体位时，请先选择检查部位。</p>
           )}
           {images.some(image => image.studyHints) && (
@@ -163,7 +219,7 @@ export function CaseDetails({
           )}
         </section>
 
-        {hasImages && (drafts.length > 0 || pending) && (
+        {(drafts.length > 0 || pending) && (
           <section className="case-section" aria-labelledby="case-draft-title">
             <h3 id="case-draft-title">医师草稿</h3>
             <div className="case-group">
@@ -183,23 +239,6 @@ export function CaseDetails({
                 </button>
               )}
             </div>
-          </section>
-        )}
-        {!hasImages && (
-          <section className="case-section">
-            <div className="case-label">
-              <label htmlFor="observations">医师所见</label>
-              <small>仅整理文字</small>
-            </div>
-            <textarea id="observations" rows={5} value={textOnly} aria-invalid={textOnly.length > 4000}
-              placeholder="输入或粘贴需要整理的文字记录…" onChange={event => onText(event.target.value)} />
-            <LengthHint value={textOnly} limit={4000} />
-            <button type="button" className="case-submit" onClick={onAnalyze} disabled={!loading && busy}
-              aria-describedby="analysis-readiness">
-              {loading ? <X size={18} aria-hidden /> : <FileText size={18} aria-hidden />}
-              {loading ? "取消本次分析" : "整理医师所见"}
-            </button>
-            <p className="case-caption" id="analysis-readiness" role="status">{actionReadiness}</p>
           </section>
         )}
         {inputNotice && <p role="status" className="case-caption">{inputNotice}</p>}

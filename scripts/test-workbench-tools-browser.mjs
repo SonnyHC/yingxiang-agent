@@ -82,13 +82,16 @@ try {
   const retryChat=button('重试本次提问');
   const reportButton=button('报告');
   const detailsButton=button('病例资料');
+  const writeButton=button('写草稿');
+  const importHint=page.locator('.case-actions:visible').getByText('请先导入影像',{exact:true});
   await composer.waitFor();
   const consentControls=page.locator('.reading-consent input, .consent-box input').or(page.getByRole('checkbox',{name:/同意|授权/}));
   for(const width of [320,390,768,1440]) {
     await page.setViewportSize({width,height:width<500?844:1000});
-    check('case, draft and help are directly accessible without a more menu at '+width+' px',
+    check('case and draft are visible but disabled until import, and help stays accessible at '+width+' px',
       !await page.locator('[aria-label="更多操作"]').count() && await button('使用说明').isVisible() &&
-      await detailsButton.isVisible() && await button('写草稿').isVisible());
+      await detailsButton.isVisible() && await writeButton.isVisible() &&
+      await detailsButton.isDisabled() && await writeButton.isDisabled() && await importHint.isVisible());
     await button('使用说明').click();
     await button('返回工作台').click();
     check('no account, upload authorization or teaching-mode control at '+width+' px',!await accountControls.count() &&
@@ -121,14 +124,22 @@ try {
   await page.locator('#draft-panel').waitFor();
   check('report opens from the keyboard',await button('返回阅片助手').isVisible());
   check('an empty report contains no editable film draft', !await page.locator('#physician-note').count() && !await button('编辑草稿').count());
-  await button('前往病例资料').click();
+  await button('仅整理文字').click();
+  await page.locator('#body-part').selectOption('胸部');
   await page.locator('#observations').fill('合成资料：人工所见。');
-  await done();await detailsButton.click();
-  check('manual observations stay in the case before analysis',await page.locator('#observations').inputValue()==='合成资料：人工所见。');
+  await button('返回报告').click();
+  await button('仅整理文字').click();
+  check('unsent text and its body part survive a round trip to the report',
+    await page.locator('#observations').inputValue()==='合成资料：人工所见。' && await page.locator('#body-part').inputValue()==='胸部');
+  await button('返回报告').click();await back();
   const bytes=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=640;canvas.height=640;const ctx=canvas.getContext('2d');ctx.fillStyle='#777';ctx.fillRect(0,0,640,640);ctx.fillStyle='white';ctx.fillRect(20,20,250,90);ctx.fillStyle='black';ctx.font='24px sans-serif';ctx.fillText('SYNTHETIC ID 123',30,65);ctx.strokeStyle='#ddd';ctx.strokeRect(120,160,400,400);return canvas.toDataURL('image/png').split(',')[1];});
   await page.locator('input[type=file]').setInputFiles({name:'SYNTHETIC_FILENAME.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
   await page.locator('.ru-preview img').waitFor();
-  check('text-only findings wait for explicit transfer',!await page.locator('#observations').count() &&
+  check('a local film unlocks both actions and leaves the conversation open',
+    await composer.isVisible() && await detailsButton.isEnabled() && await writeButton.isEnabled() && !await importHint.isVisible());
+  await detailsButton.click();
+  check('a new film gets automatic detection and text-only findings wait for explicit transfer',
+    await page.locator('#body-part').inputValue()==='部位不明' && !await page.locator('#observations').count() &&
     await button('查看导入影像前的文字记录').isVisible());
   const original=await page.locator('.ru-preview img').getAttribute('src');
   await page.getByRole('button',{name:/放大预览第/}).click();
@@ -149,7 +160,8 @@ try {
   await button('分析全片').click();
   await button('查看完整分析').waitFor();
   check('one click analyzes a manually imported image with its edited history',submitted.length===1 &&
-    submitted[0].clinicalContext===manualHistory && !submitted[0].observations && !submitted[0].physicianDrafts && !('consent' in submitted[0]));
+    submitted[0].clinicalContext===manualHistory && submitted[0].autoDetectStudy && submitted[0].bodyPart==='部位不明' &&
+    !submitted[0].observations && !submitted[0].physicianDrafts && !('consent' in submitted[0]));
   await reportButton.click();
   await page.getByRole('button',{name:'编辑草稿'}).click();
   check('draft split preserves sections',await page.locator('#draft-findings').inputValue()==='合成测试右侧区域，性质待核实。' && await page.locator('#draft-impression').inputValue()==='不能确诊，需医师核实。');
@@ -297,11 +309,15 @@ try {
   await page.locator('.ru-empty-actions').waitFor();
   check('new case clears the film, report, chat and selection',
     !await page.locator('.ru-preview img').count() && !await chat.locator('.reading-chat-answer,.reading-chat-chip').count() && !await page.locator('.reading-draft-dot').count());
+  check('new case restores the import hint and disables both actions',
+    await detailsButton.isDisabled() && await writeButton.isDisabled() && await importHint.isVisible());
   await page.screenshot({path:output+'/workbench-empty.png'});
   check('the teaching examples appear next to the file chooser',await page.locator('.ru-empty-actions').getByRole('button',{name:'教学示例'}).isVisible());
   await button('教学示例').click();
   await button('载入胸部平片示例').click();
   await page.locator('.ru-preview img').waitFor();
+  check('a teaching example unlocks both actions in conversation',
+    await detailsButton.isEnabled() && await writeButton.isEnabled() && !await importHint.isVisible() && await composer.isVisible());
   check('a loaded teaching example exposes the attached history and keeps the question empty',
     await button('分析全片').isEnabled() && await button('病史').isVisible() && await composer.inputValue()==='');
   await page.screenshot({path:output+'/workbench-example.png'});
@@ -332,6 +348,11 @@ try {
   await button('删除第 1 张影像').click();
   await button('删除并清空病例').click();
   await page.locator('.ru-empty-actions').waitFor();
+  check('removing the final film disables both actions and restores text-only access from the empty report',
+    await detailsButton.isDisabled() && await writeButton.isDisabled() && await importHint.isVisible());
+  await reportButton.click();
+  check('text-only access is available again',await button('仅整理文字').isVisible());
+  await back();
   await addFilm();
   await page.locator('.ru-preview img').waitFor();
   await detailsButton.click();
